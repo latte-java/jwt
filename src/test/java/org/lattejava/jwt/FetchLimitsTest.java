@@ -5,6 +5,7 @@
 
 package org.lattejava.jwt;
 
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -30,7 +31,7 @@ public class FetchLimitsTest extends BaseTest {
   public void builder_overrides_each_field() {
     FetchLimits limits = FetchLimits.builder()
                                     .allowCrossOriginRedirects(true)
-                                    .allowDuplicateJSONKeys(true)
+                                    .duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_FIRST)
                                     .maxArrayElements(100)
                                     .maxNestingDepth(8)
                                     .maxNumberLength(500)
@@ -39,7 +40,7 @@ public class FetchLimitsTest extends BaseTest {
                                     .maxResponseBytes(2048)
                                     .build();
     assertTrue(limits.allowCrossOriginRedirects());
-    assertTrue(limits.allowDuplicateJSONKeys());
+    assertEquals(limits.duplicateKeyPolicy(), DuplicateKeyPolicy.KEEP_FIRST);
     assertEquals(limits.maxArrayElements(), 100);
     assertEquals(limits.maxNestingDepth(), 8);
     assertEquals(limits.maxNumberLength(), 500);
@@ -51,6 +52,11 @@ public class FetchLimitsTest extends BaseTest {
   @Test
   public void builder_rejects_negative_redirects() {
     assertThrows(IllegalArgumentException.class, () -> FetchLimits.builder().maxRedirects(-1));
+  }
+
+  @Test
+  public void builder_rejects_null_duplicateKeyPolicy() {
+    assertThrows(NullPointerException.class, () -> FetchLimits.builder().duplicateKeyPolicy(null));
   }
 
   @Test
@@ -72,7 +78,7 @@ public class FetchLimitsTest extends BaseTest {
     assertEquals(d.maxNumberLength(), 1000);
     assertEquals(d.maxObjectMembers(), 1000);
     assertEquals(d.maxArrayElements(), 10000);
-    assertFalse(d.allowDuplicateJSONKeys());
+    assertEquals(d.duplicateKeyPolicy(), DuplicateKeyPolicy.REJECT);
     assertFalse(d.allowCrossOriginRedirects());
   }
 

@@ -38,6 +38,67 @@ public class JSONWebKeyTest {
   }
 
   @Test
+  public void toJSON_fromJSON_round_trip() {
+    // Use case: the @JSON-generated pair round-trips a JWK, covering the two mappings that needed library support --
+    // alg/kty read back through their of() factories (preserving interned identity), and the x5tS256 field carried
+    // under its RFC 7517 wire key [x5t#S256].
+    JSONWebKey key = JSONWebKey.builder()
+                               .alg(Algorithm.RS256)
+                               .kty(KeyType.RSA)
+                               .kid("kid-1")
+                               .use("sig")
+                               .keyOps(List.of("verify"))
+                               .e("AQAB")
+                               .n("modulus")
+                               .x5tS256("thumb")
+                               .parameter("acme_param", "v")
+                               .build();
+
+    String json = key.toJSON();
+    assertTrue(json.contains("\"x5t#S256\":\"thumb\""), json);
+    assertTrue(json.contains("\"alg\":\"RS256\""), json);
+    assertTrue(json.contains("\"kty\":\"RSA\""), json);
+
+    JSONWebKey parsed = JSONWebKey.fromJSON(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    assertSame(parsed.alg(), Algorithm.RS256);
+    assertSame(parsed.kty(), KeyType.RSA);
+    assertEquals(parsed.x5tS256(), "thumb");
+    assertEquals(parsed.key_ops(), List.of("verify"));
+    assertEquals(parsed.customParameters().get("acme_param"), "v");
+    assertEquals(parsed, key);
+  }
+
+  @Test
+  public void allArgConstructor_copies_collections() {
+    // Use case: the all-arg constructor is the deserializer's entry point, so key_ops / x5c / other must be copied
+    // the way the builder path copies them -- otherwise the accessors expose the caller's mutable collections.
+    List<String> keyOps = new ArrayList<>(List.of("verify"));
+    List<String> x5c = new ArrayList<>(List.of("cert-1"));
+    Map<String, Object> other = new LinkedHashMap<>(Map.of("acme_param", "v"));
+
+    JSONWebKey key = new JSONWebKey(Algorithm.RS256, null, null, null, null, "AQAB", keyOps, "kid-1",
+        KeyType.RSA, "modulus", other, null, null, null, "sig", null, x5c, null, null, null, null);
+
+    keyOps.add("sign");
+    x5c.add("cert-2");
+    other.put("added_later", "v");
+
+    assertEquals(key.key_ops(), List.of("verify"));
+    assertEquals(key.x5c(), List.of("cert-1"));
+    assertEquals(key.customParameters().keySet(), Set.of("acme_param"));
+    assertThrows(UnsupportedOperationException.class, () -> key.key_ops().add("x"));
+    assertThrows(UnsupportedOperationException.class, () -> key.x5c().add("x"));
+    assertThrows(UnsupportedOperationException.class, () -> key.customParameters().put("x", "y"));
+
+    JSONWebKey sparse = new JSONWebKey(null, null, null, null, null, null, null, null, KeyType.RSA, null, null,
+        null, null, null, null, null, null, null, null, null, null);
+    assertNull(sparse.key_ops());
+    assertNull(sparse.x5c());
+    assertEquals(sparse.customParameters(), Map.of());
+  }
+
+  @Test
   public void builder_build_returns_distinct_instance_each_call() {
     // Use case: builder().build() returns a distinct instance each call
     JSONWebKey.Builder b = JSONWebKey.builder().kty(KeyType.RSA).n("AQAB").e("AQAB");
@@ -144,7 +205,7 @@ public class JSONWebKeyTest {
 
     JSONWebKey k = JSONWebKey.fromMap(wire);
     assertEquals(k.key_ops(), Arrays.asList("sign", "verify"));
-    assertFalse(k.other().containsKey("key_ops"));
+    assertFalse(k.customParameters().containsKey("key_ops"));
   }
 
   // ---------- x5t#S256 wire-form mapping ----------
@@ -158,7 +219,7 @@ public class JSONWebKeyTest {
 
     JSONWebKey k = JSONWebKey.fromMap(wire);
     assertEquals(k.x5u(), "https://example.test/keys");
-    assertFalse(k.other().containsKey("x5u"));
+    assertFalse(k.customParameters().containsKey("x5u"));
   }
 
   @Test
@@ -173,7 +234,7 @@ public class JSONWebKeyTest {
     JSONWebKey k = JSONWebKey.fromMap(wire);
     assertEquals(k.x5tS256(), "abc123");
     // Must not leak into the custom-parameters bag.
-    assertFalse(k.other().containsKey("x5t#S256"));
+    assertFalse(k.customParameters().containsKey("x5t#S256"));
   }
 
   @Test

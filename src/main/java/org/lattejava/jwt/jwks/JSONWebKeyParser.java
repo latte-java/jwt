@@ -25,6 +25,7 @@ import java.util.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.*;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEMEncoder;
 
 import static org.lattejava.jwt.jwks.JWKUtils.*;
 
@@ -77,7 +78,7 @@ public class JSONWebKeyParser {
         PublicKey publicKey = KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, publicExponent));
 
         // If the x5c is non-null, verify the public key
-        if (key.x5c() != null && key.x5c().size() > 0) {
+        if (key.x5c() != null && !key.x5c().isEmpty()) {
           verifyX5cRSA(key, modulus, publicExponent);
         }
 
@@ -109,7 +110,7 @@ public class JSONWebKeyParser {
         PublicKey publicKey = KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(ecPoint, ecParameterSpec));
 
         // If the x5x is non-null, verify the public key
-        if (key.x5c() != null && key.x5c().size() > 0) {
+        if (key.x5c() != null && !key.x5c().isEmpty()) {
           verifyX5cEC(key, xCoordinate, yCoordinate);
         }
 
@@ -131,7 +132,7 @@ public class JSONWebKeyParser {
         PublicKey publicKey = KeyFactory.getInstance(key.crv()).generatePublic(keySpec);
 
         // If the x5c is non-null, verify the public key
-        if (key.x5c() != null && key.x5c().size() > 0) {
+        if (key.x5c() != null && !key.x5c().isEmpty()) {
           verifyX5cOKP(key, y, xOdd);
         }
 
@@ -162,7 +163,7 @@ public class JSONWebKeyParser {
   private void verifyX5cEC(JSONWebKey key, BigInteger expectedXCoordinate, BigInteger expectedYCoordinate) {
     // The first key in this array MUST contain the public key.
     // >  https://tools.ietf.org/html/rfc7517#section-4.7
-    String encodedCertificate = key.x5c().get(0);
+    String encodedCertificate = key.x5c().getFirst();
     String pem = new PEMEncoder().parseEncodedCertificate(encodedCertificate);
     PublicKey actual = PEM.decode(pem).publicKey;
     if (!(actual instanceof ECPublicKey ecPublicKey)) {
@@ -184,7 +185,7 @@ public class JSONWebKeyParser {
   private void verifyX5cOKP(JSONWebKey key, BigInteger expectedY, boolean expectedXOdd) {
     // The first key in this array MUST contain the public key.
     // >  https://tools.ietf.org/html/rfc7517#section-4.7
-    String encodedCertificate = key.x5c().get(0);
+    String encodedCertificate = key.x5c().getFirst();
     String pem = new PEMEncoder().parseEncodedCertificate(encodedCertificate);
     PublicKey actual = PEM.decode(pem).publicKey;
     if (!(actual instanceof EdECPublicKey edECPublicKey)) {
@@ -197,6 +198,7 @@ public class JSONWebKeyParser {
     }
 
     EdECPoint point = edECPublicKey.getPoint();
+    //noinspection SuspiciousNameCombination
     if (!point.getY().equals(expectedY)) {
       throw new JSONWebKeyParserException("Certificate in [x5c] does not match the [x] coordinate y-value: expected [" + expectedY + "] but found [" + point.getY() + "]");
     }
@@ -209,7 +211,7 @@ public class JSONWebKeyParser {
   private void verifyX5cRSA(JSONWebKey key, BigInteger expectedModulus, BigInteger expectedPublicExponent) {
     // The first key in this array MUST contain the public key.
     // >  https://tools.ietf.org/html/rfc7517#section-4.7
-    String encodedCertificate = key.x5c().get(0);
+    String encodedCertificate = key.x5c().getFirst();
     String pem = new PEMEncoder().parseEncodedCertificate(encodedCertificate);
     PublicKey actual = PEM.decode(pem).publicKey;
 

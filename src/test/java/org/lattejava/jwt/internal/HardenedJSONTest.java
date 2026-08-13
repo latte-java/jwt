@@ -10,6 +10,7 @@ import java.nio.charset.*;
 import java.util.*;
 
 import org.lattejava.jwt.*;
+import org.lattejava.jwt.JSONProcessingException;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;

@@ -20,8 +20,10 @@ import java.security.*;
 import java.security.cert.Certificate;
 import java.util.*;
 
+import org.lattejava.json.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.*;
+import org.lattejava.jwt.jwks.internal.JSONWebKeyJSON;
 
 /**
  * A JSON Web Key as defined by <a href="https://tools.ietf.org/html/rfc7517#section-4">RFC 7517 §4</a> and <a
@@ -36,6 +38,7 @@ import org.lattejava.jwt.internal.*;
  *
  * @author Daniel DeGroff
  */
+@JSON
 public final class JSONWebKey {
   /**
    * RFC 7517 / 7518 typed parameter names this class binds to its own fields.
@@ -47,6 +50,8 @@ public final class JSONWebKey {
   )));
 
   private final Algorithm alg;
+
+  private final Map<String, Object> customParameters;
 
   private final String crv;
 
@@ -62,7 +67,6 @@ public final class JSONWebKey {
   private final KeyType kty;
   private final String n;
 
-  private final Map<String, Object> other;
 
   private final String p;
 
@@ -95,7 +99,7 @@ public final class JSONWebKey {
     this.kty = b.kty;
     this.key_ops = b.key_ops == null ? null : Collections.unmodifiableList(new java.util.ArrayList<>(b.key_ops));
     this.n = b.n;
-    this.other = Collections.unmodifiableMap(new LinkedHashMap<>(b.other));
+    this.customParameters = Collections.unmodifiableMap(new LinkedHashMap<>(b.customParameters));
     this.p = b.p;
     this.q = b.q;
     this.qi = b.qi;
@@ -106,6 +110,50 @@ public final class JSONWebKey {
     this.x5tS256 = b.x5tS256;
     this.x5u = b.x5u;
     this.y = b.y;
+  }
+
+  /**
+   * All-argument constructor, used by the generated JSON deserializer. Prefer {@link #builder()} in application code:
+   * it is order-independent, and {@link Builder#parameter(String, Object)} rejects a registered parameter name that
+   * this constructor accepts silently through {@code customParameters}.
+   *
+   * <p>Collection arguments are defensively copied exactly as the builder path copies them, so an instance is
+   * immutable no matter which constructor produced it. The copies are shallow: a {@code List} or {@code Map} nested
+   * inside a custom-parameter value is still shared with the caller.
+   *
+   * <p>Adding a field to this class means adding it here too -- the annotation processor derives the JSON member set
+   * from this constructor's parameters, so a field omitted from it is silently absent from serialization rather than
+   * a compile error.
+   */
+  @JSONConstructor
+  public JSONWebKey(@JSONField(asString = true) Algorithm alg, String crv, String d, String dp, String dq,
+                    String e, List<String> key_ops, String kid, @JSONField(asString = true) KeyType kty,
+                    String n, @JSONCatchAll Map<String, Object> customParameters, String p, String q, String qi,
+                    String use, String x, List<String> x5c, String x5t,
+                    @JSONField(name = "x5t#S256") String x5tS256, String x5u, String y) {
+    this.alg = alg;
+    this.crv = crv;
+    this.d = d;
+    this.dp = dp;
+    this.dq = dq;
+    this.e = e;
+    this.key_ops = key_ops == null ? null : Collections.unmodifiableList(new ArrayList<>(key_ops));
+    this.kid = kid;
+    this.kty = kty;
+    this.n = n;
+    this.customParameters = customParameters == null
+        ? Collections.emptyMap()
+        : Collections.unmodifiableMap(new LinkedHashMap<>(customParameters));
+    this.p = p;
+    this.q = q;
+    this.qi = qi;
+    this.use = use;
+    this.x = x;
+    this.x5c = x5c == null ? null : Collections.unmodifiableList(new ArrayList<>(x5c));
+    this.x5t = x5t;
+    this.x5tS256 = x5tS256;
+    this.x5u = x5u;
+    this.y = y;
   }
 
   // ---------- Typed accessors ----------
@@ -224,7 +272,7 @@ public final class JSONWebKey {
           b.x5tS256 = value.toString();
           break;
         default:
-          b.other.put(name, value);
+          b.customParameters.put(name, value);
           break;
       }
     }
@@ -318,7 +366,7 @@ public final class JSONWebKey {
         && Objects.equals(x5t, that.x5t)
         && Objects.equals(x5tS256, that.x5tS256)
         && Objects.equals(y, that.y)
-        && Objects.equals(other, that.other);
+        && Objects.equals(customParameters, that.customParameters);
   }
 
   /**
@@ -369,14 +417,14 @@ public final class JSONWebKey {
       case "x5t#S256":
         return x5tS256;
       default:
-        return other.get(name);
+        return customParameters.get(name);
     }
   }
 
   @Override
   public int hashCode() {
     return Objects.hash(algName(alg), crv, d, dp, dq, e, kid, ktyName(kty), n, p, q, qi,
-        use, key_ops, x5u, x, x5c, x5t, x5tS256, y, other);
+        use, key_ops, x5u, x, x5c, x5t, x5tS256, y, customParameters);
   }
 
   /**
@@ -422,8 +470,8 @@ public final class JSONWebKey {
   /**
    * Returns the unmodifiable map of custom (non-registered) JWK parameters.
    */
-  public Map<String, Object> other() {
-    return other;
+  public Map<String, Object> customParameters() {
+    return customParameters;
   }
 
   // ---------- Custom-parameter access ----------
@@ -480,8 +528,21 @@ public final class JSONWebKey {
     return JWKThumbprint.compute("SHA-256", this);
   }
 
+  /**
+   * Serializes this key to JSON, private key material included. {@code alg} and {@code kty} are written via their
+   * {@code toString()}, which both interfaces require to be the registered name.
+   */
   public String toJSON() {
-    return new String(new LatteJSONProcessor().serialize(toSerializableMap()));
+    return JSONWebKeyJSON.toJSON(this);
+  }
+
+  /**
+   * Parses a JWK from JSON bytes. Unlike {@link #fromMap(Map)} this applies no shape checks on registered
+   * parameters -- a {@code key_ops} that is not an array of strings fails inside the parser rather than with the
+   * targeted message {@code fromMap} produces.
+   */
+  public static JSONWebKey fromJSON(byte[] json) {
+    return JSONWebKeyJSON.fromJSON(json);
   }
 
   // ---------- Static convenience methods ----------
@@ -506,7 +567,7 @@ public final class JSONWebKey {
         .x5c(x5c)
         .x5t(x5t)
         .x5tS256(x5tS256);
-    for (Map.Entry<String, Object> entry : other.entrySet()) {
+    for (Map.Entry<String, Object> entry : customParameters.entrySet()) {
       b.parameter(entry.getKey(), entry.getValue());
     }
     return b.build();
@@ -555,7 +616,7 @@ public final class JSONWebKey {
     if (x5c != null) out.put("x5c", x5c);
     if (x5t != null) out.put("x5t", x5t);
     if (x5tS256 != null) out.put("x5t#S256", x5tS256);
-    for (Map.Entry<String, Object> entry : other.entrySet()) {
+    for (Map.Entry<String, Object> entry : customParameters.entrySet()) {
       if (entry.getValue() != null) {
         out.put(entry.getKey(), entry.getValue());
       }
@@ -652,7 +713,7 @@ public final class JSONWebKey {
    * call produces a fresh immutable instance with an independent copy of any collection fields.
    */
   public static final class Builder {
-    private final Map<String, Object> other = new LinkedHashMap<>();
+    private final Map<String, Object> customParameters = new LinkedHashMap<>();
     private Algorithm alg;
     private String crv;
     private String d;
@@ -798,7 +859,7 @@ public final class JSONWebKey {
       if (REGISTERED_PARAMETER_NAMES.contains(name)) {
         throw new JSONWebKeyException("JWK [" + name + "] is a registered parameter; set it via the typed builder method");
       }
-      other.put(name, value);
+      customParameters.put(name, value);
       return this;
     }
 

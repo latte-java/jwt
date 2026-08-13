@@ -18,11 +18,15 @@ package org.lattejava.jwt;
 
 import java.util.*;
 
+import org.lattejava.json.*;
+import org.lattejava.jwt.internal.HeaderJSON;
+
 /**
  * JOSE Header (RFC 7515 §4) for a signed JWT (JWS). Immutable; create via {@link #builder()} or {@link #fromMap(Map)}.
  *
  * @author Daniel DeGroff
  */
+@JSON
 public final class Header {
   /**
    * RFC 7515 registered header parameter names.
@@ -56,6 +60,30 @@ public final class Header {
            : Collections.unmodifiableMap(new LinkedHashMap<>(b.customParameters)));
   }
 
+  /**
+   * All-argument constructor, used by the generated JSON deserializer. Prefer {@link #builder()} in application code;
+   * {@link #fromMap(Map)} additionally applies the RFC 7515 structural checks on registered parameters, which this
+   * constructor does not.
+   *
+   * <p>{@code customParameters} is defensively copied exactly as the builder path copies it, so an instance is
+   * immutable no matter which constructor produced it. The copy is shallow: a {@code List} or {@code Map} nested
+   * inside a custom-parameter value is still shared with the caller, as documented on {@link #fromMap(Map)}.
+   *
+   * <p>Adding a field to this class means adding it here too -- the annotation processor derives the JSON member set
+   * from this constructor's parameters, so a field omitted from it is silently absent from serialization rather than
+   * a compile error.
+   */
+  @JSONConstructor
+  public Header(@JSONField(asString = true) Algorithm alg, @JSONCatchAll Map<String, Object> customParameters,
+                String kid, String typ) {
+    this.alg = alg;
+    this.customParameters = customParameters == null || customParameters.isEmpty()
+        ? Collections.emptyMap()
+        : Collections.unmodifiableMap(new LinkedHashMap<>(customParameters));
+    this.kid = kid;
+    this.typ = typ;
+  }
+
   // ---------- Fluent getters ----------
 
   /**
@@ -63,6 +91,14 @@ public final class Header {
    */
   public static Builder builder() {
     return new Builder();
+  }
+
+  /**
+   * Parses a JOSE header from JSON bytes. Unlike {@link #fromMap(Map)} this applies no RFC 7515 structural checks on
+   * registered parameters -- {@code JWTDecoder} uses the {@code fromMap} path for exactly that reason.
+   */
+  public static Header fromJSON(byte[] json) {
+    return HeaderJSON.fromJSON(json);
   }
 
   /**
@@ -195,6 +231,14 @@ public final class Header {
     return alg;
   }
 
+  /**
+   * The unmodifiable map of custom (non-registered) header parameters -- everything except {@code alg}, {@code typ},
+   * and {@code kid}, which have typed accessors. Use {@link #parameters()} for a merged view of all parameters.
+   */
+  public Map<String, Object> customParameters() {
+    return customParameters;
+  }
+
   // ---------- equals / hashCode / toString ----------
   @Override
   public boolean equals(Object o) {
@@ -286,7 +330,15 @@ public final class Header {
 
   @Override
   public String toString() {
-    return new String(new LatteJSONProcessor().serialize(toSerializableMap()));
+    return toJSON();
+  }
+
+  /**
+   * Serializes this header to JSON. {@code alg} is written via {@link Algorithm#toString()}, which the interface
+   * requires to be the JWA name.
+   */
+  public String toJSON() {
+    return HeaderJSON.toJSON(this);
   }
 
   /**

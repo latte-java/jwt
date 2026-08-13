@@ -20,6 +20,44 @@ public class HeaderTest {
   // -------------------- Builder --------------------
 
   @Test
+  public void toJSON_fromJSON_round_trip() {
+    // Use case: the @JSON-generated pair round-trips a header, including the interned Algorithm identity, which is
+    // only preserved because deserialization reads alg through Algorithm.of() rather than a constructor.
+    Header header = Header.builder()
+                          .alg(Algorithm.RS256)
+                          .kid("kid-1")
+                          .typ("JWT")
+                          .parameter("cty", "JWT")
+                          .build();
+
+    Header parsed = Header.fromJSON(header.toJSON().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    assertSame(parsed.alg(), Algorithm.RS256);
+    assertEquals(parsed.kid(), "kid-1");
+    assertEquals(parsed.typ(), "JWT");
+    assertEquals(parsed.get("cty"), "JWT");
+    assertEquals(parsed, header);
+  }
+
+  @Test
+  public void allArgConstructor_copies_customParameters() {
+    // Use case: the all-arg constructor is the deserializer's entry point, so it must copy customParameters the way
+    // the builder path does -- otherwise get() reflects the caller's later mutations.
+    Map<String, Object> customParameters = new LinkedHashMap<>(Map.of("cty", "JWT"));
+
+    Header header = new Header(Algorithm.HS256, customParameters, "kid-1", "JWT");
+
+    customParameters.put("added_later", "x");
+
+    assertEquals(header.get("cty"), "JWT");
+    assertNull(header.get("added_later"));
+
+    Header noParameters = new Header(Algorithm.HS256, null, null, null);
+    assertNull(noParameters.get("anything"));
+    assertEquals(noParameters.parameters().get("alg"), Algorithm.HS256);
+  }
+
+  @Test
   public void builder_custom_parameter_accessible_via_get_and_parameters() {
     // Use case: Custom parameters accessible via get() and parameters()
     Header h = Header.builder().alg(Algorithm.HS256).parameter("custom", "value").build();

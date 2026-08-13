@@ -62,6 +62,32 @@ public class JWTTest {
   }
 
   @Test
+  public void allArgConstructor_copies_collections_and_normalizes_null_audience() {
+    // Use case: the all-arg constructor is the deserializer's entry point, so it must match the builder path --
+    // collections copied, and a null audience normalized to an empty list rather than left null, which would make
+    // claims() and hasAudience() throw on an instance the builder could never produce.
+    List<String> audience = new ArrayList<>(List.of("aud-1"));
+    Map<String, Object> customClaims = new LinkedHashMap<>(Map.of("scope", "read"));
+
+    JWT jwt = new JWT(audience, null, customClaims, null, null, null, null, "iss", null, "sub");
+
+    audience.add("aud-2");
+    customClaims.put("added_later", "x");
+
+    assertEquals(jwt.audience(), List.of("aud-1"));
+    assertEquals(jwt.getString("scope"), "read");
+    assertNull(jwt.getObject("added_later"));
+    assertThrows(UnsupportedOperationException.class, () -> jwt.audience().add("x"));
+
+    JWT noAudience = new JWT(null, null, null, null, null, null, null, "iss", null, "sub");
+    assertEquals(noAudience.audience(), List.of());
+    assertFalse(noAudience.hasAudience("anything"));
+    assertNull(noAudience.audienceSerialization());
+    assertFalse(noAudience.claims().containsKey("aud"));
+    assertFalse(noAudience.toSerializableMap().containsKey("aud"));
+  }
+
+  @Test
   public void audience_returns_unmodifiable_list() {
     JWT jwt = JWT.builder().audience(Arrays.asList("a", "b")).build();
     expectThrows(UnsupportedOperationException.class, () -> jwt.audience().add("x"));

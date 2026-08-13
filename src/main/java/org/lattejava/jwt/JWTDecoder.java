@@ -22,13 +22,15 @@ import java.util.*;
 import java.util.function.*;
 
 import org.lattejava.jwt.internal.*;
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
+import org.lattejava.jwt.json.JSONParserConfig;
 
 /**
  * Decodes a compact JWS into a {@link JWT}.
  *
- * <p>Defaults: {@code clockSkew=Duration.ZERO},
- * {@code maxInputBytes=262144}, {@code maxNestingDepth=16}, {@code maxNumberLength=1000},
- * {@code maxObjectMembers=1000}, {@code maxArrayElements=10000}, {@code allowDuplicateJSONKeys=false}.</p>
+ * <p>Defaults: {@code clockSkew=Duration.ZERO}, {@code maxInputBytes=262144}, and a
+ * {@link JSONParserConfig} carrying {@code maxNestingDepth=16} with that type's own defaults for the remaining
+ * parse-time caps.</p>
  *
  * <p>All fields are final; instances are immutable and safe to share. Use
  * {@link Builder} for advanced configuration (custom {@link Clock}, {@code expectedType}, {@code expectedAlgorithms},
@@ -46,11 +48,6 @@ public class JWTDecoder {
    * Default: 16.
    */
   static final int DEFAULT_MAX_NESTING_DEPTH = 16;
-
-  /**
-   * Default: 1000.
-   */
-  static final int DEFAULT_MAX_NUMBER_LENGTH = 1000;
 
   private static final JWTDecoder DEFAULT_INSTANCE = new JWTDecoder(builderDefaults());
   private final Clock clock;
@@ -108,9 +105,7 @@ public class JWTDecoder {
     // on the builder flow into the LatteJSONProcessor when no caller-supplied
     // processor was provided).
     if (!b.jsonProcessorExplicit) {
-      b.jsonProcessor = new LatteJSONProcessor(
-          b.maxNestingDepth, b.maxNumberLength, b.maxObjectMembers, b.maxArrayElements,
-          b.allowDuplicateJSONKeys);
+      b.jsonProcessor = new LatteJSONProcessor(b.jsonParserConfig);
     }
     this.jsonProcessor = b.jsonProcessor;
     this.clock = b.clock;
@@ -480,27 +475,22 @@ public class JWTDecoder {
    * call produces a fresh immutable instance with an independent copy of any collection fields.
    */
   public static final class Builder {
-    private boolean allowDuplicateJSONKeys = false;
     private Clock clock = Clock.systemUTC();
     private Duration clockSkew = Duration.ZERO;
     private Set<String> criticalHeaders = Collections.emptySet();
     private Set<Algorithm> expectedAlgorithms = null;
     private String expectedType = null;
+    // Stricter than the JSONParserConfig defaults on purpose: see LatteJSONProcessor's no-arg constructor.
+    private JSONParserConfig jsonParserConfig = JSONParserConfig.builder()
+                                                                .maxNestingDepth(DEFAULT_MAX_NESTING_DEPTH)
+                                                                .duplicateKeyPolicy(DuplicateKeyPolicy.REJECT)
+                                                                .build();
     private JSONProcessor jsonProcessor;
     private boolean jsonProcessorExplicit = false;
-    private int maxArrayElements = LatteJSONProcessor.DEFAULT_MAX_ARRAY_ELEMENTS;
     private int maxInputBytes = DEFAULT_MAX_INPUT_BYTES;
-    private int maxNestingDepth = DEFAULT_MAX_NESTING_DEPTH;
-    private int maxNumberLength = DEFAULT_MAX_NUMBER_LENGTH;
-    private int maxObjectMembers = LatteJSONProcessor.DEFAULT_MAX_OBJECT_MEMBERS;
     private Set<String> requiredClaims = Collections.emptySet();
 
     private Builder() {
-    }
-
-    public Builder allowDuplicateJSONKeys(boolean allow) {
-      this.allowDuplicateJSONKeys = allow;
-      return this;
     }
 
     public JWTDecoder build() {
@@ -562,20 +552,32 @@ public class JWTDecoder {
       return this;
     }
 
+    /**
+     * Parse-time hardening caps applied to the header and payload JSON: nesting depth, number digit-run length,
+     * object/array fan-out, and duplicate-key handling. Ignored when {@link #jsonProcessor(JSONProcessor)} supplies an
+     * explicit processor, since that processor carries its own configuration.
+     *
+     * @param jsonParserConfig the caps to enforce; must not be {@code null}.
+     * @return this builder.
+     */
+    public Builder jsonParserConfig(JSONParserConfig jsonParserConfig) {
+      this.jsonParserConfig = Objects.requireNonNull(jsonParserConfig, "jsonParserConfig");
+      return this;
+    }
+
     public Builder jsonProcessor(JSONProcessor jsonProcessor) {
       this.jsonProcessor = Objects.requireNonNull(jsonProcessor, "jsonProcessor");
       this.jsonProcessorExplicit = true;
       return this;
     }
 
-    public Builder maxArrayElements(int maxArrayElements) {
-      if (maxArrayElements <= 0) {
-        throw new IllegalArgumentException("maxArrayElements must be > 0");
-      }
-      this.maxArrayElements = maxArrayElements;
-      return this;
-    }
-
+    /**
+     * Maximum length in bytes of the compact JWS string itself. This is a transport-level bound on the encoded token,
+     * not a JSON parsing cap -- see {@link #jsonParserConfig(JSONParserConfig)} for those.
+     *
+     * @param maxInputBytes the limit; must be &gt; 0.
+     * @return this builder.
+     */
     public Builder maxInputBytes(int maxInputBytes) {
       if (maxInputBytes <= 0) {
         throw new IllegalArgumentException("maxInputBytes must be > 0");
@@ -583,31 +585,6 @@ public class JWTDecoder {
       this.maxInputBytes = maxInputBytes;
       return this;
     }
-
-    public Builder maxNestingDepth(int maxNestingDepth) {
-      if (maxNestingDepth <= 0) {
-        throw new IllegalArgumentException("maxNestingDepth must be > 0");
-      }
-      this.maxNestingDepth = maxNestingDepth;
-      return this;
-    }
-
-    public Builder maxNumberLength(int maxNumberLength) {
-      if (maxNumberLength <= 0) {
-        throw new IllegalArgumentException("maxNumberLength must be > 0");
-      }
-      this.maxNumberLength = maxNumberLength;
-      return this;
-    }
-
-    public Builder maxObjectMembers(int maxObjectMembers) {
-      if (maxObjectMembers <= 0) {
-        throw new IllegalArgumentException("maxObjectMembers must be > 0");
-      }
-      this.maxObjectMembers = maxObjectMembers;
-      return this;
-    }
-
     /**
      * Claims that must be present on the token. A decode fails with {@link InvalidJWTException} when any named claim
      * is absent. Only presence is checked — use the validator argument of

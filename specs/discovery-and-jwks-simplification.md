@@ -3,8 +3,8 @@
 | Field | Value |
 |------|------|
 | Status | Implemented |
-| Revision | 3 |
-| Last updated | 2026-04-26 |
+| Revision | 4 |
+| Last updated | 2026-08-13 |
 | Owner | Daniel DeGroff |
 
 ## Problem statement
@@ -39,7 +39,7 @@ A new top-level immutable POJO at `org.lattejava.jwt.OpenIDConnectConfiguration`
 
 Models the commonly-deployed subset of OpenID Connect Discovery 1.0 Provider Metadata and RFC 8414 Authorization Server Metadata. Every typed field is nullable — a pure-OAuth response will have null OIDC-specific fields, and an OIDC response without RFC 8414 extras will have null introspection / revocation fields.
 
-The typed surface is deliberately a subset, not a superset, of the full metadata. Promoting an `otherClaims()` key to a typed accessor in a future minor release is a non-breaking addition (it adds a method); demoting a typed accessor is breaking. The current cut therefore reserves typed accessors for fields the library or its callers actually consume during JWT verification or routine OIDC client work, and lets everything else live in `otherClaims()`.
+The typed surface is deliberately a subset, not a superset, of the full metadata. Promoting a `customMetadata()` key to a typed accessor in a future minor release is a non-breaking addition (it adds a method); demoting a typed accessor is breaking. The current cut therefore reserves typed accessors for fields the library or its callers actually consume during JWT verification or routine OIDC client work, and lets everything else live in `customMetadata()`.
 
 Typed accessors:
 
@@ -50,12 +50,12 @@ Typed accessors:
 | Routinely deployed | `grantTypesSupported`, `responseModesSupported`, `acrValuesSupported`, `codeChallengeMethodsSupported`, `tokenEndpointAuthMethodsSupported`, `tokenEndpointAuthSigningAlgValuesSupported`, `requestParameterSupported`, `requestURIParameterSupported`, `requireRequestURIRegistration` |
 | OIDC extensions / RFC 8414 | `endSessionEndpoint` (RP-Initiated Logout 1.0), `introspectionEndpoint`, `revocationEndpoint` |
 
-Everything else lands in `otherClaims() : Map<String, Object>` and is preserved through round-trip serialization. Notably **not** typed:
+Everything else lands in `customMetadata() : Map<String, Object>` and is preserved through round-trip serialization. Notably **not** typed:
 
 - All ID token / userinfo / request object encryption fields (`id_token_encryption_*`, `userinfo_encryption_*`, `request_object_encryption_*`, plus the `*_signing_alg_values_supported` siblings for userinfo and request objects). These are extension territory and almost never consumed by JWT-verification code.
 - The i18n / UX fields: `display_values_supported`, `claim_types_supported`, `claims_locales_supported`, `ui_locales_supported`, `claims_parameter_supported`.
 - The informational links: `service_documentation`, `op_policy_uri`, `op_tos_uri`.
-- Session Management 1.0 (`check_session_iframe`) and Front-/Back-Channel Logout (`frontchannel_logout_*`, `backchannel_logout_*`). Deployed unevenly; users who need them read from `otherClaims()`.
+- Session Management 1.0 (`check_session_iframe`) and Front-/Back-Channel Logout (`frontchannel_logout_*`, `backchannel_logout_*`). Deployed unevenly; users who need them read from `customMetadata()`.
 - The RFC 8414 introspection / revocation auth-method and signing-alg sublists (`introspection_endpoint_auth_methods_supported` and friends). Resource-server territory, not verification territory.
 
 Acronym casing follows the project rule: `jwksURI()`, `requestURIParameterSupported()`, `requireRequestURIRegistration()`.
@@ -77,9 +77,9 @@ public final class OpenIDConnectConfiguration {
 }
 ```
 
-The builder is reusable — every builder in this library is reusable unless it has a specific reason not to be, and `OpenIDConnectConfiguration.Builder` follows the convention. Each `build()` returns a fresh immutable instance with independent collection copies. List-typed accessors and `otherClaims()` return unmodifiable views, so the immutability claim holds even when the caller retains a reference to a returned collection.
+The builder is reusable — every builder in this library is reusable unless it has a specific reason not to be, and `OpenIDConnectConfiguration.Builder` follows the convention. Each `build()` returns a fresh immutable instance with independent collection copies. List-typed accessors and `customMetadata()` return unmodifiable views, so the immutability claim holds even when the caller retains a reference to a returned collection.
 
-`toSerializableMap()` flattens `otherClaims()` entries back to top-level keys alongside the typed fields (e.g. an Auth0 `mfa_challenge_endpoint` that landed in `otherClaims` round-trips to a top-level `mfa_challenge_endpoint` in the output map). A typed field and an `otherClaims` entry cannot share a key — `fromMap`-style ingestion routes a recognized key to its typed accessor and only unrecognized keys to `otherClaims`.
+`toSerializableMap()` flattens `customMetadata()` entries back to top-level keys alongside the typed fields (e.g. an Auth0 `mfa_challenge_endpoint` that landed in `customMetadata` round-trips to a top-level `mfa_challenge_endpoint` in the output map). A typed field and a `customMetadata` entry cannot share a key — `fromMap`-style ingestion routes a recognized key to its typed accessor and only unrecognized keys to `customMetadata`.
 
 **Null handling on serialization.** `toSerializableMap()` and `toJSON()` omit typed fields whose value is null; absent fields stay absent on the wire rather than emitting `"key": null`. Round-trip semantics: a field absent in the input doc lands as null on the typed accessor, and a null typed field is absent on output. JSON-null in the input is treated identically to absent — the wire shouldn't be sending `"jwks_uri": null` and the library does not invent a distinction.
 
@@ -343,7 +343,7 @@ Recommended changelog entry text:
 
 > **Discovery + JWKS surface** (breaking)
 >
-> - **New** `org.lattejava.jwt.OpenIDConnectConfiguration` POJO models a typed subset of OIDC Discovery 1.0 Provider Metadata and RFC 8414 Authorization Server Metadata. Fields outside the typed surface land in `otherClaims()` and round-trip through serialization. The typed cut is a deliberate subset; promoting an `otherClaims` key in a future minor release is non-breaking.
+> - **New** `org.lattejava.jwt.OpenIDConnectConfiguration` POJO models a typed subset of OIDC Discovery 1.0 Provider Metadata and RFC 8414 Authorization Server Metadata. Fields outside the typed surface land in `customMetadata()` and round-trip through serialization. The typed cut is a deliberate subset; promoting a `customMetadata` key in a future minor release is non-breaking.
 > - **New** `OpenIDConnect.discover(issuer)` and `OpenIDConnect.discoverFromWellKnown(url)` are the entry points for fetching the configuration. Both also accept an optional `FetchLimits` and `Consumer<HttpURLConnection>` customizer. `discover(issuer)` enforces OIDC Discovery 1.0 §4.3 issuer-equality validation (with a single-trailing-slash normalization on both sides); `discoverFromWellKnown(url)` does not (it has no expected issuer to compare against) and is documented as a security downgrade relative to `discover(issuer)`.
 > - **New** `org.lattejava.jwt.FetchLimits` carries hardening limits (response size, redirects, JSON parser caps, cross-origin redirect opt-in) per-instance / per-call. Replaces the volatile static config on `JSONWebKeySetHelper` and `ServerMetaDataHelper`.
 > - **Hardening:** redirects are now confined to the same origin (scheme + host + port) by default on both the discovery and JWKS hops. Cross-origin redirects are rejected unless `FetchLimits.allowCrossOriginRedirects(true)` is set. (Previously: redirects followed up to `maxRedirects` regardless of origin.)
@@ -359,5 +359,5 @@ Recommended changelog entry text:
 - **Async / non-blocking discovery.** `OpenIDConnect.discover(...)` is synchronous and blocking. A future overload returning `CompletableFuture<OpenIDConnectConfiguration>` may be added if a use case emerges.
 - **Streaming fetch hooks.** `JWKS.fetch` returns a fully-materialized list. There is no streaming variant.
 - **`OpenIDConnectConfiguration.discover()` instance method.** Discovery is a static operation that *returns* the configuration; chaining a method off the type that does not yet exist is an awkward shape. The static entry points on `OpenIDConnect` are the supported front door.
-- **Promoting `otherClaims` keys to typed accessors.** §1.1 deliberately ships a typed subset. Fields routinely consumed by callers can be promoted to typed accessors in a future minor release as demand surfaces; the change is non-breaking.
+- **Promoting `customMetadata` keys to typed accessors.** §1.1 deliberately ships a typed subset. Fields routinely consumed by callers can be promoted to typed accessors in a future minor release as demand surfaces; the change is non-breaking.
 - **Migrate to `java.net.http.HttpClient`.** The library uses `HttpURLConnection` for both discovery and JWKS hops, and the customizer hook is typed against it. Switching to the modern client changes timeout, redirect, proxy, and exception semantics, and is large enough to warrant its own spec. Deferred.

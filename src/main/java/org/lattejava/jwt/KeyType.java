@@ -109,4 +109,15 @@ public interface KeyType {
    * @return the kty name, e.g. {@code "RSA"}, {@code "EC"}, {@code "OKP"}, {@code "oct"}
    */
   String name();
+
+  /**
+   * Returns {@link #name()}. Re-declared here to make the requirement explicit for implementations: JSON
+   * serialization of a {@code KeyType}-typed member writes this value, so an implementation that returns anything
+   * other than the registry name -- including the inherited {@code Object.toString()} -- produces a {@code kty} that
+   * no JWK consumer will recognize.
+   *
+   * @return the kty name
+   */
+  @Override
+  String toString();
 }

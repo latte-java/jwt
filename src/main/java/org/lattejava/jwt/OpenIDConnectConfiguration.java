@@ -7,19 +7,23 @@ package org.lattejava.jwt;
 
 import java.util.*;
 
+import org.lattejava.json.*;
+import org.lattejava.jwt.internal.*;
+
 /**
  * Models the commonly-deployed subset of OpenID Connect Discovery 1.0 Provider Metadata and RFC 8414 Authorization
  * Server Metadata. Every typed field is nullable — a pure-OAuth response will have null OIDC-specific fields, and an
  * OIDC response without RFC 8414 extras will have null introspection / revocation fields.
  *
  * <p>The typed surface is deliberately a subset, not a superset, of the full
- * metadata. Promoting an {@link #otherClaims()} key to a typed accessor in a future 7.x release is a non-breaking
+ * metadata. Promoting an {@link #customMetadata()} key to a typed accessor in a future 7.x release is a non-breaking
  * addition. Construct via {@link #builder()}; the only network entry point is {@code OpenIDConnect.discover(String)} /
  * {@code OpenIDConnect.discoverFromWellKnown(String)}.</p>
  *
- * <p>Instances are immutable. List-typed accessors and {@link #otherClaims()}
+ * <p>Instances are immutable. List-typed accessors and {@link #customMetadata()}
  * return unmodifiable views.</p>
  */
+@JSON(naming = NamingStrategy.SNAKE_CASE)
 public final class OpenIDConnectConfiguration {
   private static final Set<String> REGISTERED = Set.of(
       "acr_values_supported",
@@ -50,13 +54,13 @@ public final class OpenIDConnectConfiguration {
   private final String authorizationEndpoint;
   private final List<String> claimsSupported;
   private final List<String> codeChallengeMethodsSupported;
+  private final Map<String, Object> customMetadata;
   private final String endSessionEndpoint;
   private final List<String> grantTypesSupported;
   private final List<String> idTokenSigningAlgValuesSupported;
   private final String introspectionEndpoint;
   private final String issuer;
   private final String jwksURI;
-  private final Map<String, Object> otherClaims;
   private final String registrationEndpoint;
   private final Boolean requestParameterSupported;
   private final Boolean requestURIParameterSupported;
@@ -82,7 +86,7 @@ public final class OpenIDConnectConfiguration {
     this.introspectionEndpoint = b.introspectionEndpoint;
     this.issuer = b.issuer;
     this.jwksURI = b.jwksURI;
-    this.otherClaims = Collections.unmodifiableMap(new LinkedHashMap<>(b.otherClaims));
+    this.customMetadata = Collections.unmodifiableMap(new LinkedHashMap<>(b.customMetadata));
     this.registrationEndpoint = b.registrationEndpoint;
     this.requestParameterSupported = b.requestParameterSupported;
     this.requestURIParameterSupported = b.requestURIParameterSupported;
@@ -98,13 +102,63 @@ public final class OpenIDConnectConfiguration {
     this.userinfoEndpoint = b.userinfoEndpoint;
   }
 
+  /**
+   * All-argument constructor, used by the generated JSON deserializer. Prefer {@link #builder()} in application code:
+   * it is order-independent, and {@link Builder#metadata(String, Object)} rejects a registered field name that this
+   * constructor accepts silently through {@code customMetadata}.
+   *
+   * <p>Collection arguments are defensively copied here exactly as the builder path copies them, so an instance is
+   * immutable no matter which constructor produced it. Adding a field to this class means adding it here too -- the
+   * annotation processor derives the JSON member set from this constructor's parameters, so a field omitted from it
+   * is silently absent from serialization rather than a compile error.
+   *
+   * @throws NullPointerException if any {@code List} argument contains a null element.
+   */
+  @JSONConstructor
+  public OpenIDConnectConfiguration(List<String> acrValuesSupported, String authorizationEndpoint, List<String> claimsSupported, List<String> codeChallengeMethodsSupported, String endSessionEndpoint, List<String> grantTypesSupported, List<String> idTokenSigningAlgValuesSupported, String introspectionEndpoint, String issuer, String jwksURI, @JSONCatchAll Map<String, Object> customMetadata, String registrationEndpoint, Boolean requestParameterSupported, Boolean requestURIParameterSupported, Boolean requireRequestURIRegistration, List<String> responseModesSupported, List<String> responseTypesSupported, String revocationEndpoint, List<String> scopesSupported, List<String> subjectTypesSupported, String tokenEndpoint, List<String> tokenEndpointAuthMethodsSupported, List<String> tokenEndpointAuthSigningAlgValuesSupported, String userinfoEndpoint) {
+    this.acrValuesSupported = immutableCopy(acrValuesSupported);
+    this.authorizationEndpoint = authorizationEndpoint;
+    this.claimsSupported = immutableCopy(claimsSupported);
+    this.codeChallengeMethodsSupported = immutableCopy(codeChallengeMethodsSupported);
+    this.endSessionEndpoint = endSessionEndpoint;
+    this.grantTypesSupported = immutableCopy(grantTypesSupported);
+    this.idTokenSigningAlgValuesSupported = immutableCopy(idTokenSigningAlgValuesSupported);
+    this.introspectionEndpoint = introspectionEndpoint;
+    this.issuer = issuer;
+    this.jwksURI = jwksURI;
+    this.customMetadata = customMetadata == null
+        ? Collections.emptyMap()
+        : Collections.unmodifiableMap(new LinkedHashMap<>(customMetadata));
+    this.registrationEndpoint = registrationEndpoint;
+    this.requestParameterSupported = requestParameterSupported;
+    this.requestURIParameterSupported = requestURIParameterSupported;
+    this.requireRequestURIRegistration = requireRequestURIRegistration;
+    this.responseModesSupported = immutableCopy(responseModesSupported);
+    this.responseTypesSupported = immutableCopy(responseTypesSupported);
+    this.revocationEndpoint = revocationEndpoint;
+    this.scopesSupported = immutableCopy(scopesSupported);
+    this.subjectTypesSupported = immutableCopy(subjectTypesSupported);
+    this.tokenEndpoint = tokenEndpoint;
+    this.tokenEndpointAuthMethodsSupported = immutableCopy(tokenEndpointAuthMethodsSupported);
+    this.tokenEndpointAuthSigningAlgValuesSupported = immutableCopy(tokenEndpointAuthSigningAlgValuesSupported);
+    this.userinfoEndpoint = userinfoEndpoint;
+  }
+
   public static Builder builder() {
     return new Builder();
   }
 
+  public static OpenIDConnectConfiguration fromJSON(byte[] json) {
+    return OpenIDConnectConfigurationJSON.fromJSON(json);
+  }
+
+  public static String toJSON(OpenIDConnectConfiguration value) {
+    return OpenIDConnectConfigurationJSON.toJSON(value);
+  }
+
   /**
    * Package-private routing helper used by {@code OpenIDConnect.discover(String)}. Walks {@code map} dispatching
-   * recognized snake_case keys to typed setters and unrecognized keys to {@link Builder#claim(String, Object)}. Rejects
+   * recognized snake_case keys to typed setters and unrecognized keys to {@link Builder#metadata(String, Object)}. Rejects
    * a non-string element in any string-array typed field with {@link IllegalArgumentException}.
    */
   static OpenIDConnectConfiguration fromMap(Map<String, Object> map) {
@@ -185,7 +239,7 @@ public final class OpenIDConnectConfiguration {
           b.userinfoEndpoint = value.toString();
           break;
         default:
-          b.otherClaims.put(name, value);
+          b.customMetadata.put(name, value);
           break;
       }
     }
@@ -253,7 +307,7 @@ public final class OpenIDConnectConfiguration {
         && Objects.equals(introspectionEndpoint, that.introspectionEndpoint)
         && Objects.equals(issuer, that.issuer)
         && Objects.equals(jwksURI, that.jwksURI)
-        && Objects.equals(otherClaims, that.otherClaims)
+        && Objects.equals(customMetadata, that.customMetadata)
         && Objects.equals(registrationEndpoint, that.registrationEndpoint)
         && Objects.equals(requestParameterSupported, that.requestParameterSupported)
         && Objects.equals(requestURIParameterSupported, that.requestURIParameterSupported)
@@ -278,7 +332,7 @@ public final class OpenIDConnectConfiguration {
     return Objects.hash(acrValuesSupported, authorizationEndpoint, claimsSupported,
         codeChallengeMethodsSupported, endSessionEndpoint, grantTypesSupported,
         idTokenSigningAlgValuesSupported, introspectionEndpoint, issuer, jwksURI,
-        otherClaims, registrationEndpoint, requestParameterSupported,
+        customMetadata, registrationEndpoint, requestParameterSupported,
         requestURIParameterSupported, requireRequestURIRegistration,
         responseModesSupported, responseTypesSupported, revocationEndpoint,
         scopesSupported, subjectTypesSupported, tokenEndpoint,
@@ -302,8 +356,8 @@ public final class OpenIDConnectConfiguration {
     return jwksURI;
   }
 
-  public Map<String, Object> otherClaims() {
-    return otherClaims;
+  public Map<String, Object> customMetadata() {
+    return customMetadata;
   }
 
   public String registrationEndpoint() {
@@ -348,7 +402,7 @@ public final class OpenIDConnectConfiguration {
 
   /**
    * Map suitable for JSON serialization. Typed fields with non-null values appear under their snake_case names; entries
-   * from {@link #otherClaims()} are flattened to top-level alongside the typed fields.
+   * from {@link #customMetadata()} are flattened to top-level alongside the typed fields.
    *
    * @apiNote The returned map is mutable and not shared with the {@code OpenIDConnectConfiguration} instance.
    *     Callers MUST NOT retain or mutate it — the contract is that each call returns a fresh map intended for
@@ -380,7 +434,7 @@ public final class OpenIDConnectConfiguration {
     putIfPresent(out, "token_endpoint_auth_methods_supported", tokenEndpointAuthMethodsSupported);
     putIfPresent(out, "token_endpoint_auth_signing_alg_values_supported", tokenEndpointAuthSigningAlgValuesSupported);
     putIfPresent(out, "userinfo_endpoint", userinfoEndpoint);
-    for (Map.Entry<String, Object> e : otherClaims.entrySet()) {
+    for (Map.Entry<String, Object> e : customMetadata.entrySet()) {
       if (e.getValue() != null) {
         out.put(e.getKey(), e.getValue());
       }
@@ -414,7 +468,7 @@ public final class OpenIDConnectConfiguration {
    * independent collection copies.
    */
   public static final class Builder {
-    final Map<String, Object> otherClaims = new LinkedHashMap<>();
+    final Map<String, Object> customMetadata = new LinkedHashMap<>();
     List<String> acrValuesSupported;
     String authorizationEndpoint;
     List<String> claimsSupported;
@@ -456,12 +510,12 @@ public final class OpenIDConnectConfiguration {
       return new OpenIDConnectConfiguration(this);
     }
 
-    public Builder claim(String name, Object value) {
+    public Builder metadata(String name, Object value) {
       Objects.requireNonNull(name, "name");
       if (REGISTERED.contains(name)) {
-        throw new IllegalArgumentException("Cannot add a typed discovery field [" + name + "] via claim(); use the typed setter");
+        throw new IllegalArgumentException("Cannot add a typed discovery field [" + name + "] via metadata(); use the typed setter");
       }
-      otherClaims.put(name, value);
+      customMetadata.put(name, value);
       return this;
     }
 

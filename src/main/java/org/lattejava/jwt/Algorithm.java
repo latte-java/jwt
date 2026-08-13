@@ -174,4 +174,15 @@ public interface Algorithm {
    * @return the JWA algorithm name (never null for any built-in instance)
    */
   String name();
+
+  /**
+   * Returns {@link #name()}. Re-declared here to make the requirement explicit for implementations: JSON
+   * serialization of an {@code Algorithm}-typed member writes this value, so an implementation that returns anything
+   * other than the JWA name -- including the inherited {@code Object.toString()} -- produces an {@code alg} header
+   * that no verifier will match.
+   *
+   * @return the JWA algorithm name
+   */
+  @Override
+  String toString();
 }

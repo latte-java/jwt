@@ -256,7 +256,7 @@ OpenIDConnectConfiguration cfg = OpenIDConnect.discover("https://accounts.google
 String jwksURI      = cfg.jwksURI();
 String tokenEndpoint = cfg.tokenEndpoint();
 List<String> sigAlgs = cfg.idTokenSigningAlgValuesSupported();
-// cfg.otherClaims() holds any non-standard fields the provider returned
+// cfg.customMetadata() holds any non-standard fields the provider returned
 ```
 
 `discover(issuer)` enforces OIDC Discovery 1.0 §4.3 issuer-equality validation: the response's `issuer` field must match the input issuer (after single-trailing-slash normalization). If the issuers don't match, `OpenIDConnectException` is thrown.

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-project(group: "org.lattejava", name: "jwt", version: "0.2.1", licenses: ["MIT"]) {
+project(group: "org.lattejava", name: "jwt", version: "0.3.0", licenses: ["MIT"]) {
   workflow {
     standard()
   }
@@ -16,6 +16,11 @@ project(group: "org.lattejava", name: "jwt", version: "0.2.1", licenses: ["MIT"]
     group(name: "compile") {
       // Ha! Just kidding. This is pure Java - no dependencies.
     }
+    
+    group(name: "compile-processors") {
+      dependency(id: "org.lattejava:json:0.5.0-{integration}")
+    }
+
     group(name: "test-compile", export: false) {
       dependency(id: "com.fasterxml.jackson.core:jackson-core:2.21.2")
       dependency(id: "com.fasterxml.jackson.core:jackson-databind:2.21.2")
@@ -42,8 +47,8 @@ javaTestNG = loadPlugin(id: "org.lattejava.plugin:java-testng:0.6.0")
 idea = loadPlugin(id: "org.lattejava.plugin:idea:0.6.1")
 release = loadPlugin(id: "org.lattejava.plugin:release-git:0.6.0")
 
-java.settings.javaVersion = "21"
-javaTestNG.settings.javaVersion = "21"
+java.settings.javaVersion = "25"
+javaTestNG.settings.javaVersion = "25"
 
 target(name: "clean", description: "Cleans the build directory") {
   java.clean()

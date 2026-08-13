@@ -10,6 +10,7 @@ import java.time.*;
 import java.util.*;
 
 import org.lattejava.jwt.algorithm.hmac.*;
+import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -141,7 +142,7 @@ public class DecodeUnsecuredTest {
     String payload = b64("{\"sub\":\"abc\",\"deep\":" + nested + "}");
     String token = header + "." + payload + ".";
 
-    JWTDecoder decoder = JWTDecoder.builder().maxNestingDepth(8).build();
+    JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNestingDepth(8).build()).build();
     try {
       decoder.decodeUnsecured(token);
       fail("Expected JSONProcessingException for excessive depth");
@@ -159,7 +160,7 @@ public class DecodeUnsecuredTest {
     String payload = b64("{\"sub\":\"abc\",\"big\":" + digits + "}");
     String token = header + "." + payload + ".";
 
-    JWTDecoder decoder = JWTDecoder.builder().maxNumberLength(100).build();
+    JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNumberLength(100).build()).build();
     try {
       decoder.decodeUnsecured(token);
       fail("Expected JSONProcessingException for over-long number");

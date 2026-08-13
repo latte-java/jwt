@@ -10,6 +10,8 @@ import java.time.*;
 import java.util.*;
 
 import org.lattejava.jwt.algorithm.hmac.*;
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
+import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -249,7 +251,7 @@ public class JWTDecoderTest {
       // good
     }
 
-    JWT decoded = JWTDecoder.builder().allowDuplicateJSONKeys(true).build()
+    JWT decoded = JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build()).build()
                             .decode(token, VerifierResolver.of(verifier()));
     assertNotNull(decoded);
   }
@@ -408,11 +410,11 @@ public class JWTDecoderTest {
     byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
 
-    JWTDecoder.builder().maxNestingDepth(depth + 5).build()
+    JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNestingDepth(depth + 5).build()).build()
               .decode(token, VerifierResolver.of(verifier())); // accepted
 
     try {
-      JWTDecoder.builder().maxNestingDepth(2).build()
+      JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNestingDepth(2).build()).build()
                 .decode(token, VerifierResolver.of(verifier()));
       fail("Expected JSONProcessingException at low depth");
     } catch (JSONProcessingException expected) {
@@ -437,14 +439,14 @@ public class JWTDecoderTest {
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
 
     try {
-      JWTDecoder.builder().maxNumberLength(1000).build()
+      JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNumberLength(1000).build()).build()
                 .decode(token, VerifierResolver.of(verifier()));
       fail("Expected JSONProcessingException for over-long number");
     } catch (JSONProcessingException expected) {
       // good
     }
 
-    JWTDecoder.builder().maxNumberLength(1001).build()
+    JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNumberLength(1001).build()).build()
               .decode(token, VerifierResolver.of(verifier())); // accepted at boundary
   }
 

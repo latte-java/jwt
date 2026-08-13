@@ -16,9 +16,12 @@
 package org.lattejava.jwt;
 
 import java.math.*;
+import java.nio.charset.*;
 import java.time.*;
 import java.util.*;
 import java.util.function.*;
+
+import org.lattejava.json.*;
 
 /**
  * JSON Web Token (JWT) as defined by RFC 7519.
@@ -83,6 +86,39 @@ public final class JWT {
            ? Collections.unmodifiableMap(b.customClaims)
            : Collections.unmodifiableMap(new LinkedHashMap<>(b.customClaims)));
     this.header = b.header;
+  }
+
+  /**
+   * All-argument constructor. Prefer {@link #builder()} in application code: it is order-independent, and
+   * {@link Builder#claim(String, Object)} applies the registered-claim type coercion that this constructor's callers
+   * must get right themselves.
+   *
+   * <p>Collection arguments are defensively copied and a null {@code audience} becomes an empty list, exactly as the
+   * builder path does, so an instance is immutable and its accessors are null-safe no matter which constructor
+   * produced it. As with {@link #fromMap(Map, Header)}, the copies are shallow: a {@code List} or {@code Map} nested
+   * inside a custom-claim value is still shared with the caller.
+   */
+  public JWT(List<String> audience, AudienceSerialization audienceSerialization, Map<String, Object> customClaims, Instant expiresAt, Header header, String id, Instant issuedAt, String issuer, Instant notBefore, String subject) {
+    if (audience == null) {
+      this.audience = Collections.emptyList();
+      this.audienceSerialization = null;
+    } else {
+      // Null-permissive copy (ArrayList, not List.copyOf) to match the builder path.
+      this.audience = Collections.unmodifiableList(new ArrayList<>(audience));
+      this.audienceSerialization = audienceSerialization == null
+          ? AudienceSerialization.ALWAYS_ARRAY
+          : audienceSerialization;
+    }
+    this.customClaims = customClaims == null || customClaims.isEmpty()
+        ? Collections.emptyMap()
+        : Collections.unmodifiableMap(new LinkedHashMap<>(customClaims));
+    this.expiresAt = expiresAt;
+    this.header = header;
+    this.id = id;
+    this.issuedAt = issuedAt;
+    this.issuer = issuer;
+    this.notBefore = notBefore;
+    this.subject = subject;
   }
 
   /**
@@ -407,6 +443,15 @@ public final class JWT {
         && Objects.equals(customClaims, other.customClaims);
   }
 
+  /**
+   * The unmodifiable map of custom (non-registered) claims -- everything except {@code iss}, {@code sub},
+   * {@code aud}, {@code exp}, {@code nbf}, {@code iat}, and {@code jti}, which have typed accessors. Use
+   * {@link #claims()} for a merged view of all claims.
+   */
+  public Map<String, Object> customClaims() {
+    return customClaims;
+  }
+
   // ---------- equals / hashCode / claimsEquals / toString ----------
   @Override
   public boolean equals(Object o) {
@@ -449,19 +494,13 @@ public final class JWT {
    */
   public BigDecimal getBigDecimal(String name) {
     Object value = lookup(name);
-    if (value == null) {
-      return null;
-    }
-    if (value instanceof BigDecimal bd) {
-      return bd;
-    }
-    if (value instanceof BigInteger bi) {
-      return new BigDecimal(bi);
-    }
-    if (value instanceof Number n) {
-      return BigDecimal.valueOf(n.doubleValue());
-    }
-    throw new InvalidJWTException("Claim [" + name + "] is not a numeric value");
+    return switch (value) {
+      case null -> null;
+      case BigDecimal bd -> bd;
+      case BigInteger bi -> new BigDecimal(bi);
+      case Number n -> BigDecimal.valueOf(n.doubleValue());
+      default -> throw new InvalidJWTException("Claim [" + name + "] is not a numeric value");
+    };
   }
 
   /**
@@ -471,19 +510,13 @@ public final class JWT {
    */
   public BigInteger getBigInteger(String name) {
     Object value = lookup(name);
-    if (value == null) {
-      return null;
-    }
-    if (value instanceof BigInteger bi) {
-      return bi;
-    }
-    if (value instanceof BigDecimal bd) {
-      return bd.toBigInteger();
-    }
-    if (value instanceof Number n) {
-      return BigInteger.valueOf(n.longValue());
-    }
-    throw new InvalidJWTException("Claim [" + name + "] is not a numeric value");
+    return switch (value) {
+      case null -> null;
+      case BigInteger bi -> bi;
+      case BigDecimal bd -> bd.toBigInteger();
+      case Number n -> BigInteger.valueOf(n.longValue());
+      default -> throw new InvalidJWTException("Claim [" + name + "] is not a numeric value");
+    };
   }
 
   /**
@@ -728,7 +761,7 @@ public final class JWT {
     if (subject != null) out.put("sub", subject);
     if (!audience.isEmpty()) {
       if (audienceSerialization == AudienceSerialization.STRING_WHEN_SINGLE && audience.size() == 1) {
-        out.put("aud", audience.get(0));
+        out.put("aud", audience.getFirst());
       } else {
         out.put("aud", audience);
       }
@@ -747,31 +780,50 @@ public final class JWT {
 
   @Override
   public String toString() {
-    return new String(new LatteJSONProcessor().serialize(toSerializableMap()));
+    return toJSON();
+  }
+
+  /**
+   * Serializes this JWT's claims to JSON, following the same {@code toJSON}/{@code fromJSON} convention as the other
+   * types in this library. The {@link Header} is not part of the payload and is not written.
+   *
+   * <p>Unlike {@link Header} and {@link org.lattejava.jwt.jwks.JSONWebKey}, this class is not {@code @JSON}
+   * annotated: the {@code aud} claim's wire form is a per-instance choice recorded in
+   * {@link #audienceSerialization()}, and a compile-time schema cannot express a value whose shape depends on
+   * runtime state. {@link #toSerializableMap()} applies that choice, so serialization routes through it.
+   */
+  public String toJSON() {
+    return new String(new LatteJSONProcessor().serialize(toSerializableMap()), StandardCharsets.UTF_8);
+  }
+
+  /**
+   * Parses JWT claims from JSON bytes, attaching {@code header} to the result. The header is a separate argument
+   * because it travels in its own segment of the compact JWS, not in the claims JSON.
+   *
+   * <p><strong>This performs no signature verification.</strong> Use {@link #decode(String, Verifier)} for a token
+   * off the wire; this entry point is for claims JSON obtained by other means.
+   *
+   * @param json   the UTF-8 claims JSON; must be a JSON object.
+   * @param header the header to attach, or {@code null}.
+   */
+  public static JWT fromJSON(byte[] json, Header header) {
+    return fromMap(new LatteJSONProcessor().deserialize(json), header);
   }
 
   private Object lookup(String name) {
     if (name == null) {
       return null;
     }
-    switch (name) {
-      case "iss":
-        return issuer;
-      case "sub":
-        return subject;
-      case "aud":
-        return audience.isEmpty() ? null : audience;
-      case "exp":
-        return expiresAt;
-      case "nbf":
-        return notBefore;
-      case "iat":
-        return issuedAt;
-      case "jti":
-        return id;
-      default:
-        return customClaims.get(name);
-    }
+    return switch (name) {
+      case "iss" -> issuer;
+      case "sub" -> subject;
+      case "aud" -> audience.isEmpty() ? null : audience;
+      case "exp" -> expiresAt;
+      case "nbf" -> notBefore;
+      case "iat" -> issuedAt;
+      case "jti" -> id;
+      default -> customClaims.get(name);
+    };
   }
 
   /**

@@ -9,83 +9,51 @@ import java.math.*;
 import java.nio.charset.*;
 import java.util.*;
 
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
+import org.lattejava.jwt.json.JSONParserConfig;
+
 /**
- * Built-in zero-dependency {@link JSONProcessor} implementation.
- *
- * <p>Defaults: {@code maxNestingDepth=16}, {@code maxNumberLength=1000},
- * {@code maxObjectMembers=1000}, {@code maxArrayElements=10000}, {@code allowDuplicateJSONKeys=false}.
+ * Built-in zero-dependency {@link JSONProcessor} implementation. Parse-time hardening is configured with a
+ * {@link JSONParserConfig}, the same type the generated {@code @JSON} companions accept, so a caller states its caps
+ * once regardless of which parsing path it uses.
  *
  * <p>Stateless and thread-safe.
  *
  * @author Daniel DeGroff
  */
 public class LatteJSONProcessor implements JSONProcessor {
-
-  public static final int DEFAULT_MAX_ARRAY_ELEMENTS = 10000;
-  /**
-   * Default object/array fan-out caps applied during parse.
-   */
-  public static final int DEFAULT_MAX_OBJECT_MEMBERS = 1000;
-  private final boolean allowDuplicateJSONKeys;
+  private final DuplicateKeyPolicy duplicateKeyPolicy;
   private final int maxArrayElements;
   private final int maxNestingDepth;
   private final int maxNumberLength;
   private final int maxObjectMembers;
 
   /**
-   * Constructs a {@code LatteJSONProcessor} with defaults (maxNestingDepth=16, maxNumberLength=1000,
-   * maxObjectMembers=1000, maxArrayElements=10000, allowDuplicateJSONKeys=false).
+   * Constructs a {@code LatteJSONProcessor} with this library's defaults, which are deliberately stricter than the
+   * {@link JSONParserConfig} defaults on two counts: a nesting depth of 16 rather than 64, because JWT headers and
+   * payloads are shallow; and {@link DuplicateKeyPolicy#REJECT} rather than {@code KEEP_LAST}, because a repeated
+   * member name in a header or claim set is a parser-confusion vector, not a formatting quirk. The looser config
+   * defaults exist to preserve behavior for general-purpose JSON callers; do not adopt them here.
    */
   public LatteJSONProcessor() {
-    this(16, 1000, DEFAULT_MAX_OBJECT_MEMBERS, DEFAULT_MAX_ARRAY_ELEMENTS, false);
+    this(JSONParserConfig.builder()
+                         .maxNestingDepth(16)
+                         .duplicateKeyPolicy(DuplicateKeyPolicy.REJECT)
+                         .build());
   }
 
   /**
-   * Constructs a {@code LatteJSONProcessor} with explicit depth, number, and duplicate-key defenses; object/array
-   * fan-out caps default to {@value #DEFAULT_MAX_OBJECT_MEMBERS} and {@value #DEFAULT_MAX_ARRAY_ELEMENTS}.
+   * Constructs a {@code LatteJSONProcessor} with explicit parse-time hardening caps.
    *
-   * @param maxNestingDepth        maximum JSON object/array nesting depth (must be &gt; 0)
-   * @param maxNumberLength        maximum digit-run length of a single JSON number (integer + decimal + exponent
-   *                               digits; sign chars excluded). Must be &gt; 0.
-   * @param allowDuplicateJSONKeys when {@code false} (default), duplicate JSON object member names cause
-   *                               {@link JSONProcessingException}.
+   * @param config the caps to enforce during parsing; must not be {@code null}.
    */
-  public LatteJSONProcessor(int maxNestingDepth, int maxNumberLength, boolean allowDuplicateJSONKeys) {
-    this(maxNestingDepth, maxNumberLength, DEFAULT_MAX_OBJECT_MEMBERS, DEFAULT_MAX_ARRAY_ELEMENTS, allowDuplicateJSONKeys);
-  }
-
-  /**
-   * Constructs a {@code LatteJSONProcessor} with explicit defenses.
-   *
-   * @param maxNestingDepth        maximum JSON object/array nesting depth (must be &gt; 0)
-   * @param maxNumberLength        maximum digit-run length of a single JSON number (integer + decimal + exponent
-   *                               digits; sign chars excluded). Must be &gt; 0.
-   * @param maxObjectMembers       maximum number of members in a single JSON object (must be &gt; 0). Bounds the cost
-   *                               of building wide objects at parse time and downstream consumers that walk them.
-   * @param maxArrayElements       maximum number of elements in a single JSON array (must be &gt; 0). Bounds the cost
-   *                               of building wide arrays at parse time and downstream consumers that walk them.
-   * @param allowDuplicateJSONKeys when {@code false} (default), duplicate JSON object member names cause
-   *                               {@link JSONProcessingException}.
-   */
-  public LatteJSONProcessor(int maxNestingDepth, int maxNumberLength, int maxObjectMembers,
-                            int maxArrayElements, boolean allowDuplicateJSONKeys) {
-    if (maxNestingDepth <= 0) {
-      throw new IllegalArgumentException("maxNestingDepth must be > 0 but found [" + maxNestingDepth + "]");
-    }
-    if (maxNumberLength <= 0) {
-      throw new IllegalArgumentException("maxNumberLength must be > 0 but found [" + maxNumberLength + "]");
-    }
-    if (maxObjectMembers <= 0) {
-      throw new IllegalArgumentException("maxObjectMembers must be > 0 but found [" + maxObjectMembers + "]");
-    }
-    if (maxArrayElements <= 0) {
-      throw new IllegalArgumentException("maxArrayElements must be > 0 but found [" + maxArrayElements + "]");
-    }
-    this.maxNestingDepth = maxNestingDepth;
-    this.maxNumberLength = maxNumberLength;
-    this.maxObjectMembers = maxObjectMembers;
-    this.maxArrayElements = maxArrayElements;
-    this.allowDuplicateJSONKeys = allowDuplicateJSONKeys;
+  public LatteJSONProcessor(JSONParserConfig config) {
+    Objects.requireNonNull(config, "config");
+    this.maxNestingDepth = config.maxNestingDepth();
+    this.maxNumberLength = config.maxNumberLength();
+    this.maxObjectMembers = config.maxObjectMembers();
+    this.maxArrayElements = config.maxArrayElements();
+    this.duplicateKeyPolicy = config.duplicateKeyPolicy();
   }
 
   // ---------------------------------------------------------------------
@@ -474,14 +442,18 @@ public class LatteJSONProcessor implements JSONProcessor {
         skipWhitespace();
         expect(':');
         Object value = parseValue(depth);
-        if (!allowDuplicateJSONKeys && map.containsKey(key)) {
+        boolean repeated = map.containsKey(key);
+        if (repeated && duplicateKeyPolicy == DuplicateKeyPolicy.REJECT) {
           throw new JSONProcessingException("Duplicate JSON key [" + key + "]");
         }
-        if (map.size() >= maxObjectMembers && !map.containsKey(key)) {
+        if (map.size() >= maxObjectMembers && !repeated) {
           throw new JSONProcessingException(
               "Object exceeds maxObjectMembers [" + maxObjectMembers + "] at position [" + pos + "]");
         }
-        map.put(key, value);
+        // KEEP_FIRST discards the later value but has already parsed it, so malformed repeats still fail.
+        if (!repeated || duplicateKeyPolicy == DuplicateKeyPolicy.KEEP_LAST) {
+          map.put(key, value);
+        }
         skipWhitespace();
         if (pos >= len) {
           throw new JSONProcessingException("Unterminated object at position [" + pos + "]");

@@ -9,6 +9,8 @@ import java.io.*;
 import java.util.*;
 
 import org.lattejava.jwt.*;
+import org.lattejava.jwt.JSONProcessingException;
+import org.lattejava.jwt.json.JSONParserConfig;
 
 /**
  * Hardened JSON parser for JWKS and OIDC discovery responses. Not part of the public API; module-system encapsulation
@@ -33,12 +35,13 @@ public final class HardenedJSON {
    *                                 stream raises an {@link IOException} while being drained.
    */
   public static Map<String, Object> parse(InputStream is, FetchLimits limits) {
-    LatteJSONProcessor processor = new LatteJSONProcessor(
-        limits.maxNestingDepth(),
-        limits.maxNumberLength(),
-        limits.maxObjectMembers(),
-        limits.maxArrayElements(),
-        limits.allowDuplicateJSONKeys());
+    LatteJSONProcessor processor = new LatteJSONProcessor(JSONParserConfig.builder()
+                                                                          .maxNestingDepth(limits.maxNestingDepth())
+                                                                          .maxNumberLength(limits.maxNumberLength())
+                                                                          .maxObjectMembers(limits.maxObjectMembers())
+                                                                          .maxArrayElements(limits.maxArrayElements())
+                                                                          .duplicateKeyPolicy(limits.duplicateKeyPolicy())
+                                                                          .build());
     try {
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       byte[] buffer = new byte[8192];

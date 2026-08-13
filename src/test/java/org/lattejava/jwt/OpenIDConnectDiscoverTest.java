@@ -31,6 +31,21 @@ public class OpenIDConnectDiscoverTest {
   }
 
   @Test
+  public void discoverFromWellKnown_throws_OpenIDConnectException_on_malformed_JSON() {
+    // Use case: a syntactically invalid discovery document must surface as OpenIDConnectException, not as whatever
+    // exception type the underlying JSON parser happens to throw.
+    serveJSON("/.well-known/openid-configuration", "{\"issuer\": ");
+
+    try {
+      OpenIDConnect.discoverFromWellKnown(baseURL + "/.well-known/openid-configuration");
+      fail("Expected OpenIDConnectException");
+    } catch (OpenIDConnectException expected) {
+      assertTrue(expected.getMessage().contains("malformed"),
+          "Expected message to contain [malformed] but got: " + expected.getMessage());
+    }
+  }
+
+  @Test
   public void discoverFromWellKnown_throws_on_missing_jwks_uri() {
     // Use case: missing jwks_uri field → OpenIDConnectException mentioning jwks_uri.
     String body = "{\"issuer\":\"" + baseURL + "\"}";
@@ -108,7 +123,7 @@ public class OpenIDConnectDiscoverTest {
     OpenIDConnectConfiguration cfg = OpenIDConnect.discover(baseURL);
     assertNotNull(cfg.responseTypesSupported());
     assertEquals(cfg.responseTypesSupported().size(), 2);
-    assertEquals(cfg.otherClaims().get("x_custom_extension"), "hello");
+    assertEquals(cfg.customMetadata().get("x_custom_extension"), "hello");
   }
 
   @Test

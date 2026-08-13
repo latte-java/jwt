@@ -9,6 +9,8 @@ import java.math.*;
 import java.nio.charset.*;
 import java.util.*;
 
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
+import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -19,6 +21,21 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class LatteJSONProcessorTest {
+
+  /**
+   * Builds the parse-time caps in the order this test class has always passed them, so call sites stay readable:
+   * nesting depth, number length, object members, array elements, duplicate-key policy.
+   */
+  private static JSONParserConfig config(int maxNestingDepth, int maxNumberLength, int maxObjectMembers,
+                                         int maxArrayElements, DuplicateKeyPolicy duplicateKeyPolicy) {
+    return JSONParserConfig.builder()
+                           .maxNestingDepth(maxNestingDepth)
+                           .maxNumberLength(maxNumberLength)
+                           .maxObjectMembers(maxObjectMembers)
+                           .maxArrayElements(maxArrayElements)
+                           .duplicateKeyPolicy(duplicateKeyPolicy)
+                           .build();
+  }
 
   /**
    * Builds a JSON number token whose digit-run length (digits only, sign chars excluded) is exactly len.
@@ -77,7 +94,7 @@ public class LatteJSONProcessorTest {
   @Test
   public void arrayElementsBoundaryRespected() {
     // Use case: an array with exactly maxArrayElements entries is accepted; one more is rejected.
-    JSONProcessor accept = new LatteJSONProcessor(16, 1000, 1000, 5, false);
+    JSONProcessor accept = new LatteJSONProcessor(config(16, 1000, 1000, 5, DuplicateKeyPolicy.REJECT));
     String ok = "{\"a\":[1,2,3,4,5]}";
     try {
       accept.deserialize(ok.getBytes(StandardCharsets.UTF_8));
@@ -113,30 +130,10 @@ public class LatteJSONProcessorTest {
   }
 
   @Test
-  public void constructorRejectsNonPositiveArrayElements() {
-    // Use case: zero/negative caps would silently disable the wide-array defense
-    expectThrows(IllegalArgumentException.class, () -> new LatteJSONProcessor(16, 1000, 1000, 0, false));
-    expectThrows(IllegalArgumentException.class, () -> new LatteJSONProcessor(16, 1000, 1000, -1, false));
-  }
-
-  @Test
-  public void constructorRejectsNonPositiveDepth() {
-    // Use case: Constructor validates parameters
-    expectThrows(IllegalArgumentException.class,
-        () -> new LatteJSONProcessor(0, 1000, false));
-  }
-
-  @Test
-  public void constructorRejectsNonPositiveNumberLength() {
-    expectThrows(IllegalArgumentException.class,
-        () -> new LatteJSONProcessor(16, 0, false));
-  }
-
-  @Test
-  public void constructorRejectsNonPositiveObjectMembers() {
-    // Use case: zero/negative caps would silently disable the wide-object defense
-    expectThrows(IllegalArgumentException.class, () -> new LatteJSONProcessor(16, 1000, 0, 10000, false));
-    expectThrows(IllegalArgumentException.class, () -> new LatteJSONProcessor(16, 1000, -1, 10000, false));
+  public void constructorRejectsNullConfig() {
+    // Use case: the caps now arrive as a JSONParserConfig, so rejecting a non-positive cap is that type's
+    // responsibility (and is tested there); what this constructor owns is refusing a missing config outright.
+    expectThrows(NullPointerException.class, () -> new LatteJSONProcessor(null));
   }
 
   @Test
@@ -200,7 +197,7 @@ public class LatteJSONProcessorTest {
   public void duplicateKeyDoesNotConsumeObjectMembersBudget() {
     // Use case: when allowDuplicateJSONKeys=true, repeating an existing key updates the existing
     // entry rather than counting against maxObjectMembers (LinkedHashMap.put semantics).
-    JSONProcessor jp = new LatteJSONProcessor(16, 1000, 2, 10000, true);
+    JSONProcessor jp = new LatteJSONProcessor(config(16, 1000, 2, 10000, DuplicateKeyPolicy.KEEP_LAST));
     String json = "{\"a\":1,\"a\":2,\"b\":3}";
     try {
       Map<String, Object> r = jp.deserialize(json.getBytes(StandardCharsets.UTF_8));
@@ -215,7 +212,7 @@ public class LatteJSONProcessorTest {
   @Test
   public void duplicateKeysAcceptedWhenAllowed() throws Exception {
     // Use case: Duplicate JSON key accepted when allowDuplicateJSONKeys=true
-    JSONProcessor jp = new LatteJSONProcessor(16, 1000, true);
+    JSONProcessor jp = new LatteJSONProcessor(config(16, 1000, 1000, 10000, DuplicateKeyPolicy.KEEP_LAST));
     String json = "{\"a\":1,\"a\":2}";
     Map<String, Object> result = jp.deserialize(json.getBytes(StandardCharsets.UTF_8));
     // last-wins is the conventional behavior; we just require successful parse
@@ -433,7 +430,7 @@ public class LatteJSONProcessorTest {
   @Test
   public void objectMembersBoundaryRespected() {
     // Use case: an object with exactly maxObjectMembers entries is accepted; one more is rejected.
-    JSONProcessor accept = new LatteJSONProcessor(16, 1000, 5, 10000, false);
+    JSONProcessor accept = new LatteJSONProcessor(config(16, 1000, 5, 10000, DuplicateKeyPolicy.REJECT));
     StringBuilder sb = new StringBuilder("{");
     for (int i = 0; i < 5; i++) {
       if (i > 0) sb.append(',');
