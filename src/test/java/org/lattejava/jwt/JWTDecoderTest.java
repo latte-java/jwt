@@ -238,8 +238,13 @@ public class JWTDecoderTest {
   @Test
   public void duplicateJsonKeys_default_vs_opt_in() {
     // Use case: duplicate JSON keys rejected by default; accepted under an explicit KEEP_LAST policy.
-    String header = b64("{\"alg\":\"HS256\"}");
-    String payload = b64("{\"sub\":\"abc\",\"sub\":\"def\"}");
+    String header = b64("""
+        {"alg":"HS256"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "sub": "def"
+        }""");
     String unsignedPrefix = header + "." + payload;
     byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
@@ -400,12 +405,18 @@ public class JWTDecoderTest {
     // Use case: maxNestingDepth boundary -- depth N accepted, depth N+1 rejected.
     StringBuilder nested = new StringBuilder();
     int depth = 6;
-    for (int i = 0; i < depth; i++) nested.append("{\"a\":");
+    for (int i = 0; i < depth; i++) nested.append("""
+        {"a":""");
     nested.append("1");
     for (int i = 0; i < depth; i++) nested.append("}");
 
-    String header = b64("{\"alg\":\"HS256\"}");
-    String payload = b64("{\"sub\":\"abc\",\"deep\":" + nested + "}");
+    String header = b64("""
+        {"alg":"HS256"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "deep": {{nested}}
+        }""".replace("{{nested}}", nested));
     String unsignedPrefix = header + "." + payload;
     byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
@@ -432,8 +443,13 @@ public class JWTDecoderTest {
     StringBuilder digits = new StringBuilder();
     for (int i = 0; i < 1001; i++) digits.append('1');
 
-    String header = b64("{\"alg\":\"HS256\"}");
-    String payload = b64("{\"sub\":\"abc\",\"big\":" + digits + "}");
+    String header = b64("""
+        {"alg":"HS256"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "big": {{digits}}
+        }""".replace("{{digits}}", digits));
     String unsignedPrefix = header + "." + payload;
     byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
@@ -483,7 +499,8 @@ public class JWTDecoderTest {
     // throw on parse (e.g. malformed JSON) must surface the signature failure FIRST,
     // not the JSON parse failure -- unauthenticated payloads must never be parsed
     // into JWT objects.
-    String header = b64("{\"alg\":\"HS256\"}");
+    String header = b64("""
+        {"alg":"HS256"}""");
     // Payload that is NOT valid JSON -- if parsing ran first, this would throw
     // JSONProcessingException; the signature failure must surface first.
     String poisonPayload = b64("{not-valid-json");
@@ -515,7 +532,8 @@ public class JWTDecoderTest {
     String encoded = new JWTEncoder().encode(jwt, signer());
 
     String[] parts = encoded.split("\\.", -1);
-    String evilPayload = b64("{\"sub\":\"hacked\"}");
+    String evilPayload = b64("""
+        {"sub":"hacked"}""");
     String tampered = parts[0] + "." + evilPayload + "." + parts[2];
 
     try {

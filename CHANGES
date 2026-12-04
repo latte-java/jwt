@@ -17,7 +17,7 @@ Changes in 1.0.0
    type.
  * JSONWebKey.fromMap, which the JWKS fetch uses, rejects a registered parameter of the wrong type with
    IllegalArgumentException. It used to convert the value with toString(), so a numeric kid became a key ID.
- * Added JSONWebKey.keyOps(). JSONWebKey.key_ops() is deprecated.
+ * Breaking: renamed JSONWebKey.key_ops() to keyOps(), matching the builder method.
  * Added Header.Builder.customParameters(Map), JSONWebKey.Builder.customParameters(Map) and
    OpenIDConnectConfiguration.Builder.customMetadata(Map), which add every entry of a map.
 

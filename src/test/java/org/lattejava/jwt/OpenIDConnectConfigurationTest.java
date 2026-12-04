@@ -53,7 +53,10 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
   public void fromJSON_rejects_a_wrong_typed_element_inside_a_string_array() {
     // Use case: a numeric element inside a string-array field is rejected.
     assertThrows(JSONProcessingException.class,
-        () -> OpenIDConnectConfiguration.fromJSON("{\"response_types_supported\":[\"code\",42]}".getBytes(StandardCharsets.UTF_8)));
+        () -> OpenIDConnectConfiguration.fromJSON("""
+            {
+              "response_types_supported": ["code", 42]
+            }""".getBytes(StandardCharsets.UTF_8)));
   }
 
   @Test(dataProvider = "wrongTypedRegisteredFields")
@@ -69,9 +72,12 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
   public Object[][] wrongTypedRegisteredFields() {
     return new Object[][]{
         // (document, the registered key whose value has the wrong type)
-        {"{\"request_parameter_supported\":\"true\"}", "request_parameter_supported"},  // string, not boolean
-        {"{\"response_types_supported\":\"code\"}", "response_types_supported"},        // bare string, not array
-        {"{\"issuer\":42}", "issuer"}                                                   // number, not string
+        {"""
+            {"request_parameter_supported":"true"}""", "request_parameter_supported"},  // string, not boolean
+        {"""
+            {"response_types_supported":"code"}""", "response_types_supported"},        // bare string, not array
+        {"""
+            {"issuer":42}""", "issuer"}                                                   // number, not string
     };
   }
 
@@ -79,14 +85,22 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
   public void fromJSON_rejects_a_document_whose_issuer_has_the_wrong_type() {
     // Use case: a non-string issuer must never reach the §4.3 equality check as a null to be reasoned about.
     assertThrows(JSONProcessingException.class, () -> OpenIDConnectConfiguration.fromJSON(
-        "{\"issuer\":42,\"jwks_uri\":\"https://example.com/jwks\"}".getBytes(StandardCharsets.UTF_8)));
+        """
+            {
+              "issuer": 42,
+              "jwks_uri": "https://example.com/jwks"
+            }""".getBytes(StandardCharsets.UTF_8)));
   }
 
   @Test
   public void fromJSON_treats_JSON_null_as_absent() {
     // Use case: a provider emitting "jwks_uri": null must leave the typed accessor null rather than failing.
     OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.fromJSON(
-        "{\"issuer\":\"https://example.com\",\"jwks_uri\":null}".getBytes(StandardCharsets.UTF_8));
+        """
+            {
+              "issuer": "https://example.com",
+              "jwks_uri": null
+            }""".getBytes(StandardCharsets.UTF_8));
     assertEquals(cfg.issuer(), "https://example.com");
     assertNull(cfg.jwksURI());
   }
@@ -97,7 +111,11 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
     // rather than silently resolved to one of the two.
     assertThrows(JSONProcessingException.class,
         () -> OpenIDConnectConfiguration.fromJSON(
-            "{\"issuer\":\"https://a.example\",\"issuer\":\"https://b.example\"}".getBytes(StandardCharsets.UTF_8)));
+            """
+                {
+                  "issuer": "https://a.example",
+                  "issuer": "https://b.example"
+                }""".getBytes(StandardCharsets.UTF_8)));
   }
 
   @Test
@@ -129,7 +147,7 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
                                                                .metadata("mfa_challenge_endpoint", "https://example.com/mfa")
                                                                .build();
     String json = cfg.toJSON();
-    Map<String, Object> reparsed = org.lattejava.jwt.internal.HardenedJSON.parse(json.getBytes());
+    Map<String, Object> reparsed = org.lattejava.jwt.internal.JSONBridge.parse(json.getBytes());
     assertEquals(reparsed.get("issuer"), "https://example.com");
     assertEquals(reparsed.get("jwks_uri"), "https://example.com/.well-known/jwks.json");
     assertEquals(reparsed.get("require_request_uri_registration"), true);
@@ -171,7 +189,12 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
     // Use case: deserialization routes through the builder, so the parsed collections must not remain
     // writable through the returned object.
     OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.fromJSON(
-        "{\"issuer\":\"https://example.com\",\"scopes_supported\":[\"openid\"],\"acme_field\":\"v\"}"
+        """
+            {
+              "issuer": "https://example.com",
+              "scopes_supported": ["openid"],
+              "acme_field": "v"
+            }"""
             .getBytes(StandardCharsets.UTF_8));
 
     assertEquals(cfg.scopesSupported(), List.of("openid"));
@@ -183,13 +206,14 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
   public void typedFromJSON_uses_snake_case_wire_format_and_flattens_customMetadata() {
     // Use case: the @JSON-generated fromJSON/toJSON pair must use OIDC's snake_case wire format and flatten unknown
     // keys into customMetadata, then round-trip back to an equal object.
-    byte[] json = ("{"
-        + "\"issuer\":\"https://example.com\","
-        + "\"jwks_uri\":\"https://example.com/.well-known/jwks.json\","
-        + "\"scopes_supported\":[\"openid\",\"profile\"],"
-        + "\"request_parameter_supported\":true,"
-        + "\"acme_custom_field\":\"vendor-extension\""
-        + "}").getBytes(StandardCharsets.UTF_8);
+    byte[] json = ("""
+        {
+          "issuer": "https://example.com",
+          "jwks_uri": "https://example.com/.well-known/jwks.json",
+          "scopes_supported": ["openid", "profile"],
+          "request_parameter_supported": true,
+          "acme_custom_field": "vendor-extension"
+        }""").getBytes(StandardCharsets.UTF_8);
 
     OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.fromJSON(json);
 

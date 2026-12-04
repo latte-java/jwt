@@ -27,7 +27,11 @@ public class HeaderTest {
     // Use case: this is the whole reason fromJSON does not take the JSON library's defaults. Under KEEP_LAST a
     // header naming alg twice parses to the *second* value, so a token could carry a signed-looking alg alongside
     // the one a verifier actually reads. Rejecting is the only resolution two implementations cannot disagree on.
-    byte[] json = "{\"alg\":\"HS256\",\"alg\":\"none\"}".getBytes(StandardCharsets.UTF_8);
+    byte[] json = """
+        {
+          "alg": "HS256",
+          "alg": "none"
+        }""".getBytes(StandardCharsets.UTF_8);
 
     expectThrows(JSONProcessingException.class, () -> Header.fromJSON(json));
   }
@@ -35,7 +39,8 @@ public class HeaderTest {
   @Test
   public void fromJSON_caps_nesting_depth_below_the_JSON_library_default() {
     // Use case: the JSON library allows depth 64; JOSE headers are shallow, so this library caps at 16.
-    StringBuilder sb = new StringBuilder("{\"alg\":\"HS256\",\"x\":");
+    StringBuilder sb = new StringBuilder("""
+        {"alg":"HS256","x":""");
     sb.append("[".repeat(40)).append("]".repeat(40)).append("}");
     byte[] deep = sb.toString().getBytes(StandardCharsets.UTF_8);
 
@@ -49,7 +54,11 @@ public class HeaderTest {
   public void fromJSON_honors_a_caller_supplied_policy() {
     // Use case: the caps are a default, not a mandate -- a caller parsing a document it already trusts can opt into
     // the library-standard resolution.
-    byte[] json = "{\"alg\":\"HS256\",\"alg\":\"RS256\"}".getBytes(StandardCharsets.UTF_8);
+    byte[] json = """
+        {
+          "alg": "HS256",
+          "alg": "RS256"
+        }""".getBytes(StandardCharsets.UTF_8);
     JSONParserConfig lenient = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build();
 
     assertSame(Header.fromJSON(json, lenient).alg(), Algorithm.RS256);

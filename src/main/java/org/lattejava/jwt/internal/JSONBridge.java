@@ -20,8 +20,8 @@ import org.lattejava.jwt.json.JSONParserConfig;
  * and that a caller can neither name nor catch as a {@code JWTException}. Every method here translates it to the
  * public {@link org.lattejava.jwt.JSONProcessingException}, which is the single failure surface.</p>
  */
-public final class HardenedJSON {
-  private HardenedJSON() {
+public final class JSONBridge {
+  private JSONBridge() {
   }
 
   /**

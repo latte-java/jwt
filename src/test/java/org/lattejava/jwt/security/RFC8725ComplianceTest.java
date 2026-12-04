@@ -97,8 +97,13 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8725 §2.1 - "none" alg attack rejected
   @Test
   public void rfc8725_section_2_1_noneAlgAttackRejected() {
-    String header = b64("{\"alg\":\"none\",\"typ\":\"JWT\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {
+          "alg": "none",
+          "typ": "JWT"
+        }""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
     Verifier hmac = HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32);
     expectException(MissingVerifierException.class, () ->
@@ -131,7 +136,8 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   @Test
   public void rfc8725_section_2_6_base64UrlStrictDecoding() {
     // Header encoded with standard base64 ("+", "/", padding) is rejected.
-    String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9+." + b64("{\"sub\":\"abc\"}") + ".sig";
+    String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9+." + b64("""
+        {"sub":"abc"}""") + ".sig";
     expectException(InvalidJWTException.class, () ->
         new JWTDecoder().decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
   }
@@ -139,11 +145,27 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8725 §2.6 - duplicate JSON keys are rejected by default, in the header and in the claims
   @Test
   public void rfc8725_section_2_6_duplicateJsonKeysRejected() {
-    byte[] dup = "{\"a\":1,\"a\":2}".getBytes(StandardCharsets.UTF_8);
+    byte[] dup = """
+        {
+          "a": 1,
+          "a": 2
+        }""".getBytes(StandardCharsets.UTF_8);
     expectException(JSONProcessingException.class, () -> JWT.fromJSON(dup, null));
-    expectException(JSONProcessingException.class, () -> JWT.fromJSON("{\"exp\":1,\"exp\":2}".getBytes(StandardCharsets.UTF_8), null));
-    expectException(JSONProcessingException.class, () -> JWT.fromJSON("{\"a\":null,\"a\":2}".getBytes(StandardCharsets.UTF_8), null));
-    expectException(JSONProcessingException.class, () -> Header.fromJSON("{\"alg\":\"HS256\",\"alg\":\"none\"}".getBytes(StandardCharsets.UTF_8)));
+    expectException(JSONProcessingException.class, () -> JWT.fromJSON("""
+        {
+          "exp": 1,
+          "exp": 2
+        }""".getBytes(StandardCharsets.UTF_8), null));
+    expectException(JSONProcessingException.class, () -> JWT.fromJSON("""
+        {
+          "a": null,
+          "a": 2
+        }""".getBytes(StandardCharsets.UTF_8), null));
+    expectException(JSONProcessingException.class, () -> Header.fromJSON("""
+        {
+          "alg": "HS256",
+          "alg": "none"
+        }""".getBytes(StandardCharsets.UTF_8)));
   }
 
   // RFC 8725 §2.8 - Cross-JWT confusion -- expectedType + expectedAlgorithms enforce mutual exclusivity
@@ -278,8 +300,10 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   @Test
   public void rfc8725_section_3_4_inputSizeCapped() {
     JWTDecoder decoder = JWTDecoder.builder().maxInputBytes(100).build();
-    String header = b64("{\"alg\":\"HS256\"}");
-    String payload = b64("{\"sub\":\"" + "a".repeat(200) + "\"}");
+    String header = b64("""
+        {"alg":"HS256"}""");
+    String payload = b64("""
+        {"sub":"{{sub}}"}""".replace("{{sub}}", "a".repeat(200)));
     String token = header + "." + payload + ".sig";
     expectException(InvalidJWTException.class, () ->
         decoder.decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));

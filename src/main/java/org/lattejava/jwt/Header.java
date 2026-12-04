@@ -19,7 +19,7 @@ package org.lattejava.jwt;
 import java.util.*;
 
 import org.lattejava.json.*;
-import org.lattejava.jwt.internal.HardenedJSON;
+import org.lattejava.jwt.internal.JSONBridge;
 import org.lattejava.jwt.internal.HeaderJSON;
 import org.lattejava.jwt.internal.JSONHardening;
 import org.lattejava.jwt.json.JSONParserConfig;
@@ -96,11 +96,11 @@ public final class Header {
     Objects.requireNonNull(config, "config");
     Header header;
     try {
-      header = HardenedJSON.parse(json, config, new HeaderJSON());
+      header = JSONBridge.parse(json, config, new HeaderJSON());
     } catch (JSONProcessingException e) {
       // Failure path only. Well-formed JSON that the typed parse rejected carries a wrong-typed parameter, which
       // fromMap names in an InvalidJWTException. Malformed JSON fails this second parse the same way it failed the first.
-      fromMap(HardenedJSON.parse(json, config));
+      fromMap(JSONBridge.parse(json, config));
       throw e;
     }
 

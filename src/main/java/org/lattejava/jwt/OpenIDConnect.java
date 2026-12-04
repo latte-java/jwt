@@ -290,12 +290,12 @@ public class OpenIDConnect {
   /**
    * Drains {@code is} and parses it directly into a typed {@link OpenIDConnectConfiguration} using the
    * {@code @JSON}-generated companion under {@code limits}' parse caps -- replacing the previous
-   * bytes-to-{@code Map}-to-object hop through {@link HardenedJSON} / {@link OpenIDConnectConfiguration#fromMap(Map)}.
+   * bytes-to-{@code Map}-to-object hop through {@link JSONBridge} / {@link OpenIDConnectConfiguration#fromMap(Map)}.
    */
   private static OpenIDConnectConfiguration parseDiscoveryDocument(InputStream is, FetchLimits limits, String url) {
     // Drained outside the catch below: a read failure is a transport problem, not a malformed document, and the
     // caller's handler already reports it as a failed fetch.
-    byte[] bytes = HardenedJSON.drain(is);
+    byte[] bytes = JSONBridge.drain(is);
     try {
       return OpenIDConnectConfiguration.fromJSON(bytes, limits.toJSONParserConfig());
     } catch (JSONProcessingException e) {

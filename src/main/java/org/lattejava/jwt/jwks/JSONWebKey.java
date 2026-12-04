@@ -153,19 +153,19 @@ public final class JSONWebKey {
       if (value == null) continue;
       switch (name) {
         case "alg":
-          b.alg = value instanceof Algorithm a ? a : Algorithm.of(string(name, value));
+          b.alg = value instanceof Algorithm a ? a : Algorithm.of(requireString(name, value));
           break;
         case "crv":
-          b.crv = string(name, value);
+          b.crv = requireString(name, value);
           break;
         case "kid":
-          b.kid = string(name, value);
+          b.kid = requireString(name, value);
           break;
         case "kty":
-          b.kty = value instanceof KeyType kt ? kt : KeyType.of(string(name, value));
+          b.kty = value instanceof KeyType kt ? kt : KeyType.of(requireString(name, value));
           break;
         case "use":
-          b.use = string(name, value);
+          b.use = requireString(name, value);
           break;
         case "key_ops":
           if (!(value instanceof List<?> keyOpsList)) {
@@ -181,37 +181,37 @@ public final class JSONWebKey {
           b.key_ops = ops;
           break;
         case "x5u":
-          b.x5u = string(name, value);
+          b.x5u = requireString(name, value);
           break;
         case "d":
-          b.d = string(name, value);
+          b.d = requireString(name, value);
           break;
         case "dp":
-          b.dp = string(name, value);
+          b.dp = requireString(name, value);
           break;
         case "dq":
-          b.dq = string(name, value);
+          b.dq = requireString(name, value);
           break;
         case "e":
-          b.e = string(name, value);
+          b.e = requireString(name, value);
           break;
         case "n":
-          b.n = string(name, value);
+          b.n = requireString(name, value);
           break;
         case "p":
-          b.p = string(name, value);
+          b.p = requireString(name, value);
           break;
         case "q":
-          b.q = string(name, value);
+          b.q = requireString(name, value);
           break;
         case "qi":
-          b.qi = string(name, value);
+          b.qi = requireString(name, value);
           break;
         case "x":
-          b.x = string(name, value);
+          b.x = requireString(name, value);
           break;
         case "y":
-          b.y = string(name, value);
+          b.y = requireString(name, value);
           break;
         case "x5c":
           if (!(value instanceof List<?> x5cList)) {
@@ -227,10 +227,10 @@ public final class JSONWebKey {
           b.x5c = chain;
           break;
         case "x5t":
-          b.x5t = string(name, value);
+          b.x5t = requireString(name, value);
           break;
         case "x5t#S256":
-          b.x5tS256 = string(name, value);
+          b.x5tS256 = requireString(name, value);
           break;
         default:
           b.customParameters.put(name, value);
@@ -252,7 +252,7 @@ public final class JSONWebKey {
     return k == null ? null : k.name();
   }
 
-  private static String string(String name, Object value) {
+  private static String requireString(String name, Object value) {
     if (value instanceof String s) {
       return s;
     }
@@ -406,16 +406,6 @@ public final class JSONWebKey {
   }
 
   /**
-   * The {@code key_ops} parameter.
-   *
-   * @deprecated Use {@link #keyOps()}, which follows the naming of {@link Builder#keyOps(List)}.
-   */
-  @Deprecated
-  public List<String> key_ops() {
-    return key_ops;
-  }
-
-  /**
    * The {@code kid} parameter (RFC 7517 §4.5): key identifier. Used to match a key to a JWS header's {@code kid}
    * parameter during signature verification.
    */
@@ -536,7 +526,7 @@ public final class JSONWebKey {
    *                                 member with the wrong JSON type.
    */
   public static JSONWebKey fromJSON(byte[] json, JSONParserConfig config) {
-    return HardenedJSON.parse(json, Objects.requireNonNull(config, "config"), new JSONWebKeyJSON());
+    return JSONBridge.parse(json, Objects.requireNonNull(config, "config"), new JSONWebKeyJSON());
   }
 
   // ---------- Static convenience methods ----------
@@ -631,7 +621,7 @@ public final class JSONWebKey {
         redacted.put(field, "***");
       }
     }
-    return HardenedJSON.write(redacted);
+    return JSONBridge.write(redacted);
   }
 
   /**

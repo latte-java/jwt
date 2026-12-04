@@ -787,7 +787,7 @@ public final class JWT {
   }
 
   static JWT fromJSON(byte[] json, Header header, JSONParserConfig config) {
-    return HardenedJSON.parse(json, config, new ClaimsObserver(header));
+    return JSONBridge.parse(json, config, new ClaimsObserver(header));
   }
 
   byte[] toJSONBytes() {
@@ -823,7 +823,7 @@ public final class JWT {
       w.endObject();
       return w.finishBytes();
     } catch (org.lattejava.jwt.internal.JSONProcessingException e) {
-      throw HardenedJSON.translate(e);
+      throw JSONBridge.translate(e);
     } finally {
       w.release();
     }

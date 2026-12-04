@@ -245,7 +245,7 @@ public class JWTDecoder {
       throw new InvalidJWTException("Encoded JWT payload segment is empty");
     }
     byte[] payloadJson = decodeBase64URL(payloadB64, "payload");
-    return HardenedJSON.parse(payloadJson, jsonParserConfig);
+    return JSONBridge.parse(payloadJson, jsonParserConfig);
   }
 
   /**

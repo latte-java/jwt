@@ -240,7 +240,7 @@ public class VerifiersFromJWKTest extends BaseTest {
     // Use case: each (alg, kty, crv) pair in the valid matrix must produce a Verifier bound to
     // the expected algorithm. Adds a kid since fixtures don't carry one.
     @SuppressWarnings("unchecked")
-    Map<String, Object> m = org.lattejava.jwt.internal.HardenedJSON.parse(Files.readAllBytes(Paths.get(fixturePath)));
+    Map<String, Object> m = org.lattejava.jwt.internal.JSONBridge.parse(Files.readAllBytes(Paths.get(fixturePath)));
     m.put("kid", "k1");
 
     Verifier v = Verifiers.fromJWK(JSONWebKey.fromMap(m));

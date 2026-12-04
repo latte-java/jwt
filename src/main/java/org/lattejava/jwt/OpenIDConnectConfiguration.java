@@ -126,7 +126,7 @@ public final class OpenIDConnectConfiguration {
    *                                 member with the wrong JSON type.
    */
   public static OpenIDConnectConfiguration fromJSON(byte[] json, JSONParserConfig config) {
-    return HardenedJSON.parse(json, Objects.requireNonNull(config, "config"), new OpenIDConnectConfigurationJSON());
+    return JSONBridge.parse(json, Objects.requireNonNull(config, "config"), new OpenIDConnectConfigurationJSON());
   }
 
   private static List<String> immutableCopy(List<String> list) {

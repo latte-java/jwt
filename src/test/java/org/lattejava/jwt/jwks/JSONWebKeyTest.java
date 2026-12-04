@@ -73,7 +73,12 @@ public class JSONWebKeyTest {
   public void fromJSON_rejects_a_duplicate_member() {
     // Use case: fromJSON applies this library's hardened caps rather than the JSON library's defaults, so a JWK
     // naming kty twice is refused outright instead of resolving to the second occurrence.
-    byte[] json = "{\"kty\":\"RSA\",\"kty\":\"oct\",\"kid\":\"k1\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    byte[] json = """
+        {
+          "kty": "RSA",
+          "kty": "oct",
+          "kid": "k1"
+        }""".getBytes(java.nio.charset.StandardCharsets.UTF_8);
     Assert.assertThrows(org.lattejava.jwt.JSONProcessingException.class, () -> JSONWebKey.fromJSON(json));
   }
 
@@ -101,7 +106,7 @@ public class JSONWebKeyTest {
     String j = k.toJSON();
     assertTrue(j.contains("\"custom_field\":\"custom-value\""), j);
 
-    Map<String, Object> back = org.lattejava.jwt.internal.HardenedJSON.parse(j.getBytes());
+    Map<String, Object> back = org.lattejava.jwt.internal.JSONBridge.parse(j.getBytes());
     JSONWebKey k2 = JSONWebKey.fromMap(back);
     assertEquals(k2.get("custom_field"), "custom-value");
   }
@@ -249,13 +254,36 @@ public class JSONWebKeyTest {
   @SuppressWarnings("unchecked")
   public void jwks_keys_array_mixed_kty_round_trips_via_fromMap() {
     // Use case: parse a JWKS-style "keys" array of mixed RSA / EC / OKP / OCT objects
-    String json = "{\"keys\":["
-        + "{\"kty\":\"RSA\",\"kid\":\"r1\",\"n\":\"AQAB\",\"e\":\"AQAB\"},"
-        + "{\"kty\":\"EC\",\"kid\":\"e1\",\"crv\":\"P-256\",\"x\":\"X\",\"y\":\"Y\"},"
-        + "{\"kty\":\"OKP\",\"kid\":\"o1\",\"crv\":\"Ed25519\",\"x\":\"OKPX\"},"
-        + "{\"kty\":\"oct\",\"kid\":\"oct1\",\"k\":\"SOMEKEY\"}"
-        + "]}";
-    Map<String, Object> wire = org.lattejava.jwt.internal.HardenedJSON.parse(json.getBytes());
+    String json = """
+        {
+          "keys": [
+            {
+              "kty": "RSA",
+              "kid": "r1",
+              "n": "AQAB",
+              "e": "AQAB"
+            },
+            {
+              "kty": "EC",
+              "kid": "e1",
+              "crv": "P-256",
+              "x": "X",
+              "y": "Y"
+            },
+            {
+              "kty": "OKP",
+              "kid": "o1",
+              "crv": "Ed25519",
+              "x": "OKPX"
+            },
+            {
+              "kty": "oct",
+              "kid": "oct1",
+              "k": "SOMEKEY"
+            }
+          ]
+        }""";
+    Map<String, Object> wire = org.lattejava.jwt.internal.JSONBridge.parse(json.getBytes());
     List<Object> keys = (List<Object>) wire.get("keys");
     assertNotNull(keys);
     assertEquals(keys.size(), 4);
@@ -507,8 +535,15 @@ public class JSONWebKeyTest {
   @Test
   public void x5t_S256_round_trips() {
     // Use case: fromMap → toJSON round-trip preserves x5t#S256 key form
-    String json = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"X\",\"y\":\"Y\",\"x5t#S256\":\"thumb\"}";
-    Map<String, Object> map = org.lattejava.jwt.internal.HardenedJSON.parse(json.getBytes());
+    String json = """
+        {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "X",
+          "y": "Y",
+          "x5t#S256": "thumb"
+        }""";
+    Map<String, Object> map = org.lattejava.jwt.internal.JSONBridge.parse(json.getBytes());
     JSONWebKey k = JSONWebKey.fromMap(map);
     assertEquals(k.x5tS256(), "thumb");
     String back = k.toJSON();

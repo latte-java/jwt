@@ -45,7 +45,7 @@ import static org.testng.Assert.*;
 public class JSONWebKeyParserTest extends BaseJWTTest {
   private static JSONWebKey loadJWK(String path) throws Exception {
     byte[] bytes = Files.readAllBytes(Paths.get(path));
-    return JSONWebKey.fromMap(org.lattejava.jwt.internal.HardenedJSON.parse(bytes));
+    return JSONWebKey.fromMap(org.lattejava.jwt.internal.JSONBridge.parse(bytes));
   }
 
   @DataProvider(name = "EdDSACurves")

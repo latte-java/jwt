@@ -320,7 +320,7 @@ The helper class is deleted entirely. Its current responsibilities split as foll
 | `retrieveKeysFromWellKnownConfiguration(...)` overloads | Removed. Use `OpenIDConnect.discoverFromWellKnown(url)` for the doc, and/or `JWKS.fromWellKnown(url).build()` for a lifecycle-managed JWKS. |
 | `retrieveKeysFromJWKS(String[, Consumer])` | `JWKS.fetch(url[, customizer][, limits])` |
 | `retrieveKeysFromJWKS(HttpURLConnection)` | Removed. Constructing your own `HttpURLConnection` is no longer a supported entry point — use `JWKS.fetch` with a `Consumer<HttpURLConnection>` customizer to reach the same configuration. |
-| `parseJSON(InputStream)` | Moved to `org.lattejava.jwt.internal.HardenedJSON.parse(InputStream, FetchLimits)` (package-private to `internal/`). Used by `JWKS` and `OpenIDConnect` internals. |
+| `parseJSON(InputStream)` | Moved to `org.lattejava.jwt.internal.JSONBridge.parse(InputStream, FetchLimits)` (package-private to `internal/`). Used by `JWKS` and `OpenIDConnect` internals. |
 | `setMaxResponseSize`, `setMaxRedirects`, `setMaxNestingDepth`, `setMaxNumberLength`, `setMaxObjectMembers`, `setMaxArrayElements`, `setAllowDuplicateJSONKeys`, `resetDefaults`, and the matching `DEFAULT_*` constants | Removed. Configure via `FetchLimits` per-instance (`JWKS.Builder.fetchLimits(...)`) or per-call (`fetch(..., limits, ...)`, `discover(..., limits, ...)`). |
 | The package-private `retrieveJWKSResponseFrom*` triplet (used by `JWKSource`) | Collapses into a single private fetch path inside `JWKS` itself; no longer needs to live in a separate helper. |
 

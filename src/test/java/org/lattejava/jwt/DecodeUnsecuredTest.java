@@ -34,8 +34,10 @@ public class DecodeUnsecuredTest {
   @Test
   public void base64UrlStrictness_fires() {
     // Use case: base64URL strictness still enforced under decodeUnsecured.
-    String header = b64("{\"alg\":\"none\"}") + "+";
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {"alg":"none"}""") + "+";
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
     try {
       new JWTDecoder().decodeUnsecured(token);
@@ -49,8 +51,14 @@ public class DecodeUnsecuredTest {
   public void crit_doesNotRun() {
     // Use case: crit understood-parameters check is NOT applied under decodeUnsecured
     // (decodeUnsecured returns successfully even when crit lists an unknown name).
-    String header = b64("{\"alg\":\"none\",\"crit\":[\"unknown-ext\"],\"unknown-ext\":1}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {
+          "alg": "none",
+          "crit": ["unknown-ext"],
+          "unknown-ext": 1
+        }""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
 
     JWT jwt = new JWTDecoder().decodeUnsecured(token);
@@ -60,8 +68,13 @@ public class DecodeUnsecuredTest {
   @Test
   public void duplicateJsonKeys_defaultRejection_fires() {
     // Use case: duplicate JSON keys rejected by default under decodeUnsecured.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\",\"sub\":\"def\"}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "sub": "def"
+        }""");
     String token = header + "." + payload + ".";
     try {
       new JWTDecoder().decodeUnsecured(token);
@@ -74,8 +87,10 @@ public class DecodeUnsecuredTest {
   @Test
   public void expectedAlgorithms_doesNotRun() {
     // Use case: expectedAlgorithms whitelist is NOT applied under decodeUnsecured.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
 
     JWTDecoder decoder = JWTDecoder.builder()
@@ -88,8 +103,13 @@ public class DecodeUnsecuredTest {
   @Test
   public void expectedType_notEnforcedOnUnsecured() {
     // Use case: decodeUnsecured intentionally skips configured policy checks (typ, alg, crit, time). A typ mismatch on the configured expectedType MUST NOT prevent the unsecured path from returning the parsed JWT — callers opted out of authenticated decoding and own whatever inspection follows.
-    String header = b64("{\"alg\":\"none\",\"typ\":\"JWT\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {
+          "alg": "none",
+          "typ": "JWT"
+        }""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
 
     JWTDecoder decoder = JWTDecoder.builder().expectedType("at+jwt").build();
@@ -101,8 +121,13 @@ public class DecodeUnsecuredTest {
   @Test
   public void headerShapeValidation_fires() {
     // Use case: Header.fromMap shape validation still runs (e.g. crit not an array).
-    String header = b64("{\"alg\":\"none\",\"crit\":\"notAnArray\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {
+          "alg": "none",
+          "crit": "notAnArray"
+        }""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
     try {
       new JWTDecoder().decodeUnsecured(token);
@@ -115,10 +140,12 @@ public class DecodeUnsecuredTest {
   @Test
   public void maxInputBytes_fires() {
     // Use case: maxInputBytes still enforced under decodeUnsecured.
-    String header = b64("{\"alg\":\"none\"}");
+    String header = b64("""
+        {"alg":"none"}""");
     StringBuilder big = new StringBuilder();
     while (big.length() < 1024) big.append("aaaaaaaaaa");
-    String payload = b64("{\"sub\":\"" + big + "\"}");
+    String payload = b64("""
+        {"sub":"{{big}}"}""".replace("{{big}}", big));
     String token = header + "." + payload + ".";
 
     JWTDecoder decoder = JWTDecoder.builder().maxInputBytes(64).build();
@@ -134,12 +161,18 @@ public class DecodeUnsecuredTest {
   public void maxNestingDepth_fires() {
     // Use case: maxNestingDepth still enforced under decodeUnsecured.
     StringBuilder nested = new StringBuilder();
-    for (int i = 0; i < 30; i++) nested.append("{\"a\":");
+    for (int i = 0; i < 30; i++) nested.append("""
+        {"a":""");
     nested.append("1");
     for (int i = 0; i < 30; i++) nested.append("}");
 
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\",\"deep\":" + nested + "}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "deep": {{nested}}
+        }""".replace("{{nested}}", nested));
     String token = header + "." + payload + ".";
 
     JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNestingDepth(8).build()).build();
@@ -156,8 +189,13 @@ public class DecodeUnsecuredTest {
     // Use case: maxNumberLength still enforced under decodeUnsecured.
     StringBuilder digits = new StringBuilder();
     for (int i = 0; i < 1500; i++) digits.append('1');
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\",\"big\":" + digits + "}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "big": {{digits}}
+        }""".replace("{{digits}}", digits));
     String token = header + "." + payload + ".";
 
     JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNumberLength(100).build()).build();
@@ -172,8 +210,10 @@ public class DecodeUnsecuredTest {
   @Test
   public void segmentCount_emptyThirdSegment_accepted() {
     // Use case: 3-segment "header.payload." (empty signature) is accepted.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
     JWT jwt = new JWTDecoder().decodeUnsecured(token);
     assertNotNull(jwt);
@@ -185,8 +225,10 @@ public class DecodeUnsecuredTest {
   @Test
   public void segmentCount_fourSegments_invalid() {
     // Use case: 4+-segment input -> InvalidJWTException.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".s.x";
     try {
       new JWTDecoder().decodeUnsecured(token);
@@ -199,8 +241,10 @@ public class DecodeUnsecuredTest {
   @Test
   public void segmentCount_twoSegments_missingSignature() {
     // Use case: 3-segment split still enforced; 2-segment input -> MissingSignatureException.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload;
     try {
       new JWTDecoder().decodeUnsecured(token);
@@ -227,8 +271,13 @@ public class DecodeUnsecuredTest {
   public void timeValidation_doesNotRun() {
     // Use case: time validation does NOT run -- an expired token still parses.
     long pastEpoch = Instant.parse("2000-01-01T00:00:00Z").getEpochSecond();
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\",\"exp\":" + pastEpoch + "}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "exp": {{pastEpoch}}
+        }""".replace("{{pastEpoch}}", String.valueOf(pastEpoch)));
     String token = header + "." + payload + ".";
 
     JWT jwt = new JWTDecoder().decodeUnsecured(token);

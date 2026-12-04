@@ -336,7 +336,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
   }
 
   private static List<JSONWebKey> parseJWKSResponseKeys(HttpURLConnection conn, InputStream is, FetchLimits limits) {
-    Map<String, Object> map = HardenedJSON.parse(is, limits);
+    Map<String, Object> map = JSONBridge.parse(is, limits);
     Object keys = map.get("keys");
     if (!(keys instanceof List<?> keyList)) {
       throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + MessageSanitizer.forMessage(conn.getURL().toString()) + "] response is missing the [keys] array");
