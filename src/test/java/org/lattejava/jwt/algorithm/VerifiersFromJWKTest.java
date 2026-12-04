@@ -109,12 +109,17 @@ public class VerifiersFromJWKTest extends BaseTest {
     crv.put("alg", "ES256");
     crv.put("crv", "P-256\r\nforged");
 
+    // An unrecognized kty is carried by a KeyType whose name is the raw wire value, so it reaches the message too.
+    Map<String, Object> kty = rsaJWKBase();
+    kty.put("kty", "RSA\r\nforged");
+
     return new Object[][]{
         // (JWK, expected reason)
         {kid, InvalidJWKException.Reason.USE_ENC},
         {use, InvalidJWKException.Reason.USE_ENC},
         {alg, InvalidJWKException.Reason.ALG_CRV_MISMATCH},
-        {crv, InvalidJWKException.Reason.ALG_CRV_MISMATCH}
+        {crv, InvalidJWKException.Reason.ALG_CRV_MISMATCH},
+        {kty, InvalidJWKException.Reason.ALG_CRV_MISMATCH}
     };
   }
 
@@ -235,7 +240,7 @@ public class VerifiersFromJWKTest extends BaseTest {
     // Use case: each (alg, kty, crv) pair in the valid matrix must produce a Verifier bound to
     // the expected algorithm. Adds a kid since fixtures don't carry one.
     @SuppressWarnings("unchecked")
-    Map<String, Object> m = new org.lattejava.jwt.LatteJSONProcessor().deserialize(Files.readAllBytes(Paths.get(fixturePath)));
+    Map<String, Object> m = org.lattejava.jwt.internal.HardenedJSON.parse(Files.readAllBytes(Paths.get(fixturePath)));
     m.put("kid", "k1");
 
     Verifier v = Verifiers.fromJWK(JSONWebKey.fromMap(m));

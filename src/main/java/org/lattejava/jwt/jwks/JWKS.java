@@ -477,10 +477,14 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
   @Override
   public Verifier resolve(Header header) {
     Objects.requireNonNull(header, "header");
-    if (closed) return null;
+    if (closed) {
+      return null;
+    }
 
     String kid = header.kid();
-    if (kid == null) return null;
+    if (kid == null) {
+      return null;
+    }
 
     Instant now = Instant.now(clock);
     Snapshot snapshot = ref.get();
@@ -490,23 +494,25 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
       return v.canVerify(header.alg()) ? v : null;
     }
 
-    // Stale keys always warrant a refresh attempt; a plain kid miss only does so when refreshOnMiss is enabled.
+    // Stale keys always warrant a refresh attempt, even under refreshOnMiss(false): that setting exists to keep a
+    // plain kid miss off the network, whereas a stale snapshot means the alternative to fetching is serving keys the
+    // caller has declared too old to trust. See the maxStaleness javadoc, which documents the override.
     if (!stale && !refreshOnMiss) {
       return null;
     }
 
-    if (now.isBefore(snapshot.lastAttemptAt().plus(minRefreshInterval))) return null;
+    if (now.isBefore(snapshot.lastAttemptAt().plus(minRefreshInterval))) {
+      return null;
+    }
 
     CompletableFuture<Snapshot> fut = singleflightRefresh();
     try {
-      // Intentionally discarding the returned snapshot.
-      // - Instead always read the current snapshot using ref.get() to get the latest
-      //   regardless if this inline refresh succeeds, or if another refresh completes
-      //   after this but before we call ref.get()
+      // The returned snapshot is intentionally discarded in favor of ref.get() below, which reads the latest
+      // regardless of whether this inline refresh is the one that succeeded or another completed after it.
       fut.get(refreshTimeout.toMillis(), TimeUnit.MILLISECONDS);
-    } catch (TimeoutException | ExecutionException te) {
+    } catch (TimeoutException | ExecutionException e) {
       return null;
-    } catch (InterruptedException ie) {
+    } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       return null;
     }
@@ -517,7 +523,9 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
     }
 
     Verifier v2 = fresh.byKid().get(kid);
-    if (v2 == null) return null;
+    if (v2 == null) {
+      return null;
+    }
 
     return v2.canVerify(header.alg()) ? v2 : null;
   }
@@ -709,7 +717,13 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
 
   /**
    * Whether {@code snapshot}'s keys are older than {@code maxStaleness}. False when no bound is configured, and when
-   * no fetch has succeeded yet ({@code fetchedAt} is the epoch), since that snapshot holds no keys to serve.
+   * {@code fetchedAt} is the epoch.
+   *
+   * <p>The epoch marks a snapshot that no fetch produced, which is two different things. Before the first successful
+   * refresh it is the empty placeholder, and exempting it is moot -- it holds no keys, so every lookup misses
+   * anyway. It is also what the static-key constructor writes, and there the exemption is doing real work: those
+   * keys came from the caller rather than a URL, there is nothing to refresh them from, and ageing them out would
+   * strand the instance permanently. Measuring staleness from the epoch would mark both stale immediately.
    */
   private boolean isStale(Snapshot snapshot, Instant now) {
     Instant fetchedAt = snapshot.fetchedAt();
@@ -920,6 +934,14 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
      *
      * <p>Default: {@code null}, meaning unlimited — keys are retained across an outage of any length. A bound below
      * {@code refreshInterval} is rejected, since keys would go stale before the scheduled refresh could renew them.</p>
+     *
+     * <p><strong>This overrides {@link #refreshOnMiss(boolean)}.</strong> Once the snapshot is past the bound,
+     * {@code resolve} attempts an inline refresh and blocks up to {@link #refreshTimeout(Duration)} even when
+     * {@code refreshOnMiss} is {@code false} — the alternative would be to serve keys the caller has just declared
+     * too old to trust. Callers who set {@code refreshOnMiss(false)} to keep the network off the request path should
+     * size {@code refreshTimeout} accordingly, since enabling this puts it back on for the stale case. The
+     * {@code minRefreshInterval} floor still applies, so a persistently unreachable endpoint is retried at most once
+     * per interval and every resolve in between returns {@code null} rather than blocking again.</p>
      *
      * @param d the maximum staleness, or {@code null} for unlimited
      * @return this builder

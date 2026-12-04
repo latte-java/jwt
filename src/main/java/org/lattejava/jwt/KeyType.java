@@ -111,10 +111,18 @@ public interface KeyType {
   String name();
 
   /**
-   * Returns {@link #name()}. Re-declared here to make the requirement explicit for implementations: JSON
-   * serialization of a {@code KeyType}-typed member writes this value, so an implementation that returns anything
-   * other than the registry name -- including the inherited {@code Object.toString()} -- produces a {@code kty} that
-   * no JWK consumer will recognize.
+   * Returns {@link #name()}.
+   *
+   * <p><strong>Do not delete this declaration as a redundant override.</strong> It is what makes {@code KeyType}
+   * usable as a {@code @JSONField(asString = true)} member: the annotation processor requires the member's static
+   * type to <em>declare</em> {@code toString()} before it will write one as a JSON string, precisely so that the
+   * inherited {@code Object.toString()} and its {@code com.foo.Kty@1a2b3c} form can never reach the wire. Removing
+   * it fails the compilation of {@link org.lattejava.jwt.jwks.JSONWebKey} rather than anything here.
+   *
+   * <p>Note what this does <em>not</em> buy. Because {@code toString()} matches a public {@code Object} method, an
+   * implementation inherits a version of it and the compiler never demands an override. A third-party
+   * {@code KeyType} that omits one still compiles, and serializes a {@code kty} no JWK consumer will recognize.
+   * Overriding it to return the registry name is a contract this interface states and cannot enforce.
    *
    * @return the kty name
    */

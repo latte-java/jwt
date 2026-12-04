@@ -194,7 +194,7 @@ class JSONWebKeyConverter {
                        .kid(base.kid())
                        .kty(base.kty())
                        .use(base.use())
-                       .keyOps(base.key_ops())
+                       .keyOps(base.keyOps())
                        .x5u(base.x5u())
                        .d(base.d()).dp(base.dp()).dq(base.dq()).e(base.e()).n(base.n())
                        .p(base.p()).q(base.q()).qi(base.qi())

@@ -25,7 +25,6 @@ import java.util.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.*;
 import org.lattejava.jwt.internal.pem.*;
-import org.lattejava.jwt.internal.pem.PEMEncoder;
 
 import static org.lattejava.jwt.jwks.JWKUtils.*;
 
@@ -164,7 +163,7 @@ public class JSONWebKeyParser {
     // The first key in this array MUST contain the public key.
     // >  https://tools.ietf.org/html/rfc7517#section-4.7
     String encodedCertificate = key.x5c().getFirst();
-    String pem = new PEMEncoder().parseEncodedCertificate(encodedCertificate);
+    String pem = new org.lattejava.jwt.internal.pem.PEMEncoder().parseEncodedCertificate(encodedCertificate);
     PublicKey actual = PEM.decode(pem).publicKey;
     if (!(actual instanceof ECPublicKey ecPublicKey)) {
       throw new JSONWebKeyParserException("Public key in [x5c] does not match the key type declared in [kty]");
@@ -186,7 +185,7 @@ public class JSONWebKeyParser {
     // The first key in this array MUST contain the public key.
     // >  https://tools.ietf.org/html/rfc7517#section-4.7
     String encodedCertificate = key.x5c().getFirst();
-    String pem = new PEMEncoder().parseEncodedCertificate(encodedCertificate);
+    String pem = new org.lattejava.jwt.internal.pem.PEMEncoder().parseEncodedCertificate(encodedCertificate);
     PublicKey actual = PEM.decode(pem).publicKey;
     if (!(actual instanceof EdECPublicKey edECPublicKey)) {
       throw new JSONWebKeyParserException("Public key in [x5c] does not match the key type declared in [kty]");
@@ -212,7 +211,7 @@ public class JSONWebKeyParser {
     // The first key in this array MUST contain the public key.
     // >  https://tools.ietf.org/html/rfc7517#section-4.7
     String encodedCertificate = key.x5c().getFirst();
-    String pem = new PEMEncoder().parseEncodedCertificate(encodedCertificate);
+    String pem = new org.lattejava.jwt.internal.pem.PEMEncoder().parseEncodedCertificate(encodedCertificate);
     PublicKey actual = PEM.decode(pem).publicKey;
 
     if (!(actual instanceof RSAPublicKey rsaPublicKey)) {

@@ -13,7 +13,7 @@ import org.lattejava.jwt.jwks.*;
 
 /**
  * RFC 7638 / RFC 8037 JWK Thumbprint computation routed through the internal {@link CanonicalJSONWriter} (NOT the
- * user-pluggable {@code JSONProcessor}).
+ * general-purpose JSON writer).
  *
  * <p>Internal entry point used by {@link JSONWebKey#thumbprintSHA256()} and
  * {@link JSONWebKey#thumbprintSHA1()}. {@link CanonicalJSONWriter} itself remains package-private so no user-pluggable

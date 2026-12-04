@@ -10,6 +10,8 @@ import java.nio.charset.*;
 import java.util.*;
 
 import org.lattejava.jwt.*;
+// Not redundant with the wildcard above: this test's own package has a generated JSONProcessingException, which an
+// unqualified name would resolve to instead. HardenedJSON throws the org.lattejava.jwt one.
 import org.lattejava.jwt.JSONProcessingException;
 import org.testng.annotations.*;
 

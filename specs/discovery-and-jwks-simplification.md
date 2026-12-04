@@ -70,7 +70,7 @@ public final class OpenIDConnectConfiguration {
   // Round-trip back to a JSON-serializable Map.
   public Map<String, Object> toSerializableMap();
 
-  public String toJSON();          // serializes via LatteJSONProcessor
+  public String toJSON();          // serializes via the generated OpenIDConnectConfigurationJSON companion
   @Override public String toString();   // == toJSON()
   @Override public boolean equals(Object o);
   @Override public int hashCode();

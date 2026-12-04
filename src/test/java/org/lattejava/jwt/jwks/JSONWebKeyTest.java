@@ -64,38 +64,17 @@ public class JSONWebKeyTest {
     assertSame(parsed.alg(), Algorithm.RS256);
     assertSame(parsed.kty(), KeyType.RSA);
     assertEquals(parsed.x5tS256(), "thumb");
-    assertEquals(parsed.key_ops(), List.of("verify"));
+    assertEquals(parsed.keyOps(), List.of("verify"));
     assertEquals(parsed.customParameters().get("acme_param"), "v");
     assertEquals(parsed, key);
   }
 
   @Test
-  public void allArgConstructor_copies_collections() {
-    // Use case: the all-arg constructor is the deserializer's entry point, so key_ops / x5c / other must be copied
-    // the way the builder path copies them -- otherwise the accessors expose the caller's mutable collections.
-    List<String> keyOps = new ArrayList<>(List.of("verify"));
-    List<String> x5c = new ArrayList<>(List.of("cert-1"));
-    Map<String, Object> other = new LinkedHashMap<>(Map.of("acme_param", "v"));
-
-    JSONWebKey key = new JSONWebKey(Algorithm.RS256, null, null, null, null, "AQAB", keyOps, "kid-1",
-        KeyType.RSA, "modulus", other, null, null, null, "sig", null, x5c, null, null, null, null);
-
-    keyOps.add("sign");
-    x5c.add("cert-2");
-    other.put("added_later", "v");
-
-    assertEquals(key.key_ops(), List.of("verify"));
-    assertEquals(key.x5c(), List.of("cert-1"));
-    assertEquals(key.customParameters().keySet(), Set.of("acme_param"));
-    assertThrows(UnsupportedOperationException.class, () -> key.key_ops().add("x"));
-    assertThrows(UnsupportedOperationException.class, () -> key.x5c().add("x"));
-    assertThrows(UnsupportedOperationException.class, () -> key.customParameters().put("x", "y"));
-
-    JSONWebKey sparse = new JSONWebKey(null, null, null, null, null, null, null, null, KeyType.RSA, null, null,
-        null, null, null, null, null, null, null, null, null, null);
-    assertNull(sparse.key_ops());
-    assertNull(sparse.x5c());
-    assertEquals(sparse.customParameters(), Map.of());
+  public void fromJSON_rejects_a_duplicate_member() {
+    // Use case: fromJSON applies this library's hardened caps rather than the JSON library's defaults, so a JWK
+    // naming kty twice is refused outright instead of resolving to the second occurrence.
+    byte[] json = "{\"kty\":\"RSA\",\"kty\":\"oct\",\"kid\":\"k1\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    Assert.assertThrows(org.lattejava.jwt.JSONProcessingException.class, () -> JSONWebKey.fromJSON(json));
   }
 
   @Test
@@ -122,7 +101,7 @@ public class JSONWebKeyTest {
     String j = k.toJSON();
     assertTrue(j.contains("\"custom_field\":\"custom-value\""), j);
 
-    Map<String, Object> back = new LatteJSONProcessor().deserialize(j.getBytes());
+    Map<String, Object> back = org.lattejava.jwt.internal.HardenedJSON.parse(j.getBytes());
     JSONWebKey k2 = JSONWebKey.fromMap(back);
     assertEquals(k2.get("custom_field"), "custom-value");
   }
@@ -204,8 +183,21 @@ public class JSONWebKeyTest {
     wire.put("key_ops", Arrays.asList("sign", "verify"));
 
     JSONWebKey k = JSONWebKey.fromMap(wire);
-    assertEquals(k.key_ops(), Arrays.asList("sign", "verify"));
+    assertEquals(k.keyOps(), Arrays.asList("sign", "verify"));
     assertFalse(k.customParameters().containsKey("key_ops"));
+  }
+
+  @Test
+  public void fromMap_rejects_a_wrong_typed_registered_parameter() {
+    // Use case: a JWKS endpoint serving {"kid":123} must not have the number coerced into the key ID [123].
+    for (String name : List.of("alg", "kid", "kty", "n", "use", "x5t#S256")) {
+      Map<String, Object> wire = new LinkedHashMap<>();
+      wire.put("kty", "RSA");
+      wire.put(name, 123L);
+
+      IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> JSONWebKey.fromMap(wire));
+      assertEquals(e.getMessage(), "JWK [" + name + "] must be a string");
+    }
   }
 
   // ---------- x5t#S256 wire-form mapping ----------
@@ -263,7 +255,7 @@ public class JSONWebKeyTest {
         + "{\"kty\":\"OKP\",\"kid\":\"o1\",\"crv\":\"Ed25519\",\"x\":\"OKPX\"},"
         + "{\"kty\":\"oct\",\"kid\":\"oct1\",\"k\":\"SOMEKEY\"}"
         + "]}";
-    Map<String, Object> wire = new LatteJSONProcessor().deserialize(json.getBytes());
+    Map<String, Object> wire = org.lattejava.jwt.internal.HardenedJSON.parse(json.getBytes());
     List<Object> keys = (List<Object>) wire.get("keys");
     assertNotNull(keys);
     assertEquals(keys.size(), 4);
@@ -392,7 +384,7 @@ public class JSONWebKeyTest {
 
     JSONWebKey pub = k.toPublicJSONWebKey();
     assertEquals(pub.use(), "sig");
-    assertEquals(pub.key_ops(), List.of("verify"));
+    assertEquals(pub.keyOps(), List.of("verify"));
     assertEquals(pub.x5u(), "https://example.test/cert");
     assertEquals(pub.x5c(), List.of("MIIB..."));
     assertEquals(pub.x5t(), "thumb-sha1");
@@ -516,7 +508,7 @@ public class JSONWebKeyTest {
   public void x5t_S256_round_trips() {
     // Use case: fromMap → toJSON round-trip preserves x5t#S256 key form
     String json = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"X\",\"y\":\"Y\",\"x5t#S256\":\"thumb\"}";
-    Map<String, Object> map = new LatteJSONProcessor().deserialize(json.getBytes());
+    Map<String, Object> map = org.lattejava.jwt.internal.HardenedJSON.parse(json.getBytes());
     JSONWebKey k = JSONWebKey.fromMap(map);
     assertEquals(k.x5tS256(), "thumb");
     String back = k.toJSON();

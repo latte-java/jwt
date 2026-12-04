@@ -22,15 +22,13 @@ import java.util.*;
 import java.util.function.*;
 
 import org.lattejava.jwt.internal.*;
-import org.lattejava.jwt.json.DuplicateKeyPolicy;
 import org.lattejava.jwt.json.JSONParserConfig;
 
 /**
  * Decodes a compact JWS into a {@link JWT}.
  *
- * <p>Defaults: {@code clockSkew=Duration.ZERO}, {@code maxInputBytes=262144}, and a
- * {@link JSONParserConfig} carrying {@code maxNestingDepth=16} with that type's own defaults for the remaining
- * parse-time caps.</p>
+ * <p>Defaults: {@code clockSkew=Duration.ZERO}, {@code maxInputBytes=262144}, and the library's hardened
+ * {@link JSONParserConfig} for the parse-time caps.</p>
  *
  * <p>All fields are final; instances are immutable and safe to share. Use
  * {@link Builder} for advanced configuration (custom {@link Clock}, {@code expectedType}, {@code expectedAlgorithms},
@@ -44,11 +42,6 @@ public class JWTDecoder {
    */
   static final int DEFAULT_MAX_INPUT_BYTES = 262_144;
 
-  /**
-   * Default: 16.
-   */
-  static final int DEFAULT_MAX_NESTING_DEPTH = 16;
-
   private static final JWTDecoder DEFAULT_INSTANCE = new JWTDecoder(builderDefaults());
   private final Clock clock;
   private final Duration clockSkew;
@@ -59,7 +52,7 @@ public class JWTDecoder {
    */
   private final Set<String> expectedAlgorithmNames;
   private final String expectedType;
-  private final JSONProcessor jsonProcessor;
+  private final JSONParserConfig jsonParserConfig;
   private final int maxInputBytes;
   private final Set<String> requiredClaims;
 
@@ -71,15 +64,6 @@ public class JWTDecoder {
   }
 
   /**
-   * Constructs a decoder using the supplied {@link JSONProcessor} (defaults for everything else).
-   *
-   * @param jsonProcessor the JSON processor; must be non-null
-   */
-  public JWTDecoder(JSONProcessor jsonProcessor) {
-    this(builderDefaults().jsonProcessor(jsonProcessor));
-  }
-
-  /**
    * Constructs a decoder with the supplied symmetric clock skew (defaults for everything else).
    *
    * @param clockSkew clock skew applied symmetrically to {@code exp}/{@code nbf}; must be non-null and non-negative
@@ -88,26 +72,8 @@ public class JWTDecoder {
     this(builderDefaults().clockSkew(clockSkew));
   }
 
-  /**
-   * Constructs a decoder with the supplied {@link JSONProcessor} and symmetric clock skew (defaults for everything
-   * else).
-   *
-   * @param jsonProcessor the JSON processor; must be non-null
-   * @param clockSkew     clock skew applied symmetrically to {@code exp}/{@code nbf}; must be non-null and
-   *                      non-negative
-   */
-  public JWTDecoder(JSONProcessor jsonProcessor, Duration clockSkew) {
-    this(builderDefaults().jsonProcessor(jsonProcessor).clockSkew(clockSkew));
-  }
-
   private JWTDecoder(Builder b) {
-    // Resolve the default JSON processor lazily (so the parse-DoS limits captured
-    // on the builder flow into the LatteJSONProcessor when no caller-supplied
-    // processor was provided).
-    if (!b.jsonProcessorExplicit) {
-      b.jsonProcessor = new LatteJSONProcessor(b.jsonParserConfig);
-    }
-    this.jsonProcessor = b.jsonProcessor;
+    this.jsonParserConfig = b.jsonParserConfig;
     this.clock = b.clock;
     this.clockSkew = b.clockSkew;
     this.criticalHeaders = Collections.unmodifiableSet(new LinkedHashSet<>(b.criticalHeaders));
@@ -135,8 +101,7 @@ public class JWTDecoder {
 
   /**
    * Returns the shared default {@link JWTDecoder} used by {@link JWT#decode(String, VerifierResolver)} and its
-   * overloads. Build your own with {@link #builder()} when you need non-default settings (custom {@link JSONProcessor},
-   * {@code clockSkew}, allowed algorithms, custom {@link Clock}, etc.).
+   * overloads. Build your own with {@link #builder()} when you need non-default settings ({@code clockSkew}, allowed algorithms, custom {@link Clock}, etc.).
    *
    * @return the shared default instance; never {@code null}
    */
@@ -280,7 +245,7 @@ public class JWTDecoder {
       throw new InvalidJWTException("Encoded JWT payload segment is empty");
     }
     byte[] payloadJson = decodeBase64URL(payloadB64, "payload");
-    return jsonProcessor.deserialize(payloadJson);
+    return HardenedJSON.parse(payloadJson, jsonParserConfig);
   }
 
   /**
@@ -400,15 +365,13 @@ public class JWTDecoder {
   private Header parseHeader(String headerB64) {
     // Base64URL.decode is the alphabet check; a separate pre-scan would walk the segment a second time for no gain.
     byte[] headerJson = decodeBase64URL(headerB64, "header");
-    Map<String, Object> raw = jsonProcessor.deserialize(headerJson);
-    return Header.fromMap(raw);
+    return Header.fromJSON(headerJson, jsonParserConfig);
   }
 
   private JWT parsePayload(String payloadB64, Header header) {
     // Base64URL.decode is the alphabet check; a separate pre-scan would walk the segment a second time for no gain.
     byte[] payloadJson = decodeBase64URL(payloadB64, "payload");
-    Map<String, Object> raw = jsonProcessor.deserialize(payloadJson);
-    return JWT.fromMap(raw, header);
+    return JWT.fromJSON(payloadJson, header, jsonParserConfig);
   }
 
   /**
@@ -480,13 +443,7 @@ public class JWTDecoder {
     private Set<String> criticalHeaders = Collections.emptySet();
     private Set<Algorithm> expectedAlgorithms = null;
     private String expectedType = null;
-    // Stricter than the JSONParserConfig defaults on purpose: see LatteJSONProcessor's no-arg constructor.
-    private JSONParserConfig jsonParserConfig = JSONParserConfig.builder()
-                                                                .maxNestingDepth(DEFAULT_MAX_NESTING_DEPTH)
-                                                                .duplicateKeyPolicy(DuplicateKeyPolicy.REJECT)
-                                                                .build();
-    private JSONProcessor jsonProcessor;
-    private boolean jsonProcessorExplicit = false;
+    private JSONParserConfig jsonParserConfig = JSONHardening.CONFIG;
     private int maxInputBytes = DEFAULT_MAX_INPUT_BYTES;
     private Set<String> requiredClaims = Collections.emptySet();
 
@@ -554,20 +511,13 @@ public class JWTDecoder {
 
     /**
      * Parse-time hardening caps applied to the header and payload JSON: nesting depth, number digit-run length,
-     * object/array fan-out, and duplicate-key handling. Ignored when {@link #jsonProcessor(JSONProcessor)} supplies an
-     * explicit processor, since that processor carries its own configuration.
+     * object/array fan-out, and duplicate-key handling. Defaults to depth 16 and rejection of duplicate keys.
      *
      * @param jsonParserConfig the caps to enforce; must not be {@code null}.
      * @return this builder.
      */
     public Builder jsonParserConfig(JSONParserConfig jsonParserConfig) {
       this.jsonParserConfig = Objects.requireNonNull(jsonParserConfig, "jsonParserConfig");
-      return this;
-    }
-
-    public Builder jsonProcessor(JSONProcessor jsonProcessor) {
-      this.jsonProcessor = Objects.requireNonNull(jsonProcessor, "jsonProcessor");
-      this.jsonProcessorExplicit = true;
       return this;
     }
 
@@ -585,6 +535,7 @@ public class JWTDecoder {
       this.maxInputBytes = maxInputBytes;
       return this;
     }
+
     /**
      * Claims that must be present on the token. A decode fails with {@link InvalidJWTException} when any named claim
      * is absent. Only presence is checked — use the validator argument of

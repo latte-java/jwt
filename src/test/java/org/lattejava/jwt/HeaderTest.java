@@ -5,8 +5,11 @@
 
 package org.lattejava.jwt;
 
+import java.nio.charset.*;
 import java.util.*;
 
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
+import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -18,6 +21,40 @@ import static org.testng.Assert.*;
  */
 public class HeaderTest {
   // -------------------- Builder --------------------
+
+  @Test
+  public void fromJSON_rejects_a_duplicate_alg() {
+    // Use case: this is the whole reason fromJSON does not take the JSON library's defaults. Under KEEP_LAST a
+    // header naming alg twice parses to the *second* value, so a token could carry a signed-looking alg alongside
+    // the one a verifier actually reads. Rejecting is the only resolution two implementations cannot disagree on.
+    byte[] json = "{\"alg\":\"HS256\",\"alg\":\"none\"}".getBytes(StandardCharsets.UTF_8);
+
+    expectThrows(JSONProcessingException.class, () -> Header.fromJSON(json));
+  }
+
+  @Test
+  public void fromJSON_caps_nesting_depth_below_the_JSON_library_default() {
+    // Use case: the JSON library allows depth 64; JOSE headers are shallow, so this library caps at 16.
+    StringBuilder sb = new StringBuilder("{\"alg\":\"HS256\",\"x\":");
+    sb.append("[".repeat(40)).append("]".repeat(40)).append("}");
+    byte[] deep = sb.toString().getBytes(StandardCharsets.UTF_8);
+
+    expectThrows(JSONProcessingException.class, () -> Header.fromJSON(deep));
+
+    // The overload exists so a caller who genuinely needs a deeper document can say so.
+    assertNotNull(Header.fromJSON(deep, JSONParserConfig.builder().maxNestingDepth(64).build()));
+  }
+
+  @Test
+  public void fromJSON_honors_a_caller_supplied_policy() {
+    // Use case: the caps are a default, not a mandate -- a caller parsing a document it already trusts can opt into
+    // the library-standard resolution.
+    byte[] json = "{\"alg\":\"HS256\",\"alg\":\"RS256\"}".getBytes(StandardCharsets.UTF_8);
+    JSONParserConfig lenient = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build();
+
+    assertSame(Header.fromJSON(json, lenient).alg(), Algorithm.RS256);
+    assertThrows(NullPointerException.class, () -> Header.fromJSON(json, null));
+  }
 
   @Test
   public void toJSON_fromJSON_round_trip() {
@@ -37,24 +74,6 @@ public class HeaderTest {
     assertEquals(parsed.typ(), "JWT");
     assertEquals(parsed.get("cty"), "JWT");
     assertEquals(parsed, header);
-  }
-
-  @Test
-  public void allArgConstructor_copies_customParameters() {
-    // Use case: the all-arg constructor is the deserializer's entry point, so it must copy customParameters the way
-    // the builder path does -- otherwise get() reflects the caller's later mutations.
-    Map<String, Object> customParameters = new LinkedHashMap<>(Map.of("cty", "JWT"));
-
-    Header header = new Header(Algorithm.HS256, customParameters, "kid-1", "JWT");
-
-    customParameters.put("added_later", "x");
-
-    assertEquals(header.get("cty"), "JWT");
-    assertNull(header.get("added_later"));
-
-    Header noParameters = new Header(Algorithm.HS256, null, null, null);
-    assertNull(noParameters.get("anything"));
-    assertEquals(noParameters.parameters().get("alg"), Algorithm.HS256);
   }
 
   @Test

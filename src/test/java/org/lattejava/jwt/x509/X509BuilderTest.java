@@ -16,8 +16,6 @@ import java.time.temporal.*;
 
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.pem.*;
-import org.lattejava.jwt.internal.pem.PEMDecoder;
-import org.lattejava.jwt.internal.pem.PEMEncoder;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -134,12 +132,12 @@ public class X509BuilderTest extends BaseJWTTest {
                                .signingKey(kp.getPrivate())
                                .signatureAlgorithm(Algorithm.ES256)
                                .build();
-    String pem = new PEMEncoder().encode(cert);
+    String pem = new org.lattejava.jwt.internal.pem.PEMEncoder().encode(cert);
 
     assertTrue(pem.contains("-----BEGIN CERTIFICATE-----"));
     assertTrue(pem.contains("-----END CERTIFICATE-----"));
 
-    PEM decoded = new PEMDecoder().decode(pem);
+    PEM decoded = new org.lattejava.jwt.internal.pem.PEMDecoder().decode(pem);
     assertNotNull(decoded.certificate);
     assertEquals(((X509Certificate) decoded.certificate).getSerialNumber(), BigInteger.valueOf(99));
   }

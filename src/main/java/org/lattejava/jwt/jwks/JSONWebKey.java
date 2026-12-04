@@ -23,6 +23,7 @@ import java.util.*;
 import org.lattejava.json.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.*;
+import org.lattejava.jwt.json.JSONParserConfig;
 import org.lattejava.jwt.jwks.internal.JSONWebKeyJSON;
 
 /**
@@ -112,52 +113,9 @@ public final class JSONWebKey {
     this.y = b.y;
   }
 
-  /**
-   * All-argument constructor, used by the generated JSON deserializer. Prefer {@link #builder()} in application code:
-   * it is order-independent, and {@link Builder#parameter(String, Object)} rejects a registered parameter name that
-   * this constructor accepts silently through {@code customParameters}.
-   *
-   * <p>Collection arguments are defensively copied exactly as the builder path copies them, so an instance is
-   * immutable no matter which constructor produced it. The copies are shallow: a {@code List} or {@code Map} nested
-   * inside a custom-parameter value is still shared with the caller.
-   *
-   * <p>Adding a field to this class means adding it here too -- the annotation processor derives the JSON member set
-   * from this constructor's parameters, so a field omitted from it is silently absent from serialization rather than
-   * a compile error.
-   */
-  @JSONConstructor
-  public JSONWebKey(@JSONField(asString = true) Algorithm alg, String crv, String d, String dp, String dq,
-                    String e, List<String> key_ops, String kid, @JSONField(asString = true) KeyType kty,
-                    String n, @JSONCatchAll Map<String, Object> customParameters, String p, String q, String qi,
-                    String use, String x, List<String> x5c, String x5t,
-                    @JSONField(name = "x5t#S256") String x5tS256, String x5u, String y) {
-    this.alg = alg;
-    this.crv = crv;
-    this.d = d;
-    this.dp = dp;
-    this.dq = dq;
-    this.e = e;
-    this.key_ops = key_ops == null ? null : Collections.unmodifiableList(new ArrayList<>(key_ops));
-    this.kid = kid;
-    this.kty = kty;
-    this.n = n;
-    this.customParameters = customParameters == null
-        ? Collections.emptyMap()
-        : Collections.unmodifiableMap(new LinkedHashMap<>(customParameters));
-    this.p = p;
-    this.q = q;
-    this.qi = qi;
-    this.use = use;
-    this.x = x;
-    this.x5c = x5c == null ? null : Collections.unmodifiableList(new ArrayList<>(x5c));
-    this.x5t = x5t;
-    this.x5tS256 = x5tS256;
-    this.x5u = x5u;
-    this.y = y;
-  }
-
   // ---------- Typed accessors ----------
 
+  @JSONBuilder
   public static Builder builder() {
     return new Builder();
   }
@@ -180,7 +138,10 @@ public final class JSONWebKey {
 
   /**
    * Build a {@link JSONWebKey} from a parsed JSON map. Reads {@code "x5t#S256"} into the {@code x5tS256} field and
-   * {@code "key_ops"}/{@code "x5u"} into their typed fields.
+   * {@code "key_ops"}/{@code "x5u"} into their typed fields. Registered parameters are typed as strictly as
+   * {@link #fromJSON(byte[])} types them: a value of the wrong JSON type is rejected and never coerced.
+   *
+   * @throws IllegalArgumentException if a registered parameter has the wrong type.
    */
   @SuppressWarnings("unchecked")
   public static JSONWebKey fromMap(Map<String, Object> map) {
@@ -192,19 +153,19 @@ public final class JSONWebKey {
       if (value == null) continue;
       switch (name) {
         case "alg":
-          b.alg = value instanceof Algorithm a ? a : Algorithm.of(value.toString());
+          b.alg = value instanceof Algorithm a ? a : Algorithm.of(string(name, value));
           break;
         case "crv":
-          b.crv = value.toString();
+          b.crv = string(name, value);
           break;
         case "kid":
-          b.kid = value.toString();
+          b.kid = string(name, value);
           break;
         case "kty":
-          b.kty = value instanceof KeyType kt ? kt : KeyType.of(value.toString());
+          b.kty = value instanceof KeyType kt ? kt : KeyType.of(string(name, value));
           break;
         case "use":
-          b.use = value.toString();
+          b.use = string(name, value);
           break;
         case "key_ops":
           if (!(value instanceof List<?> keyOpsList)) {
@@ -220,37 +181,37 @@ public final class JSONWebKey {
           b.key_ops = ops;
           break;
         case "x5u":
-          b.x5u = value.toString();
+          b.x5u = string(name, value);
           break;
         case "d":
-          b.d = value.toString();
+          b.d = string(name, value);
           break;
         case "dp":
-          b.dp = value.toString();
+          b.dp = string(name, value);
           break;
         case "dq":
-          b.dq = value.toString();
+          b.dq = string(name, value);
           break;
         case "e":
-          b.e = value.toString();
+          b.e = string(name, value);
           break;
         case "n":
-          b.n = value.toString();
+          b.n = string(name, value);
           break;
         case "p":
-          b.p = value.toString();
+          b.p = string(name, value);
           break;
         case "q":
-          b.q = value.toString();
+          b.q = string(name, value);
           break;
         case "qi":
-          b.qi = value.toString();
+          b.qi = string(name, value);
           break;
         case "x":
-          b.x = value.toString();
+          b.x = string(name, value);
           break;
         case "y":
-          b.y = value.toString();
+          b.y = string(name, value);
           break;
         case "x5c":
           if (!(value instanceof List<?> x5cList)) {
@@ -266,10 +227,10 @@ public final class JSONWebKey {
           b.x5c = chain;
           break;
         case "x5t":
-          b.x5t = value.toString();
+          b.x5t = string(name, value);
           break;
         case "x5t#S256":
-          b.x5tS256 = value.toString();
+          b.x5tS256 = string(name, value);
           break;
         default:
           b.customParameters.put(name, value);
@@ -289,6 +250,14 @@ public final class JSONWebKey {
 
   private static String ktyName(KeyType k) {
     return k == null ? null : k.name();
+  }
+
+  private static String string(String name, Object value) {
+    if (value instanceof String s) {
+      return s;
+    }
+
+    throw new IllegalArgumentException("JWK [" + name + "] must be a string");
   }
 
   /**
@@ -432,6 +401,16 @@ public final class JSONWebKey {
    * {@code sign}, {@code verify}, {@code encrypt}, {@code decrypt}, {@code wrapKey}, {@code unwrapKey},
    * {@code deriveKey}, {@code deriveBits}.
    */
+  public List<String> keyOps() {
+    return key_ops;
+  }
+
+  /**
+   * The {@code key_ops} parameter.
+   *
+   * @deprecated Use {@link #keyOps()}, which follows the naming of {@link Builder#keyOps(List)}.
+   */
+  @Deprecated
   public List<String> key_ops() {
     return key_ops;
   }
@@ -519,7 +498,7 @@ public final class JSONWebKey {
    *
    * <p>The thumbprint is computed from the canonical JSON serialization of
    * the required member subset for {@link #kty()} (RFC 7638 §3.2 / RFC 8037 §2). Canonicalisation is independent of any
-   * user-configured {@code JSONProcessor} so the bytes are stable across deployments.</p>
+   * general-purpose JSON writer so the bytes are stable across deployments.</p>
    *
    * @return the base64URL-no-pad SHA-256 thumbprint
    * @throws IllegalArgumentException if {@link #kty()} is null or unsupported
@@ -537,12 +516,27 @@ public final class JSONWebKey {
   }
 
   /**
-   * Parses a JWK from JSON bytes. Unlike {@link #fromMap(Map)} this applies no shape checks on registered
-   * parameters -- a {@code key_ops} that is not an array of strings fails inside the parser rather than with the
-   * targeted message {@code fromMap} produces.
+   * Parses a JWK from JSON bytes under this library's default parse caps ({@link JSONHardening#CONFIG}), which
+   * reject a repeated member name outright -- a JWK carrying {@code kid} or {@code kty} twice is refused rather than
+   * resolved to one of the two.
+   *
+   * <p>Unlike {@link #fromMap(Map)} this applies no shape checks on registered parameters; a {@code key_ops} that is
+   * not an array of strings fails inside the parser rather than with the targeted message {@code fromMap} produces.
    */
   public static JSONWebKey fromJSON(byte[] json) {
-    return JSONWebKeyJSON.fromJSON(json);
+    return fromJSON(json, JSONHardening.CONFIG);
+  }
+
+  /**
+   * Parses a JWK from JSON bytes under caller-supplied parse caps. See {@link #fromJSON(byte[])} for the defaults
+   * and for what this does not validate.
+   *
+   * @param config the caps to enforce; must not be {@code null}.
+   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, or carry a registered
+   *                                 member with the wrong JSON type.
+   */
+  public static JSONWebKey fromJSON(byte[] json, JSONParserConfig config) {
+    return HardenedJSON.parse(json, Objects.requireNonNull(config, "config"), new JSONWebKeyJSON());
   }
 
   // ---------- Static convenience methods ----------
@@ -637,7 +631,7 @@ public final class JSONWebKey {
         redacted.put(field, "***");
       }
     }
-    return new String(new LatteJSONProcessor().serialize(redacted));
+    return HardenedJSON.write(redacted);
   }
 
   /**
@@ -741,6 +735,7 @@ public final class JSONWebKey {
     /**
      * The {@code alg} parameter (RFC 7517 §4.4) identifies the algorithm intended for use with this key.
      */
+    @JSONField(asString = true)
     public Builder alg(Algorithm v) {
       this.alg = v;
       return this;
@@ -804,6 +799,7 @@ public final class JSONWebKey {
      * {@code sign}, {@code verify}, {@code encrypt}, {@code decrypt}, {@code wrapKey}, {@code unwrapKey},
      * {@code deriveKey}, {@code deriveBits}.
      */
+    @JSONField(name = "key_ops")
     public Builder keyOps(List<String> v) {
       this.key_ops = v;
       return this;
@@ -827,6 +823,7 @@ public final class JSONWebKey {
      *   <li>{@code oct} — Octet sequence, used for symmetric keys (RFC 7518 §6.4)</li>
      * </ul>
      */
+    @JSONField(asString = true)
     public Builder kty(KeyType v) {
       this.kty = v;
       return this;
@@ -854,6 +851,15 @@ public final class JSONWebKey {
      * Add a custom (non-registered) JWK parameter. Registered parameters MUST be set via the typed setters; calling
      * this for a registered name throws {@link JSONWebKeyException}.
      */
+    /**
+     * Adds every entry of {@code customParameters} through {@link #parameter(String, Object)}, so each one is validated the same way.
+     */
+    @JSONCatchAll
+    public Builder customParameters(Map<String, Object> customParameters) {
+      customParameters.forEach(this::parameter);
+      return this;
+    }
+
     public Builder parameter(String name, Object value) {
       Objects.requireNonNull(name, "name");
       if (REGISTERED_PARAMETER_NAMES.contains(name)) {
@@ -925,6 +931,7 @@ public final class JSONWebKey {
      * The {@code x5t#S256} parameter (RFC 7517 §4.9): the base64URL-encoded SHA-256 thumbprint of the DER-encoded X.509
      * certificate matching this key.
      */
+    @JSONField(name = "x5t#S256")
     public Builder x5tS256(String v) {
       this.x5tS256 = v;
       return this;

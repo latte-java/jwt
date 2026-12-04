@@ -50,52 +50,54 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
   }
 
   @Test
-  public void fromMap_rejects_non_boolean_for_boolean_field() {
-    // Use case: a string "true" where a boolean is expected must be rejected with a clear error.
-    Map<String, Object> raw = Map.of("request_parameter_supported", "true");  // String, not Boolean
-    assertThrows(IllegalArgumentException.class, () -> OpenIDConnectConfiguration.fromMap(raw));
+  public void fromJSON_rejects_a_wrong_typed_element_inside_a_string_array() {
+    // Use case: a numeric element inside a string-array field is rejected.
+    assertThrows(JSONProcessingException.class,
+        () -> OpenIDConnectConfiguration.fromJSON("{\"response_types_supported\":[\"code\",42]}".getBytes(StandardCharsets.UTF_8)));
+  }
+
+  @Test(dataProvider = "wrongTypedRegisteredFields")
+  public void fromJSON_rejects_a_wrong_typed_registered_field(String json, String key) {
+    // Use case: a registered key carrying the wrong JSON type is refused. It must not land in customMetadata, which
+    // would leave the typed accessor null beside a same-named entry, a state Builder.metadata() refuses to create.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class,
+        () -> OpenIDConnectConfiguration.fromJSON(json.getBytes(StandardCharsets.UTF_8)));
+    assertTrue(e.getMessage().contains("Key [" + key + "]"), e.getMessage());
+  }
+
+  @DataProvider(name = "wrongTypedRegisteredFields")
+  public Object[][] wrongTypedRegisteredFields() {
+    return new Object[][]{
+        // (document, the registered key whose value has the wrong type)
+        {"{\"request_parameter_supported\":\"true\"}", "request_parameter_supported"},  // string, not boolean
+        {"{\"response_types_supported\":\"code\"}", "response_types_supported"},        // bare string, not array
+        {"{\"issuer\":42}", "issuer"}                                                   // number, not string
+    };
   }
 
   @Test
-  public void fromMap_rejects_non_list_for_string_array_field() {
-    // Use case: a bare string where a list is expected must be rejected with a clear error.
-    Map<String, Object> raw = Map.of("response_types_supported", "code");  // String, not List
-    assertThrows(IllegalArgumentException.class, () -> OpenIDConnectConfiguration.fromMap(raw));
+  public void fromJSON_rejects_a_document_whose_issuer_has_the_wrong_type() {
+    // Use case: a non-string issuer must never reach the §4.3 equality check as a null to be reasoned about.
+    assertThrows(JSONProcessingException.class, () -> OpenIDConnectConfiguration.fromJSON(
+        "{\"issuer\":42,\"jwks_uri\":\"https://example.com/jwks\"}".getBytes(StandardCharsets.UTF_8)));
   }
 
   @Test
-  public void fromMap_rejects_non_string_element_in_string_array_field() {
-    // Use case: a numeric element inside a string-array field must be rejected.
-    Map<String, Object> raw = Map.of("response_types_supported", List.of("code", 42));
-    assertThrows(IllegalArgumentException.class, () -> OpenIDConnectConfiguration.fromMap(raw));
-  }
-
-  @Test
-  public void fromMap_routes_typed_keys_and_customMetadata() {
-    // Use case: discovery JSON parsed by LatteJSONProcessor → typed accessors + customMetadata for unknown keys.
-    Map<String, Object> raw = new java.util.LinkedHashMap<>();
-    raw.put("issuer", "https://example.com");
-    raw.put("jwks_uri", "https://example.com/jwks");
-    raw.put("response_types_supported", List.of("code"));
-    raw.put("require_request_uri_registration", true);
-    raw.put("mfa_challenge_endpoint", "https://example.com/mfa");
-    OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.fromMap(raw);
-    assertEquals(cfg.issuer(), "https://example.com");
-    assertEquals(cfg.jwksURI(), "https://example.com/jwks");
-    assertEquals(cfg.responseTypesSupported(), List.of("code"));
-    assertEquals(cfg.requireRequestURIRegistration(), Boolean.TRUE);
-    assertEquals(cfg.customMetadata().get("mfa_challenge_endpoint"), "https://example.com/mfa");
-  }
-
-  @Test
-  public void fromMap_silently_skips_null_values() {
-    // Use case: null values in the raw map are ignored rather than written as null into typed fields.
-    Map<String, Object> raw = new java.util.LinkedHashMap<>();
-    raw.put("issuer", "https://example.com");
-    raw.put("jwks_uri", null);
-    OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.fromMap(raw);
+  public void fromJSON_treats_JSON_null_as_absent() {
+    // Use case: a provider emitting "jwks_uri": null must leave the typed accessor null rather than failing.
+    OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.fromJSON(
+        "{\"issuer\":\"https://example.com\",\"jwks_uri\":null}".getBytes(StandardCharsets.UTF_8));
     assertEquals(cfg.issuer(), "https://example.com");
     assertNull(cfg.jwksURI());
+  }
+
+  @Test
+  public void fromJSON_rejects_a_duplicate_member() {
+    // Use case: the default caps are this library's hardened ones, so a document naming issuer twice is refused
+    // rather than silently resolved to one of the two.
+    assertThrows(JSONProcessingException.class,
+        () -> OpenIDConnectConfiguration.fromJSON(
+            "{\"issuer\":\"https://a.example\",\"issuer\":\"https://b.example\"}".getBytes(StandardCharsets.UTF_8)));
   }
 
   @Test
@@ -117,8 +119,8 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
   }
 
   @Test
-  public void toJSON_round_trip_via_LatteJSONProcessor() throws Exception {
-    // Use case: toJSON produces valid JSON that round-trips through LatteJSONProcessor with correct wire names
+  public void toJSON_round_trip_through_a_map() throws Exception {
+    // Use case: toJSON produces valid JSON that round-trips through a generic parse with correct wire names
     OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.builder()
                                                                .issuer("https://example.com")
                                                                .jwksURI("https://example.com/.well-known/jwks.json")
@@ -127,7 +129,7 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
                                                                .metadata("mfa_challenge_endpoint", "https://example.com/mfa")
                                                                .build();
     String json = cfg.toJSON();
-    Map<String, Object> reparsed = new LatteJSONProcessor().deserialize(json.getBytes());
+    Map<String, Object> reparsed = org.lattejava.jwt.internal.HardenedJSON.parse(json.getBytes());
     assertEquals(reparsed.get("issuer"), "https://example.com");
     assertEquals(reparsed.get("jwks_uri"), "https://example.com/.well-known/jwks.json");
     assertEquals(reparsed.get("require_request_uri_registration"), true);
@@ -165,29 +167,8 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
   }
 
   @Test
-  public void publicConstructor_defensively_copies_like_the_builder() {
-    // Use case: the all-arg constructor is the deserializer's entry point, so it must copy collections exactly as
-    // the builder does -- otherwise an instance built from JSON exposes the caller's mutable list through its
-    // accessor, and the documented immutability holds only for builder-built instances.
-    List<String> scopes = new ArrayList<>(List.of("openid"));
-    Map<String, Object> extras = new LinkedHashMap<>(Map.of("acme_field", "v"));
-
-    OpenIDConnectConfiguration cfg = new OpenIDConnectConfiguration(
-        null, null, null, null, null, null, null, null, "https://example.com", "https://example.com/jwks",
-        extras, null, null, null, null, null, null, null, scopes, null, null, null, null, null);
-
-    scopes.add("profile");
-    extras.put("added_later", "v");
-
-    assertEquals(cfg.scopesSupported(), List.of("openid"));
-    assertEquals(cfg.customMetadata().keySet(), Set.of("acme_field"));
-    assertThrows(UnsupportedOperationException.class, () -> cfg.scopesSupported().add("x"));
-    assertThrows(UnsupportedOperationException.class, () -> cfg.customMetadata().put("x", "y"));
-  }
-
-  @Test
   public void fromJSON_returns_an_immutable_instance() {
-    // Use case: deserialization routes through the all-arg constructor, so the parsed collections must not remain
+    // Use case: deserialization routes through the builder, so the parsed collections must not remain
     // writable through the returned object.
     OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.fromJSON(
         "{\"issuer\":\"https://example.com\",\"scopes_supported\":[\"openid\"],\"acme_field\":\"v\"}"
@@ -218,8 +199,7 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
     assertEquals(cfg.requestParameterSupported(), Boolean.TRUE);
     assertEquals(cfg.customMetadata().get("acme_custom_field"), "vendor-extension");
 
-    OpenIDConnectConfiguration roundTrip = OpenIDConnectConfiguration.fromJSON(
-        OpenIDConnectConfiguration.toJSON(cfg).getBytes(StandardCharsets.UTF_8));
+    OpenIDConnectConfiguration roundTrip = OpenIDConnectConfiguration.fromJSON(cfg.toJSON().getBytes(StandardCharsets.UTF_8));
     assertEquals(roundTrip, cfg);
   }
 

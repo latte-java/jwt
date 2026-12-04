@@ -18,7 +18,7 @@ import static org.testng.Assert.*;
 
 /**
  * Comprehensive {@link JWTDecoder} coverage: time validation, expectedType, expectedAlgorithms (incl. broken-equals
- * Algorithm), maxInputBytes/maxNestingDepth/maxNumberLength boundaries, allowDuplicateJSONKeys, tampered payload,
+ * Algorithm), maxInputBytes/maxNestingDepth/maxNumberLength boundaries, duplicate-key policy, tampered payload,
  * custom validator, signature- before-parse ordering, and crit understood-parameters check.
  *
  * @author Daniel DeGroff
@@ -237,7 +237,7 @@ public class JWTDecoderTest {
 
   @Test
   public void duplicateJsonKeys_default_vs_opt_in() {
-    // Use case: duplicate JSON keys rejected by default; accepted when allowDuplicateJSONKeys=true.
+    // Use case: duplicate JSON keys rejected by default; accepted under an explicit KEEP_LAST policy.
     String header = b64("{\"alg\":\"HS256\"}");
     String payload = b64("{\"sub\":\"abc\",\"sub\":\"def\"}");
     String unsignedPrefix = header + "." + payload;

@@ -289,34 +289,16 @@ public class OpenIDConnect {
 
   /**
    * Drains {@code is} and parses it directly into a typed {@link OpenIDConnectConfiguration} using the
-   * {@code @JSON}-generated companion, with a {@link JSONParser} built from {@code limits} -- replacing the previous
+   * {@code @JSON}-generated companion under {@code limits}' parse caps -- replacing the previous
    * bytes-to-{@code Map}-to-object hop through {@link HardenedJSON} / {@link OpenIDConnectConfiguration#fromMap(Map)}.
    */
   private static OpenIDConnectConfiguration parseDiscoveryDocument(InputStream is, FetchLimits limits, String url) {
-    JSONParser parser = new JSONParser(JSONParserConfig.builder()
-                                                        .maxNestingDepth(limits.maxNestingDepth())
-                                                        .maxNumberLength(limits.maxNumberLength())
-                                                        .maxObjectMembers(limits.maxObjectMembers())
-                                                        .maxArrayElements(limits.maxArrayElements())
-                                                        .duplicateKeyPolicy(limits.duplicateKeyPolicy())
-                                                        .build());
-    byte[] bytes;
+    // Drained outside the catch below: a read failure is a transport problem, not a malformed document, and the
+    // caller's handler already reports it as a failed fetch.
+    byte[] bytes = HardenedJSON.drain(is);
     try {
-      ByteArrayOutputStream out = new ByteArrayOutputStream();
-      byte[] buffer = new byte[8192];
-      int n;
-      while ((n = is.read(buffer)) != -1) {
-        out.write(buffer, 0, n);
-      }
-      bytes = out.toByteArray();
-    } catch (IOException e) {
-      throw new OpenIDConnectException("Failed to read response stream from [" + MessageSanitizer.forMessage(url) + "]", e);
-    }
-    try {
-      return OpenIDConnectConfigurationJSON.fromJSON(bytes, parser);
-    } catch (org.lattejava.jwt.internal.JSONProcessingException e) {
-      // Must be fully qualified: the generated parser throws the internal copy of this class, which is unrelated to
-      // the same-named org.lattejava.jwt.JSONProcessingException that an unqualified name resolves to here.
+      return OpenIDConnectConfiguration.fromJSON(bytes, limits.toJSONParserConfig());
+    } catch (JSONProcessingException e) {
       throw new OpenIDConnectException("Discovery document at [" + MessageSanitizer.forMessage(url) + "] is malformed: " + MessageSanitizer.forMessage(e.getMessage()), e);
     }
   }

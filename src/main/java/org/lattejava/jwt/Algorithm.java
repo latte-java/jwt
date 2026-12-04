@@ -176,10 +176,19 @@ public interface Algorithm {
   String name();
 
   /**
-   * Returns {@link #name()}. Re-declared here to make the requirement explicit for implementations: JSON
-   * serialization of an {@code Algorithm}-typed member writes this value, so an implementation that returns anything
-   * other than the JWA name -- including the inherited {@code Object.toString()} -- produces an {@code alg} header
-   * that no verifier will match.
+   * Returns {@link #name()}.
+   *
+   * <p><strong>Do not delete this declaration as a redundant override.</strong> It is what makes {@code Algorithm}
+   * usable as a {@code @JSONField(asString = true)} member: the annotation processor requires the member's static
+   * type to <em>declare</em> {@code toString()} before it will write one as a JSON string, precisely so that the
+   * inherited {@code Object.toString()} and its {@code com.foo.Alg@1a2b3c} form can never reach the wire. Removing
+   * it fails the compilation of {@link Header} and {@link org.lattejava.jwt.jwks.JSONWebKey} rather than anything
+   * here.
+   *
+   * <p>Note what this does <em>not</em> buy. Because {@code toString()} matches a public {@code Object} method, an
+   * implementation inherits a version of it and the compiler never demands an override. A third-party
+   * {@code Algorithm} that omits one still compiles, and serializes an {@code alg} no verifier will match. Overriding
+   * it to return the JWA name is a contract this interface states and cannot enforce.
    *
    * @return the JWA algorithm name
    */

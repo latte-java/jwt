@@ -28,7 +28,7 @@ import org.lattejava.jwt.internal.*;
  * <ol>
  *   <li>Build {@link Header} -- pre-populated with {@code alg} from
  *       {@link Signer#algorithm()} and {@code kid} from {@link Signer#kid()}.</li>
- *   <li>Serialize header via {@link JSONProcessor} and base64URL-encode (no padding).</li>
+ *   <li>Serialize header to JSON and base64URL-encode (no padding).</li>
  *   <li>Serialize JWT claims and base64URL-encode (no padding).</li>
  *   <li>Assemble {@code headerB64.payloadB64} as a single byte array, call
  *       {@link Signer#sign(byte[]...)}, base64URL-encode the signature.</li>
@@ -49,23 +49,6 @@ import org.lattejava.jwt.internal.*;
  */
 public class JWTEncoder {
   private static final byte[] DOT = {(byte) '.'};
-  private final JSONProcessor jsonProcessor;
-
-  /**
-   * Constructs an encoder using the built-in {@link LatteJSONProcessor}.
-   */
-  public JWTEncoder() {
-    this(new LatteJSONProcessor());
-  }
-
-  /**
-   * Constructs an encoder using the given {@link JSONProcessor}.
-   *
-   * @param jsonProcessor the JSON processor; must be non-null
-   */
-  public JWTEncoder(JSONProcessor jsonProcessor) {
-    this.jsonProcessor = Objects.requireNonNull(jsonProcessor, "jsonProcessor");
-  }
 
   /**
    * Encode a JWT using the signer's defaults (no header customization).
@@ -119,8 +102,8 @@ public class JWTEncoder {
     // Steps 2-4: serialize header and payload, base64URL (no padding) as bytes, then sign over header.payload. The
     // encoder owns the JWT compact-serialization layout — it hands the signer the segments in order (with the dot as
     // its own segment) so signers stay JWT-format-agnostic.
-    byte[] encodedHeader = Base64URL.encode(jsonProcessor.serialize(header.toSerializableMap()));
-    byte[] encodedPayload = Base64URL.encode(jsonProcessor.serialize(jwt.toSerializableMap()));
+    byte[] encodedHeader = Base64URL.encode(header.toJSONBytes());
+    byte[] encodedPayload = Base64URL.encode(jwt.toJSONBytes());
     byte[] encodedSignature = Base64URL.encode(signer.sign(encodedHeader, DOT, encodedPayload));
 
     // Step 5: assemble the final compact JWS bytes and wrap as String. Output bytes are entirely ASCII (base64URL +

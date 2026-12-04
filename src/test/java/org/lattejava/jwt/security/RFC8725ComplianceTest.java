@@ -136,12 +136,14 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
         new JWTDecoder().decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
   }
 
-  // RFC 8725 §2.6 - LatteJSONProcessor rejects duplicate JSON keys by default
+  // RFC 8725 §2.6 - duplicate JSON keys are rejected by default, in the header and in the claims
   @Test
   public void rfc8725_section_2_6_duplicateJsonKeysRejected() {
-    LatteJSONProcessor proc = new LatteJSONProcessor();
     byte[] dup = "{\"a\":1,\"a\":2}".getBytes(StandardCharsets.UTF_8);
-    expectException(JSONProcessingException.class, () -> proc.deserialize(dup));
+    expectException(JSONProcessingException.class, () -> JWT.fromJSON(dup, null));
+    expectException(JSONProcessingException.class, () -> JWT.fromJSON("{\"exp\":1,\"exp\":2}".getBytes(StandardCharsets.UTF_8), null));
+    expectException(JSONProcessingException.class, () -> JWT.fromJSON("{\"a\":null,\"a\":2}".getBytes(StandardCharsets.UTF_8), null));
+    expectException(JSONProcessingException.class, () -> Header.fromJSON("{\"alg\":\"HS256\",\"alg\":\"none\"}".getBytes(StandardCharsets.UTF_8)));
   }
 
   // RFC 8725 §2.8 - Cross-JWT confusion -- expectedType + expectedAlgorithms enforce mutual exclusivity

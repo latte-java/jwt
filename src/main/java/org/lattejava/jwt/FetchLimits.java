@@ -7,7 +7,9 @@ package org.lattejava.jwt;
 
 import java.util.Objects;
 
+import org.lattejava.jwt.internal.JSONHardening;
 import org.lattejava.jwt.json.DuplicateKeyPolicy;
+import org.lattejava.jwt.json.JSONParserConfig;
 
 /**
  * Per-instance hardening limits for HTTP fetches and JSON parsing performed by {@link org.lattejava.jwt.jwks.JWKS} and
@@ -84,15 +86,33 @@ public final class FetchLimits {
   }
 
   /**
+   * The parse-time subset of these limits as a {@link JSONParserConfig}, for the parsing half of a fetch. The
+   * transport-level caps ({@link #maxResponseBytes()}, {@link #maxRedirects()},
+   * {@link #allowCrossOriginRedirects()}) have no equivalent on the config and are not carried over.
+   *
+   * @return a new config; {@link JSONParserConfig} is immutable, so the result is safe to retain and share.
+   */
+  public JSONParserConfig toJSONParserConfig() {
+    return JSONParserConfig.builder()
+                           .duplicateKeyPolicy(duplicateKeyPolicy)
+                           .maxArrayElements(maxArrayElements)
+                           .maxNestingDepth(maxNestingDepth)
+                           .maxNumberLength(maxNumberLength)
+                           .maxObjectMembers(maxObjectMembers)
+                           .build();
+  }
+
+  /**
    * Reusable, mutable builder. Each {@link #build()} returns a fresh immutable {@link FetchLimits}.
    */
   public static final class Builder {
     private boolean allowCrossOriginRedirects = false;
-    private DuplicateKeyPolicy duplicateKeyPolicy = DuplicateKeyPolicy.REJECT;
-    private int maxArrayElements = 10_000;
-    private int maxNestingDepth = 16;
-    private int maxNumberLength = 1000;
-    private int maxObjectMembers = 1000;
+    // The parse caps start from the library-wide default so a fetch and a token are held to the same posture.
+    private DuplicateKeyPolicy duplicateKeyPolicy = JSONHardening.CONFIG.duplicateKeyPolicy();
+    private int maxArrayElements = JSONHardening.CONFIG.maxArrayElements();
+    private int maxNestingDepth = JSONHardening.CONFIG.maxNestingDepth();
+    private int maxNumberLength = JSONHardening.CONFIG.maxNumberLength();
+    private int maxObjectMembers = JSONHardening.CONFIG.maxObjectMembers();
     private int maxRedirects = 3;
     private int maxResponseBytes = 1024 * 1024;
 
