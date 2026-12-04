@@ -96,14 +96,9 @@ public class JWKThumbprintTest {
   }
 
   @Test
-  public void jsonProcessorIndependence() {
-    // Use case: JSONProcessor independence — thumbprint is computed via the
-    // internal CanonicalJSONWriter, NOT the user's JSONProcessor; therefore the
-    // output is independent of which processor is configured. We exercise this
-    // by computing the RSA thumbprint twice (the JSONProcessor configuration is
-    // global static state) and asserting the value matches the RFC 7638 vector
-    // even after constructing a JSONWebKey from a Map (which exercises the
-    // processor path).
+  public void fieldOrderIndependence() {
+    // Use case: the thumbprint is computed by the internal CanonicalJSONWriter, so it depends only on the key's
+    // members and never on the order they were set in.
     JSONWebKey k1 = rfc7638Rsa();
     String t1 = k1.thumbprintSHA256();
     assertEquals(t1, "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs");

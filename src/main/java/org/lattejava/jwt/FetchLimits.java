@@ -5,6 +5,12 @@
 
 package org.lattejava.jwt;
 
+import java.util.Objects;
+
+import org.lattejava.jwt.internal.JSONHardening;
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
+import org.lattejava.jwt.json.JSONParserConfig;
+
 /**
  * Per-instance hardening limits for HTTP fetches and JSON parsing performed by {@link org.lattejava.jwt.jwks.JWKS} and
  * discovery operations.
@@ -20,7 +26,7 @@ package org.lattejava.jwt;
 public final class FetchLimits {
   private static final FetchLimits DEFAULTS = new FetchLimits(new Builder());
   private final boolean allowCrossOriginRedirects;
-  private final boolean allowDuplicateJSONKeys;
+  private final DuplicateKeyPolicy duplicateKeyPolicy;
   private final int maxArrayElements;
   private final int maxNestingDepth;
   private final int maxNumberLength;
@@ -30,7 +36,7 @@ public final class FetchLimits {
 
   private FetchLimits(Builder b) {
     this.allowCrossOriginRedirects = b.allowCrossOriginRedirects;
-    this.allowDuplicateJSONKeys = b.allowDuplicateJSONKeys;
+    this.duplicateKeyPolicy = b.duplicateKeyPolicy;
     this.maxArrayElements = b.maxArrayElements;
     this.maxNestingDepth = b.maxNestingDepth;
     this.maxNumberLength = b.maxNumberLength;
@@ -51,8 +57,8 @@ public final class FetchLimits {
     return allowCrossOriginRedirects;
   }
 
-  public boolean allowDuplicateJSONKeys() {
-    return allowDuplicateJSONKeys;
+  public DuplicateKeyPolicy duplicateKeyPolicy() {
+    return duplicateKeyPolicy;
   }
 
   public int maxArrayElements() {
@@ -80,15 +86,33 @@ public final class FetchLimits {
   }
 
   /**
+   * The parse-time subset of these limits as a {@link JSONParserConfig}, for the parsing half of a fetch. The
+   * transport-level caps ({@link #maxResponseBytes()}, {@link #maxRedirects()},
+   * {@link #allowCrossOriginRedirects()}) have no equivalent on the config and are not carried over.
+   *
+   * @return a new config; {@link JSONParserConfig} is immutable, so the result is safe to retain and share.
+   */
+  public JSONParserConfig toJSONParserConfig() {
+    return JSONParserConfig.builder()
+                           .duplicateKeyPolicy(duplicateKeyPolicy)
+                           .maxArrayElements(maxArrayElements)
+                           .maxNestingDepth(maxNestingDepth)
+                           .maxNumberLength(maxNumberLength)
+                           .maxObjectMembers(maxObjectMembers)
+                           .build();
+  }
+
+  /**
    * Reusable, mutable builder. Each {@link #build()} returns a fresh immutable {@link FetchLimits}.
    */
   public static final class Builder {
     private boolean allowCrossOriginRedirects = false;
-    private boolean allowDuplicateJSONKeys = false;
-    private int maxArrayElements = 10_000;
-    private int maxNestingDepth = 16;
-    private int maxNumberLength = 1000;
-    private int maxObjectMembers = 1000;
+    // The parse caps start from the library-wide default so a fetch and a token are held to the same posture.
+    private DuplicateKeyPolicy duplicateKeyPolicy = JSONHardening.CONFIG.duplicateKeyPolicy();
+    private int maxArrayElements = JSONHardening.CONFIG.maxArrayElements();
+    private int maxNestingDepth = JSONHardening.CONFIG.maxNestingDepth();
+    private int maxNumberLength = JSONHardening.CONFIG.maxNumberLength();
+    private int maxObjectMembers = JSONHardening.CONFIG.maxObjectMembers();
     private int maxRedirects = 3;
     private int maxResponseBytes = 1024 * 1024;
 
@@ -110,21 +134,21 @@ public final class FetchLimits {
     }
 
     /**
-     * Permits duplicate keys in parsed JSON objects. Default: {@code false}.
-     *
-     * @param allow {@code true} to permit duplicate JSON keys.
-     * @return this builder.
-     */
-    public Builder allowDuplicateJSONKeys(boolean allow) {
-      this.allowDuplicateJSONKeys = allow;
-      return this;
-    }
-
-    /**
      * @return a new immutable {@link FetchLimits} from the current builder state.
      */
     public FetchLimits build() {
       return new FetchLimits(this);
+    }
+
+    /**
+     * How a repeated member name within a parsed JSON object is resolved. Default: {@link DuplicateKeyPolicy#REJECT}.
+     *
+     * @param policy the policy; must not be {@code null}.
+     * @return this builder.
+     */
+    public Builder duplicateKeyPolicy(DuplicateKeyPolicy policy) {
+      this.duplicateKeyPolicy = Objects.requireNonNull(policy, "policy");
+      return this;
     }
 
     /**

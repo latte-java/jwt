@@ -16,6 +16,7 @@
 
 package org.lattejava.jwt;
 
+import java.io.*;
 import java.net.*;
 import java.nio.charset.*;
 import java.security.*;
@@ -24,6 +25,7 @@ import java.util.function.*;
 
 import org.lattejava.jwt.internal.*;
 import org.lattejava.jwt.internal.http.*;
+import org.lattejava.jwt.json.JSONParserConfig;
 
 /**
  * Helpers for OpenID Connect.
@@ -205,25 +207,18 @@ public class OpenIDConnect {
       customizer.accept(connection);
     }
 
-    Map<String, Object> raw;
+    OpenIDConnectConfiguration cfg;
     try {
-      raw = AbstractHTTPHelper.get(connection,
+      cfg = AbstractHTTPHelper.get(connection,
           limits.maxResponseBytes(),
           limits.maxRedirects(),
           !limits.allowCrossOriginRedirects(),
-          (conn, is) -> HardenedJSON.parse(is, limits),
+          (conn, is) -> parseDiscoveryDocument(is, limits, url),
           OpenIDConnectException::new);
     } catch (OpenIDConnectException e) {
       throw e;
     } catch (RuntimeException e) {
       throw new OpenIDConnectException("Failed to fetch OIDC discovery document from [" + MessageSanitizer.forMessage(url) + "]", e);
-    }
-
-    OpenIDConnectConfiguration cfg;
-    try {
-      cfg = OpenIDConnectConfiguration.fromMap(raw);
-    } catch (IllegalArgumentException e) {
-      throw new OpenIDConnectException("Discovery document at [" + MessageSanitizer.forMessage(url) + "] is malformed: " + MessageSanitizer.forMessage(e.getMessage()), e);
     }
 
     if (cfg.jwksURI() == null || cfg.jwksURI().isEmpty()) {
@@ -289,6 +284,22 @@ public class OpenIDConnect {
       return MessageDigest.getInstance(digest);
     } catch (NoSuchAlgorithmException e) {
       throw new JWTSigningException("Required message digest algorithm [" + digest + "] is not registered with this JVM", e);
+    }
+  }
+
+  /**
+   * Drains {@code is} and parses it directly into a typed {@link OpenIDConnectConfiguration} using the
+   * {@code @JSON}-generated companion under {@code limits}' parse caps -- replacing the previous
+   * bytes-to-{@code Map}-to-object hop through {@link JSONBridge} / {@link OpenIDConnectConfiguration#fromMap(Map)}.
+   */
+  private static OpenIDConnectConfiguration parseDiscoveryDocument(InputStream is, FetchLimits limits, String url) {
+    // Drained outside the catch below: a read failure is a transport problem, not a malformed document, and the
+    // caller's handler already reports it as a failed fetch.
+    byte[] bytes = JSONBridge.drain(is);
+    try {
+      return OpenIDConnectConfiguration.fromJSON(bytes, limits.toJSONParserConfig());
+    } catch (JSONProcessingException e) {
+      throw new OpenIDConnectException("Discovery document at [" + MessageSanitizer.forMessage(url) + "] is malformed: " + MessageSanitizer.forMessage(e.getMessage()), e);
     }
   }
 

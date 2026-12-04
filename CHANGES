@@ -3,5 +3,22 @@ Latte JWT Changes
 Changes in 1.0.0
 
  * Initial release.
+ * JSON is now read and written by the runtime that the org.lattejava:json annotation processor generates into this
+   module. Measured with JMH on HS256, encode is 47% faster and decode + verify is 29% faster than the previous
+   hand-written parser. The library still has zero runtime dependencies.
+ * Breaking: removed the JSONProcessor interface, LatteJSONProcessor, JWTEncoder(JSONProcessor),
+   JWTDecoder(JSONProcessor), JWTDecoder(JSONProcessor, Duration) and JWTDecoder.Builder.jsonProcessor. JSON is no
+   longer pluggable. Use JWTDecoder.Builder.jsonParserConfig to change the parse limits.
+ * Added fromJSON(byte[]) to Header, JWT, JSONWebKey and OpenIDConnectConfiguration, and toJSON() to Header, JWT and
+   OpenIDConnectConfiguration. Each fromJSON except JWT's also accepts a JSONParserConfig.
+ * Added JSONParserConfig and DuplicateKeyPolicy in org.lattejava.jwt.json. FetchLimits and JWTDecoder share them,
+   and both default to nesting depth 16 and rejection of duplicate keys.
+ * fromJSON rejects a registered header parameter, claim, JWK parameter or discovery field that has the wrong JSON
+   type.
+ * JSONWebKey.fromMap, which the JWKS fetch uses, rejects a registered parameter of the wrong type with
+   IllegalArgumentException. It used to convert the value with toString(), so a numeric kid became a key ID.
+ * Breaking: renamed JSONWebKey.key_ops() to keyOps(), matching the builder method.
+ * Added Header.Builder.customParameters(Map), JSONWebKey.Builder.customParameters(Map) and
+   OpenIDConnectConfiguration.Builder.customMetadata(Map), which add every entry of a map.
 
 

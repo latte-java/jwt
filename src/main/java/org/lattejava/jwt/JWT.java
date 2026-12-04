@@ -16,9 +16,13 @@
 package org.lattejava.jwt;
 
 import java.math.*;
+import java.nio.charset.*;
 import java.time.*;
 import java.util.*;
 import java.util.function.*;
+
+import org.lattejava.jwt.internal.*;
+import org.lattejava.jwt.json.JSONParserConfig;
 
 /**
  * JSON Web Token (JWT) as defined by RFC 7519.
@@ -97,8 +101,8 @@ public final class JWT {
    * {@link VerifierResolver}. Signature verification runs BEFORE payload deserialization so a malformed payload cannot
    * be observed until the signature has been validated.
    *
-   * <p>Build your own decoder with {@link JWTDecoder#builder()} when you need non-default settings (custom
-   * {@link JSONProcessor}, {@code clockSkew}, allowed algorithms, custom {@link java.time.Clock}, etc.).</p>
+   * <p>Build your own decoder with {@link JWTDecoder#builder()} when you need non-default settings
+   * ({@code clockSkew}, allowed algorithms, custom {@link java.time.Clock}, etc.).</p>
    *
    * @param encodedJWT the compact JWS string; must be non-null
    * @param resolver   the verifier resolver; must be non-null
@@ -150,8 +154,8 @@ public final class JWT {
    * runs after signature verification and built-in time validation; implementations throw any {@link JWTException}
    * subclass to reject the token.
    *
-   * <p>Build your own decoder with {@link JWTDecoder#builder()} when you need non-default settings (custom
-   * {@link JSONProcessor}, {@code clockSkew}, allowed algorithms, custom {@link java.time.Clock}, etc.).</p>
+   * <p>Build your own decoder with {@link JWTDecoder#builder()} when you need non-default settings
+   * ({@code clockSkew}, allowed algorithms, custom {@link java.time.Clock}, etc.).</p>
    *
    * @param encodedJWT the compact JWS string; must be non-null
    * @param resolver   the verifier resolver; must be non-null
@@ -311,15 +315,11 @@ public final class JWT {
     if (!(value instanceof Number n)) {
       throw new InvalidJWTException("Claim [" + name + "] must be a numeric value (NumericDate)");
     }
-    // Long fast-path: NumericDate values that fit in a long arrive here as Long from any
-    // reasonable JSONProcessor; skip BigInteger materialization for them. Long.MIN/MAX are
+    // Long fast-path: NumericDate values that fit in a long arrive here as Long from a parsed
+    // map; skip BigInteger materialization for them. Long.MIN/MAX are
     // wider than Instant.MIN/MAX, so the range check is still required.
     if (n instanceof Long l) {
-      long secs = l;
-      if (secs > MAX_INSTANT_SECOND_LONG || secs < MIN_INSTANT_SECOND_LONG) {
-        throw new InvalidJWTException("Claim [" + name + "] numeric value is outside the supported Instant range");
-      }
-      return Instant.ofEpochSecond(secs);
+      return expectInstant(name, l.longValue());
     }
     BigInteger asInt;
     if (n instanceof BigInteger bi) {
@@ -337,6 +337,13 @@ public final class JWT {
     } catch (ArithmeticException e) {
       throw new InvalidJWTException("Claim [" + name + "] numeric value cannot be represented as a long", e);
     }
+  }
+
+  private static Instant expectInstant(String name, long seconds) {
+    if (seconds > MAX_INSTANT_SECOND_LONG || seconds < MIN_INSTANT_SECOND_LONG) {
+      throw new InvalidJWTException("Claim [" + name + "] numeric value is outside the supported Instant range");
+    }
+    return Instant.ofEpochSecond(seconds);
   }
 
   private static String expectString(String name, Object value) {
@@ -407,6 +414,15 @@ public final class JWT {
         && Objects.equals(customClaims, other.customClaims);
   }
 
+  /**
+   * The unmodifiable map of custom (non-registered) claims -- everything except {@code iss}, {@code sub},
+   * {@code aud}, {@code exp}, {@code nbf}, {@code iat}, and {@code jti}, which have typed accessors. Use
+   * {@link #claims()} for a merged view of all claims.
+   */
+  public Map<String, Object> customClaims() {
+    return customClaims;
+  }
+
   // ---------- equals / hashCode / claimsEquals / toString ----------
   @Override
   public boolean equals(Object o) {
@@ -449,19 +465,13 @@ public final class JWT {
    */
   public BigDecimal getBigDecimal(String name) {
     Object value = lookup(name);
-    if (value == null) {
-      return null;
-    }
-    if (value instanceof BigDecimal bd) {
-      return bd;
-    }
-    if (value instanceof BigInteger bi) {
-      return new BigDecimal(bi);
-    }
-    if (value instanceof Number n) {
-      return BigDecimal.valueOf(n.doubleValue());
-    }
-    throw new InvalidJWTException("Claim [" + name + "] is not a numeric value");
+    return switch (value) {
+      case null -> null;
+      case BigDecimal bd -> bd;
+      case BigInteger bi -> new BigDecimal(bi);
+      case Number n -> BigDecimal.valueOf(n.doubleValue());
+      default -> throw new InvalidJWTException("Claim [" + name + "] is not a numeric value");
+    };
   }
 
   /**
@@ -471,19 +481,13 @@ public final class JWT {
    */
   public BigInteger getBigInteger(String name) {
     Object value = lookup(name);
-    if (value == null) {
-      return null;
-    }
-    if (value instanceof BigInteger bi) {
-      return bi;
-    }
-    if (value instanceof BigDecimal bd) {
-      return bd.toBigInteger();
-    }
-    if (value instanceof Number n) {
-      return BigInteger.valueOf(n.longValue());
-    }
-    throw new InvalidJWTException("Claim [" + name + "] is not a numeric value");
+    return switch (value) {
+      case null -> null;
+      case BigInteger bi -> bi;
+      case BigDecimal bd -> bd.toBigInteger();
+      case Number n -> BigInteger.valueOf(n.longValue());
+      default -> throw new InvalidJWTException("Claim [" + name + "] is not a numeric value");
+    };
   }
 
   /**
@@ -728,7 +732,7 @@ public final class JWT {
     if (subject != null) out.put("sub", subject);
     if (!audience.isEmpty()) {
       if (audienceSerialization == AudienceSerialization.STRING_WHEN_SINGLE && audience.size() == 1) {
-        out.put("aud", audience.get(0));
+        out.put("aud", audience.getFirst());
       } else {
         out.put("aud", audience);
       }
@@ -747,30 +751,318 @@ public final class JWT {
 
   @Override
   public String toString() {
-    return new String(new LatteJSONProcessor().serialize(toSerializableMap()));
+    return toJSON();
+  }
+
+  /**
+   * Serializes this JWT's claims to JSON, following the same {@code toJSON}/{@code fromJSON} convention as the other
+   * types in this library. The {@link Header} is not part of the payload and is not written.
+   *
+   * <p>Timestamps ({@code exp}, {@code nbf}, {@code iat}) are written as NumericDate (epoch seconds) per RFC 7519 §2,
+   * and {@code aud} as either a single string or an array to match the recorded {@link AudienceSerialization} mode.
+   * That per-instance choice is why this class writes its own JSON instead of being {@code @JSON} annotated like
+   * {@link Header}: a compile-time schema cannot express a value whose shape depends on runtime state.
+   *
+   * @throws JSONProcessingException if a custom claim holds a value that is not a JSON-natural type.
+   */
+  public String toJSON() {
+    return new String(toJSONBytes(), StandardCharsets.UTF_8);
+  }
+
+  /**
+   * Parses JWT claims from JSON bytes under this library's default parse caps, attaching {@code header} to the
+   * result. The header is a separate argument because it travels in its own segment of the compact JWS, not in the
+   * claims JSON.
+   *
+   * <p><strong>This performs no signature verification.</strong> Use {@link #decode(String, Verifier)} for a token
+   * off the wire; this entry point is for claims JSON obtained by other means.
+   *
+   * @param json   the UTF-8 claims JSON; must be a JSON object.
+   * @param header the header to attach, or {@code null}.
+   * @throws JSONProcessingException if the bytes are not a JSON object or exceed a cap.
+   * @throws InvalidJWTException     if a registered claim has the wrong JSON type.
+   */
+  public static JWT fromJSON(byte[] json, Header header) {
+    return fromJSON(json, header, JSONHardening.CONFIG);
+  }
+
+  static JWT fromJSON(byte[] json, Header header, JSONParserConfig config) {
+    return JSONBridge.parse(json, config, new ClaimsObserver(header));
+  }
+
+  byte[] toJSONBytes() {
+    JSONWriter w = JSONWriter.acquire(true);
+    try {
+      w.beginObject();
+      w.string("iss", issuer);
+      w.string("sub", subject);
+      if (!audience.isEmpty()) {
+        if (audienceSerialization == AudienceSerialization.STRING_WHEN_SINGLE && audience.size() == 1) {
+          w.string("aud", audience.getFirst());
+        } else {
+          w.key("aud").beginArray();
+          for (String value : audience) {
+            w.stringElement(value);
+          }
+          w.endArray();
+        }
+      }
+      if (expiresAt != null) {
+        w.integer("exp", expiresAt.getEpochSecond());
+      }
+      if (notBefore != null) {
+        w.integer("nbf", notBefore.getEpochSecond());
+      }
+      if (issuedAt != null) {
+        w.integer("iat", issuedAt.getEpochSecond());
+      }
+      w.string("jti", id);
+      for (Map.Entry<String, Object> e : customClaims.entrySet()) {
+        w.any(e.getKey(), e.getValue());
+      }
+      w.endObject();
+      return w.finishBytes();
+    } catch (org.lattejava.jwt.internal.JSONProcessingException e) {
+      throw JSONBridge.translate(e);
+    } finally {
+      w.release();
+    }
   }
 
   private Object lookup(String name) {
     if (name == null) {
       return null;
     }
-    switch (name) {
-      case "iss":
-        return issuer;
-      case "sub":
-        return subject;
-      case "aud":
-        return audience.isEmpty() ? null : audience;
-      case "exp":
-        return expiresAt;
-      case "nbf":
-        return notBefore;
-      case "iat":
-        return issuedAt;
-      case "jti":
-        return id;
-      default:
-        return customClaims.get(name);
+    return switch (name) {
+      case "iss" -> issuer;
+      case "sub" -> subject;
+      case "aud" -> audience.isEmpty() ? null : audience;
+      case "exp" -> expiresAt;
+      case "nbf" -> notBefore;
+      case "iat" -> issuedAt;
+      case "jti" -> id;
+      default -> customClaims.get(name);
+    };
+  }
+
+  /**
+   * Reads a claims object from the parser straight into a {@link Builder}, with no intermediate {@code Map}. The seven
+   * registered claims are matched on the raw key bytes and delivered through the int-keyed callbacks, so they cost no
+   * key {@code String}; everything else is a custom claim and arrives through the {@code String}-keyed callbacks.
+   *
+   * <p>A JSON {@code null} is treated as an absent claim, registered or custom.</p>
+   */
+  private static final class ClaimsObserver implements JSONObserver<JWT> {
+    private static final int AUD = 0;
+    private static final int EXP = 1;
+    private static final int IAT = 2;
+    private static final int ISS = 3;
+    private static final int JTI = 4;
+    private static final int NBF = 5;
+    private static final String[] NAMES = {"aud", "exp", "iat", "iss", "jti", "nbf", "sub"};
+    private static final int SUB = 6;
+    private final Builder b = new Builder();
+    // Custom claims that arrived as JSON null. They are dropped, yet still count as seen for duplicate detection.
+    private Set<String> nullClaims;
+
+    private ClaimsObserver(Header header) {
+      b.header = header;
+    }
+
+    /** The failure for a registered claim that arrived as a JSON type it cannot be read from. */
+    private static InvalidJWTException mismatch(int field) {
+      return switch (field) {
+        case AUD -> new InvalidJWTException("Claim [aud] must be a string or an array of strings");
+        case EXP, IAT, NBF -> new InvalidJWTException("Claim [" + NAMES[field] + "] must be a numeric value (NumericDate)");
+        default -> new InvalidJWTException("Claim [" + NAMES[field] + "] must be a String");
+      };
+    }
+
+    @Override
+    public void array(int field, Object value) {
+      // Only [aud] opens an array, so nothing else reaches here.
+      List<?> raw = (List<?>) value;
+      List<String> audience = new ArrayList<>(raw.size());
+      for (Object element : raw) {
+        if (!(element instanceof String s)) {
+          throw mismatch(AUD);
+        }
+        audience.add(s);
+      }
+      b.audience = audience;
+      b.audienceSerialization = AudienceSerialization.ALWAYS_ARRAY;
+    }
+
+    @Override
+    public void array(String key, Object value) {
+      b.customClaimsForWrite().put(key, value);
+    }
+
+    @Override
+    public JSONArrayObserver<?> beginArray(int field) {
+      if (field != AUD) {
+        throw mismatch(field);
+      }
+      return new AnyArrayObserver();
+    }
+
+    @Override
+    public JSONArrayObserver<?> beginArray(String key) {
+      return new AnyArrayObserver();
+    }
+
+    @Override
+    public JSONObjectHandler beginObject(int field) {
+      throw mismatch(field);
+    }
+
+    @Override
+    public JSONObjectHandler beginObject(String key) {
+      return new AnyObjectObserver();
+    }
+
+    @Override
+    public void bigInteger(int field, BigInteger value) {
+      instant(field, value);
+    }
+
+    @Override
+    public void bigInteger(String key, BigInteger value) {
+      b.customClaimsForWrite().put(key, value);
+    }
+
+    @Override
+    public void bool(int field, boolean value) {
+      throw mismatch(field);
+    }
+
+    @Override
+    public void bool(String key, boolean value) {
+      b.customClaimsForWrite().put(key, value);
+    }
+
+    @Override
+    public void decimal(int field, BigDecimal value) {
+      instant(field, value);
+    }
+
+    @Override
+    public void decimal(String key, BigDecimal value) {
+      b.customClaimsForWrite().put(key, value);
+    }
+
+    @Override
+    public int field(byte[] src, int offset, int length) {
+      // Every registered claim name is three ASCII bytes.
+      if (length != 3) {
+        return -1;
+      }
+      byte second = src[offset + 1];
+      byte third = src[offset + 2];
+      return switch (src[offset]) {
+        case 'a' -> second == 'u' && third == 'd' ? AUD : -1;
+        case 'e' -> second == 'x' && third == 'p' ? EXP : -1;
+        case 'i' -> second == 'a' && third == 't' ? IAT : second == 's' && third == 's' ? ISS : -1;
+        case 'j' -> second == 't' && third == 'i' ? JTI : -1;
+        case 'n' -> second == 'b' && third == 'f' ? NBF : -1;
+        case 's' -> second == 'u' && third == 'b' ? SUB : -1;
+        default -> -1;
+      };
+    }
+
+    @Override
+    public int fieldOf(String key) {
+      return switch (key) {
+        case "aud" -> AUD;
+        case "exp" -> EXP;
+        case "iat" -> IAT;
+        case "iss" -> ISS;
+        case "jti" -> JTI;
+        case "nbf" -> NBF;
+        case "sub" -> SUB;
+        default -> -1;
+      };
+    }
+
+    @Override
+    public JWT finish() {
+      return adoptingFromLocalBuilder(b);
+    }
+
+    @Override
+    public boolean hasUnknownKey(String key) {
+      return (b.customClaims != null && b.customClaims.containsKey(key)) || (nullClaims != null && nullClaims.contains(key));
+    }
+
+    @Override
+    public void integer(int field, long value) {
+      // Kept apart from instant(int, Object) so the common NumericDate never boxes.
+      switch (field) {
+        case EXP -> b.expiresAt = expectInstant("exp", value);
+        case IAT -> b.issuedAt = expectInstant("iat", value);
+        case NBF -> b.notBefore = expectInstant("nbf", value);
+        default -> throw mismatch(field);
+      }
+    }
+
+    @Override
+    public void integer(String key, long value) {
+      b.customClaimsForWrite().put(key, value);
+    }
+
+    @Override
+    public void nullValue(int field) {
+    }
+
+    @Override
+    public void nullValue(String key) {
+      if (nullClaims == null) {
+        nullClaims = new HashSet<>();
+      }
+      nullClaims.add(key);
+    }
+
+    @Override
+    public void object(int field, Object value) {
+      throw mismatch(field);
+    }
+
+    @Override
+    public void object(String key, Object value) {
+      b.customClaimsForWrite().put(key, value);
+    }
+
+    @Override
+    public void string(int field, String value) {
+      switch (field) {
+        case AUD -> {
+          b.audience = List.of(value);
+          b.audienceSerialization = AudienceSerialization.STRING_WHEN_SINGLE;
+        }
+        case ISS -> b.issuer = value;
+        case JTI -> b.id = value;
+        case SUB -> b.subject = value;
+        default -> throw mismatch(field);
+      }
+    }
+
+    @Override
+    public void string(String key, String value) {
+      b.customClaimsForWrite().put(key, value);
+    }
+
+    @Override
+    public boolean tracksUnknownKeys() {
+      return true;
+    }
+
+    private void instant(int field, Object value) {
+      switch (field) {
+        case EXP -> b.expiresAt = expectInstant("exp", value);
+        case IAT -> b.issuedAt = expectInstant("iat", value);
+        case NBF -> b.notBefore = expectInstant("nbf", value);
+        default -> throw mismatch(field);
+      }
     }
   }
 

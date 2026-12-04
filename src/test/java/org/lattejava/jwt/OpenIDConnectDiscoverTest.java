@@ -22,7 +22,11 @@ public class OpenIDConnectDiscoverTest {
   @Test
   public void discoverFromWellKnown_does_not_validate_issuer_equality() {
     // Use case: discoverFromWellKnown passes null expectedIssuer, so differing issuer in response is accepted.
-    String body = "{\"issuer\":\"https://some-other-host.example\",\"jwks_uri\":\"" + baseURL + "/jwks\"}";
+    String body = """
+        {
+          "issuer": "https://some-other-host.example",
+          "jwks_uri": "{{baseURL}}/jwks"
+        }""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
 
     OpenIDConnectConfiguration cfg = OpenIDConnect.discoverFromWellKnown(baseURL + "/.well-known/openid-configuration");
@@ -31,9 +35,25 @@ public class OpenIDConnectDiscoverTest {
   }
 
   @Test
+  public void discoverFromWellKnown_throws_OpenIDConnectException_on_malformed_JSON() {
+    // Use case: a syntactically invalid discovery document must surface as OpenIDConnectException, not as whatever
+    // exception type the underlying JSON parser happens to throw.
+    serveJSON("/.well-known/openid-configuration", "{\"issuer\": ");
+
+    try {
+      OpenIDConnect.discoverFromWellKnown(baseURL + "/.well-known/openid-configuration");
+      fail("Expected OpenIDConnectException");
+    } catch (OpenIDConnectException expected) {
+      assertTrue(expected.getMessage().contains("malformed"),
+          "Expected message to contain [malformed] but got: " + expected.getMessage());
+    }
+  }
+
+  @Test
   public void discoverFromWellKnown_throws_on_missing_jwks_uri() {
     // Use case: missing jwks_uri field → OpenIDConnectException mentioning jwks_uri.
-    String body = "{\"issuer\":\"" + baseURL + "\"}";
+    String body = """
+        {"issuer":"{{baseURL}}"}""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
 
     try {
@@ -49,7 +69,11 @@ public class OpenIDConnectDiscoverTest {
   public void discover_appends_well_known_path_and_strips_trailing_slash_from_issuer() {
     // Use case: discover(issuer + "/") strips the trailing slash, appends /.well-known/openid-configuration,
     // and returns a parsed config when the response issuer matches.
-    String body = "{\"issuer\":\"" + baseURL + "\",\"jwks_uri\":\"" + baseURL + "/jwks\"}";
+    String body = """
+        {
+          "issuer": "{{baseURL}}",
+          "jwks_uri": "{{baseURL}}/jwks"
+        }""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
 
     OpenIDConnectConfiguration cfg = OpenIDConnect.discover(baseURL + "/");
@@ -61,11 +85,13 @@ public class OpenIDConnectDiscoverTest {
   @Test
   public void discover_enforces_response_byte_cap_via_FetchLimits() {
     // Use case: FetchLimits.maxResponseBytes(64) causes a large response to throw OpenIDConnectException.
-    StringBuilder sb = new StringBuilder("{\"issuer\":\"" + baseURL + "\",\"jwks_uri\":\"" + baseURL + "/jwks\",\"x_padding\":\"");
+    StringBuilder sb = new StringBuilder("""
+        {"issuer":"{{baseURL}}","jwks_uri":"{{baseURL}}/jwks","x_padding":\"""".replace("{{baseURL}}", baseURL));
     while (sb.length() < 200) {
       sb.append("AAAAAAAAAA");
     }
-    sb.append("\"}");
+    sb.append("""
+        "}""");
     serveJSON("/.well-known/openid-configuration", sb.toString());
 
     FetchLimits limits = FetchLimits.builder().maxResponseBytes(64).build();
@@ -83,9 +109,17 @@ public class OpenIDConnectDiscoverTest {
     // (issuer without slash / response with slash) and (issuer with slash / response without slash) both succeed.
     // Two contexts on the same server: root path and /x/ path.
     // Context 1: response issuer has trailing slash; input issuer does not
-    String bodyRootWithSlash = "{\"issuer\":\"" + baseURL + "/\",\"jwks_uri\":\"" + baseURL + "/jwks\"}";
+    String bodyRootWithSlash = """
+        {
+          "issuer": "{{baseURL}}/",
+          "jwks_uri": "{{baseURL}}/jwks"
+        }""".replace("{{baseURL}}", baseURL);
     // Context 2: response issuer has no trailing slash; input issuer has trailing slash
-    String bodySubWithoutSlash = "{\"issuer\":\"" + baseURL + "/x\",\"jwks_uri\":\"" + baseURL + "/x/jwks\"}";
+    String bodySubWithoutSlash = """
+        {
+          "issuer": "{{baseURL}}/x",
+          "jwks_uri": "{{baseURL}}/x/jwks"
+        }""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", bodyRootWithSlash);
     serveJSON("/x/.well-known/openid-configuration", bodySubWithoutSlash);
 
@@ -101,14 +135,19 @@ public class OpenIDConnectDiscoverTest {
   @Test
   public void discover_passes_response_through_typed_routing() {
     // Use case: typed fields and unknown extension keys are both preserved in the parsed config.
-    String body = "{\"issuer\":\"" + baseURL + "\",\"jwks_uri\":\"" + baseURL + "/jwks\"," +
-        "\"response_types_supported\":[\"code\",\"token\"],\"x_custom_extension\":\"hello\"}";
+    String body = """
+        {
+          "issuer": "{{baseURL}}",
+          "jwks_uri": "{{baseURL}}/jwks",
+          "response_types_supported": ["code", "token"],
+          "x_custom_extension": "hello"
+        }""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
 
     OpenIDConnectConfiguration cfg = OpenIDConnect.discover(baseURL);
     assertNotNull(cfg.responseTypesSupported());
     assertEquals(cfg.responseTypesSupported().size(), 2);
-    assertEquals(cfg.otherClaims().get("x_custom_extension"), "hello");
+    assertEquals(cfg.customMetadata().get("x_custom_extension"), "hello");
   }
 
   @Test
@@ -132,7 +171,11 @@ public class OpenIDConnectDiscoverTest {
   @Test
   public void discover_rejects_issuer_equality_mismatch() {
     // Use case: response issuer differs from the expected issuer → OpenIDConnectException with attacker host in message.
-    String body = "{\"issuer\":\"https://attacker.example\",\"jwks_uri\":\"" + baseURL + "/jwks\"}";
+    String body = """
+        {
+          "issuer": "https://attacker.example",
+          "jwks_uri": "{{baseURL}}/jwks"
+        }""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
 
     try {
@@ -183,7 +226,8 @@ public class OpenIDConnectDiscoverTest {
   @Test
   public void discover_throws_when_issuer_field_is_missing() {
     // Use case: missing issuer field in discovery response → OpenIDConnectException.
-    String body = "{\"jwks_uri\":\"" + baseURL + "/jwks\"}";
+    String body = """
+        {"jwks_uri":"{{baseURL}}/jwks"}""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
 
     try {
@@ -198,7 +242,11 @@ public class OpenIDConnectDiscoverTest {
   @Test
   public void discover_with_customizer_invokes_customizer_on_connection() {
     // Use case: Consumer<HttpURLConnection> customizer is called with the prepared connection.
-    String body = "{\"issuer\":\"" + baseURL + "\",\"jwks_uri\":\"" + baseURL + "/jwks\"}";
+    String body = """
+        {
+          "issuer": "{{baseURL}}",
+          "jwks_uri": "{{baseURL}}/jwks"
+        }""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
 
     AtomicReference<HttpURLConnection> captured = new AtomicReference<>();

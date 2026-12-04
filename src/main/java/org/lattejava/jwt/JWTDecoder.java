@@ -22,13 +22,13 @@ import java.util.*;
 import java.util.function.*;
 
 import org.lattejava.jwt.internal.*;
+import org.lattejava.jwt.json.JSONParserConfig;
 
 /**
  * Decodes a compact JWS into a {@link JWT}.
  *
- * <p>Defaults: {@code clockSkew=Duration.ZERO},
- * {@code maxInputBytes=262144}, {@code maxNestingDepth=16}, {@code maxNumberLength=1000},
- * {@code maxObjectMembers=1000}, {@code maxArrayElements=10000}, {@code allowDuplicateJSONKeys=false}.</p>
+ * <p>Defaults: {@code clockSkew=Duration.ZERO}, {@code maxInputBytes=262144}, and the library's hardened
+ * {@link JSONParserConfig} for the parse-time caps.</p>
  *
  * <p>All fields are final; instances are immutable and safe to share. Use
  * {@link Builder} for advanced configuration (custom {@link Clock}, {@code expectedType}, {@code expectedAlgorithms},
@@ -42,16 +42,6 @@ public class JWTDecoder {
    */
   static final int DEFAULT_MAX_INPUT_BYTES = 262_144;
 
-  /**
-   * Default: 16.
-   */
-  static final int DEFAULT_MAX_NESTING_DEPTH = 16;
-
-  /**
-   * Default: 1000.
-   */
-  static final int DEFAULT_MAX_NUMBER_LENGTH = 1000;
-
   private static final JWTDecoder DEFAULT_INSTANCE = new JWTDecoder(builderDefaults());
   private final Clock clock;
   private final Duration clockSkew;
@@ -62,7 +52,7 @@ public class JWTDecoder {
    */
   private final Set<String> expectedAlgorithmNames;
   private final String expectedType;
-  private final JSONProcessor jsonProcessor;
+  private final JSONParserConfig jsonParserConfig;
   private final int maxInputBytes;
   private final Set<String> requiredClaims;
 
@@ -74,15 +64,6 @@ public class JWTDecoder {
   }
 
   /**
-   * Constructs a decoder using the supplied {@link JSONProcessor} (defaults for everything else).
-   *
-   * @param jsonProcessor the JSON processor; must be non-null
-   */
-  public JWTDecoder(JSONProcessor jsonProcessor) {
-    this(builderDefaults().jsonProcessor(jsonProcessor));
-  }
-
-  /**
    * Constructs a decoder with the supplied symmetric clock skew (defaults for everything else).
    *
    * @param clockSkew clock skew applied symmetrically to {@code exp}/{@code nbf}; must be non-null and non-negative
@@ -91,28 +72,8 @@ public class JWTDecoder {
     this(builderDefaults().clockSkew(clockSkew));
   }
 
-  /**
-   * Constructs a decoder with the supplied {@link JSONProcessor} and symmetric clock skew (defaults for everything
-   * else).
-   *
-   * @param jsonProcessor the JSON processor; must be non-null
-   * @param clockSkew     clock skew applied symmetrically to {@code exp}/{@code nbf}; must be non-null and
-   *                      non-negative
-   */
-  public JWTDecoder(JSONProcessor jsonProcessor, Duration clockSkew) {
-    this(builderDefaults().jsonProcessor(jsonProcessor).clockSkew(clockSkew));
-  }
-
   private JWTDecoder(Builder b) {
-    // Resolve the default JSON processor lazily (so the parse-DoS limits captured
-    // on the builder flow into the LatteJSONProcessor when no caller-supplied
-    // processor was provided).
-    if (!b.jsonProcessorExplicit) {
-      b.jsonProcessor = new LatteJSONProcessor(
-          b.maxNestingDepth, b.maxNumberLength, b.maxObjectMembers, b.maxArrayElements,
-          b.allowDuplicateJSONKeys);
-    }
-    this.jsonProcessor = b.jsonProcessor;
+    this.jsonParserConfig = b.jsonParserConfig;
     this.clock = b.clock;
     this.clockSkew = b.clockSkew;
     this.criticalHeaders = Collections.unmodifiableSet(new LinkedHashSet<>(b.criticalHeaders));
@@ -140,8 +101,7 @@ public class JWTDecoder {
 
   /**
    * Returns the shared default {@link JWTDecoder} used by {@link JWT#decode(String, VerifierResolver)} and its
-   * overloads. Build your own with {@link #builder()} when you need non-default settings (custom {@link JSONProcessor},
-   * {@code clockSkew}, allowed algorithms, custom {@link Clock}, etc.).
+   * overloads. Build your own with {@link #builder()} when you need non-default settings ({@code clockSkew}, allowed algorithms, custom {@link Clock}, etc.).
    *
    * @return the shared default instance; never {@code null}
    */
@@ -285,7 +245,7 @@ public class JWTDecoder {
       throw new InvalidJWTException("Encoded JWT payload segment is empty");
     }
     byte[] payloadJson = decodeBase64URL(payloadB64, "payload");
-    return jsonProcessor.deserialize(payloadJson);
+    return JSONBridge.parse(payloadJson, jsonParserConfig);
   }
 
   /**
@@ -405,15 +365,13 @@ public class JWTDecoder {
   private Header parseHeader(String headerB64) {
     // Base64URL.decode is the alphabet check; a separate pre-scan would walk the segment a second time for no gain.
     byte[] headerJson = decodeBase64URL(headerB64, "header");
-    Map<String, Object> raw = jsonProcessor.deserialize(headerJson);
-    return Header.fromMap(raw);
+    return Header.fromJSON(headerJson, jsonParserConfig);
   }
 
   private JWT parsePayload(String payloadB64, Header header) {
     // Base64URL.decode is the alphabet check; a separate pre-scan would walk the segment a second time for no gain.
     byte[] payloadJson = decodeBase64URL(payloadB64, "payload");
-    Map<String, Object> raw = jsonProcessor.deserialize(payloadJson);
-    return JWT.fromMap(raw, header);
+    return JWT.fromJSON(payloadJson, header, jsonParserConfig);
   }
 
   /**
@@ -480,27 +438,16 @@ public class JWTDecoder {
    * call produces a fresh immutable instance with an independent copy of any collection fields.
    */
   public static final class Builder {
-    private boolean allowDuplicateJSONKeys = false;
     private Clock clock = Clock.systemUTC();
     private Duration clockSkew = Duration.ZERO;
     private Set<String> criticalHeaders = Collections.emptySet();
     private Set<Algorithm> expectedAlgorithms = null;
     private String expectedType = null;
-    private JSONProcessor jsonProcessor;
-    private boolean jsonProcessorExplicit = false;
-    private int maxArrayElements = LatteJSONProcessor.DEFAULT_MAX_ARRAY_ELEMENTS;
+    private JSONParserConfig jsonParserConfig = JSONHardening.CONFIG;
     private int maxInputBytes = DEFAULT_MAX_INPUT_BYTES;
-    private int maxNestingDepth = DEFAULT_MAX_NESTING_DEPTH;
-    private int maxNumberLength = DEFAULT_MAX_NUMBER_LENGTH;
-    private int maxObjectMembers = LatteJSONProcessor.DEFAULT_MAX_OBJECT_MEMBERS;
     private Set<String> requiredClaims = Collections.emptySet();
 
     private Builder() {
-    }
-
-    public Builder allowDuplicateJSONKeys(boolean allow) {
-      this.allowDuplicateJSONKeys = allow;
-      return this;
     }
 
     public JWTDecoder build() {
@@ -562,49 +509,30 @@ public class JWTDecoder {
       return this;
     }
 
-    public Builder jsonProcessor(JSONProcessor jsonProcessor) {
-      this.jsonProcessor = Objects.requireNonNull(jsonProcessor, "jsonProcessor");
-      this.jsonProcessorExplicit = true;
+    /**
+     * Parse-time hardening caps applied to the header and payload JSON: nesting depth, number digit-run length,
+     * object/array fan-out, and duplicate-key handling. Defaults to depth 16 and rejection of duplicate keys.
+     *
+     * @param jsonParserConfig the caps to enforce; must not be {@code null}.
+     * @return this builder.
+     */
+    public Builder jsonParserConfig(JSONParserConfig jsonParserConfig) {
+      this.jsonParserConfig = Objects.requireNonNull(jsonParserConfig, "jsonParserConfig");
       return this;
     }
 
-    public Builder maxArrayElements(int maxArrayElements) {
-      if (maxArrayElements <= 0) {
-        throw new IllegalArgumentException("maxArrayElements must be > 0");
-      }
-      this.maxArrayElements = maxArrayElements;
-      return this;
-    }
-
+    /**
+     * Maximum length in bytes of the compact JWS string itself. This is a transport-level bound on the encoded token,
+     * not a JSON parsing cap -- see {@link #jsonParserConfig(JSONParserConfig)} for those.
+     *
+     * @param maxInputBytes the limit; must be &gt; 0.
+     * @return this builder.
+     */
     public Builder maxInputBytes(int maxInputBytes) {
       if (maxInputBytes <= 0) {
         throw new IllegalArgumentException("maxInputBytes must be > 0");
       }
       this.maxInputBytes = maxInputBytes;
-      return this;
-    }
-
-    public Builder maxNestingDepth(int maxNestingDepth) {
-      if (maxNestingDepth <= 0) {
-        throw new IllegalArgumentException("maxNestingDepth must be > 0");
-      }
-      this.maxNestingDepth = maxNestingDepth;
-      return this;
-    }
-
-    public Builder maxNumberLength(int maxNumberLength) {
-      if (maxNumberLength <= 0) {
-        throw new IllegalArgumentException("maxNumberLength must be > 0");
-      }
-      this.maxNumberLength = maxNumberLength;
-      return this;
-    }
-
-    public Builder maxObjectMembers(int maxObjectMembers) {
-      if (maxObjectMembers <= 0) {
-        throw new IllegalArgumentException("maxObjectMembers must be > 0");
-      }
-      this.maxObjectMembers = maxObjectMembers;
       return this;
     }
 

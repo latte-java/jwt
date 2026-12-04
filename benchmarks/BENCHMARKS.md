@@ -13,9 +13,10 @@ only restriction is that this suite covers Java libraries only — JVM-language 
 Scala, etc.) that wrap a Java library are already represented by their underlying Java
 dependency, and non-JVM libraries are out of scope.
 
-The `baseline` value in the tables below represents the baseline performance of the JCA
-implementation w/out any JWT library code. This value represents that RPS ceiling for the
-library. 
+The `baseline` row in the overall leaderboard and the throughput-by-algorithm tables
+represents the performance of a hand-rolled JCA encode/verify path with no JWT library
+code — the RPS ceiling a library can approach. It is omitted from the unsafe-decode tables
+because those operations don't invoke any JCA crypto.
 
 <!-- BENCHMARKS:START -->
 
@@ -133,7 +134,6 @@ Operations per second, higher is better.
 | 2 | latte-jwt-jackson |    1,859,926 |    77.2 % |       77.2 % |
 | 3 | fusionauth-jwt    |    1,459,806 |    60.6 % |       60.6 % |
 | 4 | nimbus-jose-jwt   |      259,438 |    10.8 % |       10.8 % |
-|   | _baseline (JCA)_  | _10,822,244_ | _449.5 %_ |    _449.5 %_ |
 
 ### Unsafe decode — full (header + claims, no signature verification)
 
@@ -144,7 +144,6 @@ Operations per second, higher is better.
 | 3 | latte-jwt-jackson |   1,079,807 |    68.1 % |       68.1 % |
 | 4 | auth0-java-jwt    |     926,159 |    58.4 % |       58.4 % |
 | 5 | jose4j            |     110,838 |     7.0 % |        7.0 % |
-|   | _baseline (JCA)_  | _9,307,242_ | _587.3 %_ |    _587.3 %_ |
 
 ## Run conditions
 

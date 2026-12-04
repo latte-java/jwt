@@ -175,19 +175,12 @@ Alternate: `ECVerifier.newVerifier(Paths.get("public_key.pem"))`.
 
 #### Build your own JWTDecoder
 
-The `JWT.decode(...)` static helpers route through a shared default decoder that uses the bundled zero-dependency `LatteJSONProcessor`. Build your own when you need a different `JSONProcessor` or any other non-default setting — `clockSkew`, `expectedAlgorithms`, `expectedType`, `criticalHeaders`, `maxInputBytes`, a custom `Clock`, etc. The clock-skew and time-pinning examples below use the same builder.
+The `JWT.decode(...)` static helpers route through a shared default decoder. Build your own when you need a non-default setting — `clockSkew`, `expectedAlgorithms`, `expectedType`, `criticalHeaders`, `maxInputBytes`, `jsonParserConfig`, a custom `Clock`, etc. The clock-skew and time-pinning examples below use the same builder.
 
-`JSONProcessor` is a strategy interface — `serialize(Map)` / `deserialize(byte[])` — and **the library does not bundle a Jackson, Gson, or other third-party adapter**. To use one, write a small class that implements `JSONProcessor` and delegates to your JSON library of choice. Implementations must be stateless and thread-safe; the encoder and decoder may call them concurrently.
+JSON is read and written by a parser built into the library. It is not pluggable: there is nothing to configure and no adapter to write, which is what keeps the library at zero runtime dependencies. The parse limits it enforces (nesting depth, number length, object and array size, duplicate keys) are set with `jsonParserConfig`; the defaults reject a repeated key and cap nesting at 16.
 
 ```java
-// MyJacksonJSONProcessor is YOUR class -- a thin adapter you write that implements
-// JSONProcessor and delegates to Jackson (or Gson, or any other JSON library).
-// This library does not ship one; keeping it user-supplied is what lets the core
-// stay zero-dependency at runtime.
-JSONProcessor jsonProcessor = new MyJacksonJSONProcessor();
-
 JWTDecoder decoder = JWTDecoder.builder()
-                               .jsonProcessor(jsonProcessor)
                                .expectedAlgorithms(Set.of(Algorithm.RS256))
                                .build();
 
@@ -247,6 +240,23 @@ try (JWKS jwks = JWKS.fromIssuer("https://idp.example.com/")
 }
 ```
 
+Note that `maxStaleness` overrides `refreshOnMiss(false)`: once the cache is past the bound, `resolve` attempts an inline refresh and blocks up to `refreshTimeout` rather than serve keys you have declared too old to trust.
+
+#### Parse-time limits
+
+Every JSON document this library reads — token headers and claims, JWKS responses, discovery documents — is parsed under a `JSONParserConfig`. The defaults are deliberately stricter than the JSON library's own: nesting depth 16 rather than 64, and `DuplicateKeyPolicy.REJECT` rather than `KEEP_LAST`, because a header naming `alg` twice is a parser-confusion vector rather than a formatting quirk.
+
+`JWTDecoder.builder().jsonParserConfig(...)` sets them for token parsing and `FetchLimits` carries them for network fetches. The `fromJSON` methods on `Header`, `JSONWebKey`, and `OpenIDConnectConfiguration` apply the same defaults, with an overload for callers who need their own:
+
+```java
+Header header = Header.fromJSON(bytes);   // rejects a repeated member name
+
+JSONParserConfig lenient = JSONParserConfig.builder()
+                                           .duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)
+                                           .build();
+Header relaxed = Header.fromJSON(bytes, lenient);
+```
+
 #### OIDC discovery
 
 `OpenIDConnect.discover(issuer)` fetches the OpenID Connect Provider Metadata for a given issuer and returns a typed `OpenIDConnectConfiguration`:
@@ -256,7 +266,7 @@ OpenIDConnectConfiguration cfg = OpenIDConnect.discover("https://accounts.google
 String jwksURI      = cfg.jwksURI();
 String tokenEndpoint = cfg.tokenEndpoint();
 List<String> sigAlgs = cfg.idTokenSigningAlgValuesSupported();
-// cfg.otherClaims() holds any non-standard fields the provider returned
+// cfg.customMetadata() holds any non-standard fields the provider returned
 ```
 
 `discover(issuer)` enforces OIDC Discovery 1.0 §4.3 issuer-equality validation: the response's `issuer` field must match the input issuer (after single-trailing-slash normalization). If the issuers don't match, `OpenIDConnectException` is thrown.
@@ -433,10 +443,7 @@ String json = jwk.toJSON();
 String json = "{ ... example above ... }";
 byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
 
-// Any JSONProcessor can parse the bytes to a map; the bundled LatteJSONProcessor
-// is used internally and has zero dependencies.
-Map<String, Object> map = new LatteJSONProcessor().deserialize(bytes);
-JSONWebKey jwk = JSONWebKey.fromMap(map);
+JSONWebKey jwk = JSONWebKey.fromJSON(bytes);
 
 PublicKey publicKey = JSONWebKey.parse(jwk);
 ```

@@ -7,19 +7,24 @@ package org.lattejava.jwt;
 
 import java.util.*;
 
+import org.lattejava.json.*;
+import org.lattejava.jwt.internal.*;
+import org.lattejava.jwt.json.JSONParserConfig;
+
 /**
  * Models the commonly-deployed subset of OpenID Connect Discovery 1.0 Provider Metadata and RFC 8414 Authorization
  * Server Metadata. Every typed field is nullable — a pure-OAuth response will have null OIDC-specific fields, and an
  * OIDC response without RFC 8414 extras will have null introspection / revocation fields.
  *
  * <p>The typed surface is deliberately a subset, not a superset, of the full
- * metadata. Promoting an {@link #otherClaims()} key to a typed accessor in a future 7.x release is a non-breaking
+ * metadata. Promoting an {@link #customMetadata()} key to a typed accessor in a future 7.x release is a non-breaking
  * addition. Construct via {@link #builder()}; the only network entry point is {@code OpenIDConnect.discover(String)} /
  * {@code OpenIDConnect.discoverFromWellKnown(String)}.</p>
  *
- * <p>Instances are immutable. List-typed accessors and {@link #otherClaims()}
+ * <p>Instances are immutable. List-typed accessors and {@link #customMetadata()}
  * return unmodifiable views.</p>
  */
+@JSON(naming = NamingStrategy.SNAKE_CASE)
 public final class OpenIDConnectConfiguration {
   private static final Set<String> REGISTERED = Set.of(
       "acr_values_supported",
@@ -50,13 +55,13 @@ public final class OpenIDConnectConfiguration {
   private final String authorizationEndpoint;
   private final List<String> claimsSupported;
   private final List<String> codeChallengeMethodsSupported;
+  private final Map<String, Object> customMetadata;
   private final String endSessionEndpoint;
   private final List<String> grantTypesSupported;
   private final List<String> idTokenSigningAlgValuesSupported;
   private final String introspectionEndpoint;
   private final String issuer;
   private final String jwksURI;
-  private final Map<String, Object> otherClaims;
   private final String registrationEndpoint;
   private final Boolean requestParameterSupported;
   private final Boolean requestURIParameterSupported;
@@ -82,7 +87,7 @@ public final class OpenIDConnectConfiguration {
     this.introspectionEndpoint = b.introspectionEndpoint;
     this.issuer = b.issuer;
     this.jwksURI = b.jwksURI;
-    this.otherClaims = Collections.unmodifiableMap(new LinkedHashMap<>(b.otherClaims));
+    this.customMetadata = Collections.unmodifiableMap(new LinkedHashMap<>(b.customMetadata));
     this.registrationEndpoint = b.registrationEndpoint;
     this.requestParameterSupported = b.requestParameterSupported;
     this.requestURIParameterSupported = b.requestURIParameterSupported;
@@ -98,103 +103,30 @@ public final class OpenIDConnectConfiguration {
     this.userinfoEndpoint = b.userinfoEndpoint;
   }
 
+  @JSONBuilder
   public static Builder builder() {
     return new Builder();
   }
 
   /**
-   * Package-private routing helper used by {@code OpenIDConnect.discover(String)}. Walks {@code map} dispatching
-   * recognized snake_case keys to typed setters and unrecognized keys to {@link Builder#claim(String, Object)}. Rejects
-   * a non-string element in any string-array typed field with {@link IllegalArgumentException}.
+   * Parses provider metadata from JSON bytes under this library's default parse caps
+   * ({@link JSONHardening#CONFIG}), which reject a repeated member name outright -- a document carrying
+   * {@code issuer} or {@code jwks_uri} twice is refused rather than resolved to one of the two.
    */
-  static OpenIDConnectConfiguration fromMap(Map<String, Object> map) {
-    Objects.requireNonNull(map, "map");
-    Builder b = new Builder();
-    for (Map.Entry<String, Object> entry : map.entrySet()) {
-      String name = entry.getKey();
-      Object value = entry.getValue();
-      if (value == null) continue;
-      switch (name) {
-        case "acr_values_supported":
-          b.acrValuesSupported = stringList(value, name);
-          break;
-        case "authorization_endpoint":
-          b.authorizationEndpoint = value.toString();
-          break;
-        case "claims_supported":
-          b.claimsSupported = stringList(value, name);
-          break;
-        case "code_challenge_methods_supported":
-          b.codeChallengeMethodsSupported = stringList(value, name);
-          break;
-        case "end_session_endpoint":
-          b.endSessionEndpoint = value.toString();
-          break;
-        case "grant_types_supported":
-          b.grantTypesSupported = stringList(value, name);
-          break;
-        case "id_token_signing_alg_values_supported":
-          b.idTokenSigningAlgValuesSupported = stringList(value, name);
-          break;
-        case "introspection_endpoint":
-          b.introspectionEndpoint = value.toString();
-          break;
-        case "issuer":
-          b.issuer = value.toString();
-          break;
-        case "jwks_uri":
-          b.jwksURI = value.toString();
-          break;
-        case "registration_endpoint":
-          b.registrationEndpoint = value.toString();
-          break;
-        case "request_parameter_supported":
-          b.requestParameterSupported = bool(value, name);
-          break;
-        case "request_uri_parameter_supported":
-          b.requestURIParameterSupported = bool(value, name);
-          break;
-        case "require_request_uri_registration":
-          b.requireRequestURIRegistration = bool(value, name);
-          break;
-        case "response_modes_supported":
-          b.responseModesSupported = stringList(value, name);
-          break;
-        case "response_types_supported":
-          b.responseTypesSupported = stringList(value, name);
-          break;
-        case "revocation_endpoint":
-          b.revocationEndpoint = value.toString();
-          break;
-        case "scopes_supported":
-          b.scopesSupported = stringList(value, name);
-          break;
-        case "subject_types_supported":
-          b.subjectTypesSupported = stringList(value, name);
-          break;
-        case "token_endpoint":
-          b.tokenEndpoint = value.toString();
-          break;
-        case "token_endpoint_auth_methods_supported":
-          b.tokenEndpointAuthMethodsSupported = stringList(value, name);
-          break;
-        case "token_endpoint_auth_signing_alg_values_supported":
-          b.tokenEndpointAuthSigningAlgValuesSupported = stringList(value, name);
-          break;
-        case "userinfo_endpoint":
-          b.userinfoEndpoint = value.toString();
-          break;
-        default:
-          b.otherClaims.put(name, value);
-          break;
-      }
-    }
-    return b.build();
+  public static OpenIDConnectConfiguration fromJSON(byte[] json) {
+    return fromJSON(json, JSONHardening.CONFIG);
   }
 
-  private static Boolean bool(Object value, String name) {
-    if (value instanceof Boolean bv) return bv;
-    throw new IllegalArgumentException("Discovery field [" + name + "] must be a boolean");
+  /**
+   * Parses provider metadata from JSON bytes under caller-supplied parse caps. {@code OpenIDConnect.discover} uses
+   * this overload to apply the caps from its {@link FetchLimits}.
+   *
+   * @param config the caps to enforce; must not be {@code null}.
+   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, or carry a registered
+   *                                 member with the wrong JSON type.
+   */
+  public static OpenIDConnectConfiguration fromJSON(byte[] json, JSONParserConfig config) {
+    return JSONBridge.parse(json, Objects.requireNonNull(config, "config"), new OpenIDConnectConfigurationJSON());
   }
 
   private static List<String> immutableCopy(List<String> list) {
@@ -203,20 +135,6 @@ public final class OpenIDConnectConfiguration {
 
   private static void putIfPresent(Map<String, Object> out, String key, Object value) {
     if (value != null) out.put(key, value);
-  }
-
-  private static List<String> stringList(Object value, String name) {
-    if (!(value instanceof List<?> list)) {
-      throw new IllegalArgumentException("Discovery field [" + name + "] must be an array of strings");
-    }
-    List<String> result = new ArrayList<>();
-    for (Object element : list) {
-      if (!(element instanceof String s)) {
-        throw new IllegalArgumentException("Discovery field [" + name + "] must be an array of strings");
-      }
-      result.add(s);
-    }
-    return result;
   }
 
   public List<String> acrValuesSupported() {
@@ -253,7 +171,7 @@ public final class OpenIDConnectConfiguration {
         && Objects.equals(introspectionEndpoint, that.introspectionEndpoint)
         && Objects.equals(issuer, that.issuer)
         && Objects.equals(jwksURI, that.jwksURI)
-        && Objects.equals(otherClaims, that.otherClaims)
+        && Objects.equals(customMetadata, that.customMetadata)
         && Objects.equals(registrationEndpoint, that.registrationEndpoint)
         && Objects.equals(requestParameterSupported, that.requestParameterSupported)
         && Objects.equals(requestURIParameterSupported, that.requestURIParameterSupported)
@@ -278,7 +196,7 @@ public final class OpenIDConnectConfiguration {
     return Objects.hash(acrValuesSupported, authorizationEndpoint, claimsSupported,
         codeChallengeMethodsSupported, endSessionEndpoint, grantTypesSupported,
         idTokenSigningAlgValuesSupported, introspectionEndpoint, issuer, jwksURI,
-        otherClaims, registrationEndpoint, requestParameterSupported,
+        customMetadata, registrationEndpoint, requestParameterSupported,
         requestURIParameterSupported, requireRequestURIRegistration,
         responseModesSupported, responseTypesSupported, revocationEndpoint,
         scopesSupported, subjectTypesSupported, tokenEndpoint,
@@ -302,8 +220,8 @@ public final class OpenIDConnectConfiguration {
     return jwksURI;
   }
 
-  public Map<String, Object> otherClaims() {
-    return otherClaims;
+  public Map<String, Object> customMetadata() {
+    return customMetadata;
   }
 
   public String registrationEndpoint() {
@@ -342,13 +260,19 @@ public final class OpenIDConnectConfiguration {
     return subjectTypesSupported;
   }
 
+  /**
+   * Serializes this configuration to JSON via the {@code @JSON}-generated companion, matching {@link Header} and
+   * {@link org.lattejava.jwt.jwks.JSONWebKey}. Typed fields are written under their snake_case names and
+   * {@link #customMetadata()} entries are flattened alongside them, which is also what {@link #toSerializableMap()}
+   * produces -- that method remains for callers handing a {@code Map} to their own serializer.
+   */
   public String toJSON() {
-    return new String(new LatteJSONProcessor().serialize(toSerializableMap()));
+    return OpenIDConnectConfigurationJSON.toJSON(this);
   }
 
   /**
    * Map suitable for JSON serialization. Typed fields with non-null values appear under their snake_case names; entries
-   * from {@link #otherClaims()} are flattened to top-level alongside the typed fields.
+   * from {@link #customMetadata()} are flattened to top-level alongside the typed fields.
    *
    * @apiNote The returned map is mutable and not shared with the {@code OpenIDConnectConfiguration} instance.
    *     Callers MUST NOT retain or mutate it — the contract is that each call returns a fresh map intended for
@@ -380,7 +304,7 @@ public final class OpenIDConnectConfiguration {
     putIfPresent(out, "token_endpoint_auth_methods_supported", tokenEndpointAuthMethodsSupported);
     putIfPresent(out, "token_endpoint_auth_signing_alg_values_supported", tokenEndpointAuthSigningAlgValuesSupported);
     putIfPresent(out, "userinfo_endpoint", userinfoEndpoint);
-    for (Map.Entry<String, Object> e : otherClaims.entrySet()) {
+    for (Map.Entry<String, Object> e : customMetadata.entrySet()) {
       if (e.getValue() != null) {
         out.put(e.getKey(), e.getValue());
       }
@@ -414,7 +338,7 @@ public final class OpenIDConnectConfiguration {
    * independent collection copies.
    */
   public static final class Builder {
-    final Map<String, Object> otherClaims = new LinkedHashMap<>();
+    final Map<String, Object> customMetadata = new LinkedHashMap<>();
     List<String> acrValuesSupported;
     String authorizationEndpoint;
     List<String> claimsSupported;
@@ -456,12 +380,21 @@ public final class OpenIDConnectConfiguration {
       return new OpenIDConnectConfiguration(this);
     }
 
-    public Builder claim(String name, Object value) {
+    /**
+     * Adds every entry of {@code customMetadata} through {@link #metadata(String, Object)}, so each one is validated the same way.
+     */
+    @JSONCatchAll
+    public Builder customMetadata(Map<String, Object> customMetadata) {
+      customMetadata.forEach(this::metadata);
+      return this;
+    }
+
+    public Builder metadata(String name, Object value) {
       Objects.requireNonNull(name, "name");
       if (REGISTERED.contains(name)) {
-        throw new IllegalArgumentException("Cannot add a typed discovery field [" + name + "] via claim(); use the typed setter");
+        throw new IllegalArgumentException("Cannot add a typed discovery field [" + name + "] via metadata(); use the typed setter");
       }
-      otherClaims.put(name, value);
+      customMetadata.put(name, value);
       return this;
     }
 

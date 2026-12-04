@@ -10,13 +10,15 @@ import java.time.*;
 import java.util.*;
 
 import org.lattejava.jwt.algorithm.hmac.*;
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
+import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
 
 /**
  * Comprehensive {@link JWTDecoder} coverage: time validation, expectedType, expectedAlgorithms (incl. broken-equals
- * Algorithm), maxInputBytes/maxNestingDepth/maxNumberLength boundaries, allowDuplicateJSONKeys, tampered payload,
+ * Algorithm), maxInputBytes/maxNestingDepth/maxNumberLength boundaries, duplicate-key policy, tampered payload,
  * custom validator, signature- before-parse ordering, and crit understood-parameters check.
  *
  * @author Daniel DeGroff
@@ -235,9 +237,14 @@ public class JWTDecoderTest {
 
   @Test
   public void duplicateJsonKeys_default_vs_opt_in() {
-    // Use case: duplicate JSON keys rejected by default; accepted when allowDuplicateJSONKeys=true.
-    String header = b64("{\"alg\":\"HS256\"}");
-    String payload = b64("{\"sub\":\"abc\",\"sub\":\"def\"}");
+    // Use case: duplicate JSON keys rejected by default; accepted under an explicit KEEP_LAST policy.
+    String header = b64("""
+        {"alg":"HS256"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "sub": "def"
+        }""");
     String unsignedPrefix = header + "." + payload;
     byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
@@ -249,7 +256,7 @@ public class JWTDecoderTest {
       // good
     }
 
-    JWT decoded = JWTDecoder.builder().allowDuplicateJSONKeys(true).build()
+    JWT decoded = JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build()).build()
                             .decode(token, VerifierResolver.of(verifier()));
     assertNotNull(decoded);
   }
@@ -398,21 +405,27 @@ public class JWTDecoderTest {
     // Use case: maxNestingDepth boundary -- depth N accepted, depth N+1 rejected.
     StringBuilder nested = new StringBuilder();
     int depth = 6;
-    for (int i = 0; i < depth; i++) nested.append("{\"a\":");
+    for (int i = 0; i < depth; i++) nested.append("""
+        {"a":""");
     nested.append("1");
     for (int i = 0; i < depth; i++) nested.append("}");
 
-    String header = b64("{\"alg\":\"HS256\"}");
-    String payload = b64("{\"sub\":\"abc\",\"deep\":" + nested + "}");
+    String header = b64("""
+        {"alg":"HS256"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "deep": {{nested}}
+        }""".replace("{{nested}}", nested));
     String unsignedPrefix = header + "." + payload;
     byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
 
-    JWTDecoder.builder().maxNestingDepth(depth + 5).build()
+    JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNestingDepth(depth + 5).build()).build()
               .decode(token, VerifierResolver.of(verifier())); // accepted
 
     try {
-      JWTDecoder.builder().maxNestingDepth(2).build()
+      JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNestingDepth(2).build()).build()
                 .decode(token, VerifierResolver.of(verifier()));
       fail("Expected JSONProcessingException at low depth");
     } catch (JSONProcessingException expected) {
@@ -430,21 +443,26 @@ public class JWTDecoderTest {
     StringBuilder digits = new StringBuilder();
     for (int i = 0; i < 1001; i++) digits.append('1');
 
-    String header = b64("{\"alg\":\"HS256\"}");
-    String payload = b64("{\"sub\":\"abc\",\"big\":" + digits + "}");
+    String header = b64("""
+        {"alg":"HS256"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "big": {{digits}}
+        }""".replace("{{digits}}", digits));
     String unsignedPrefix = header + "." + payload;
     byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
 
     try {
-      JWTDecoder.builder().maxNumberLength(1000).build()
+      JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNumberLength(1000).build()).build()
                 .decode(token, VerifierResolver.of(verifier()));
       fail("Expected JSONProcessingException for over-long number");
     } catch (JSONProcessingException expected) {
       // good
     }
 
-    JWTDecoder.builder().maxNumberLength(1001).build()
+    JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNumberLength(1001).build()).build()
               .decode(token, VerifierResolver.of(verifier())); // accepted at boundary
   }
 
@@ -481,7 +499,8 @@ public class JWTDecoderTest {
     // throw on parse (e.g. malformed JSON) must surface the signature failure FIRST,
     // not the JSON parse failure -- unauthenticated payloads must never be parsed
     // into JWT objects.
-    String header = b64("{\"alg\":\"HS256\"}");
+    String header = b64("""
+        {"alg":"HS256"}""");
     // Payload that is NOT valid JSON -- if parsing ran first, this would throw
     // JSONProcessingException; the signature failure must surface first.
     String poisonPayload = b64("{not-valid-json");
@@ -513,7 +532,8 @@ public class JWTDecoderTest {
     String encoded = new JWTEncoder().encode(jwt, signer());
 
     String[] parts = encoded.split("\\.", -1);
-    String evilPayload = b64("{\"sub\":\"hacked\"}");
+    String evilPayload = b64("""
+        {"sub":"hacked"}""");
     String tampered = parts[0] + "." + evilPayload + "." + parts[2];
 
     try {
