@@ -5,6 +5,7 @@ Java JWT is intended to be fast and easy to use. It has zero external runtime de
  - JWT signing using the following algorithms
    - `HS256`, `HS384`, `HS512`, `RS256`, `RS384`, `RS512`, `ES256`, `ES256K`, `ES384`, `ES512`, `PS256`, `PS384`, `PS512`, `Ed25519`, `Ed448`
      - `Ed25519` and `Ed448` use fully-specified JOSE names; the legacy `EdDSA` header value is not accepted out of the box. See [Ed25519 and Ed448 interop notes](#ed25519-and-ed448-interop-notes) below.
+   - Post-quantum `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` (FIPS 204, RFC 9964). Requires JDK 24 or later. See [ML-DSA notes](#ml-dsa-post-quantum-notes) below.
  - Support for Bouncy Castle JCE or other third party providers.   
  - PEM decoding / encoding
    - Decode PEM files to PrivateKey or PublicKey
@@ -25,6 +26,7 @@ Java JWT is intended to be fast and easy to use. It has zero external runtime de
    - Generate RSA PSS Key Pairs in `2048`, `3072` or `4096` bit sizes
    - Generate EC Key Pairs in `256`, `384` and `521` bit sizes
    - Generate EdDSA Key Pairs for `Ed25519` and `Ed448` curves
+   - Generate ML-DSA Key Pairs for `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`
    - Generate `x5t` and `x5t#S256` values from X.509 Certificates
    - Generate JWK thumbprint using `SHA-1` or `SHA-256` 
    - Generate ideal HMAC secret lengths for `SHA-256`, `SHA-384` and `SHA-512`
@@ -385,6 +387,45 @@ JWT jwt = JWT.decode(encodedJWT, verifier);
 
 The shim accepts both the legacy `EdDSA` and the fully-specified `Ed25519` / `Ed448` header values. Tokens that carry an `alg` other than those three (or that are signed with the wrong curve) still fail at the JCA verify step.
 
+### ML-DSA (post-quantum) notes
+
+`ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87` are the FIPS 204 Module-Lattice-Based Digital Signature Algorithm, registered for JOSE by RFC 9964. They work like any other asymmetric algorithm:
+
+```java
+KeyPair keyPair = KeyPairs.generateMLDSA_65();
+Signer signer = Signers.forAsymmetric(Algorithm.ML_DSA_65, keyPair.privateKey());
+String encodedJWT = new JWTEncoder().encode(jwt, signer);
+
+Verifier verifier = Verifiers.forAsymmetric(Algorithm.ML_DSA_65, keyPair.publicKey());
+JWT decoded = JWT.decode(encodedJWT, verifier);
+```
+
+The library adds no dependency for ML-DSA. Signing, verifying, and key generation are done by the JCA provider, so a provider that implements FIPS 204 is required: the JDK's own `SUN` provider does on JDK 24 and later. Signatures use pure ML-DSA with an empty context string, as RFC 9964 requires; HashML-DSA is not supported.
+
+Keys and tokens are much larger than their classical equivalents, so check the limits of anything that carries them, such as cookies and HTTP header buffers:
+
+| Algorithm   | Public key  | Signature   | Encoded signature in the JWT |
+|-------------|-------------|-------------|------------------------------|
+| `ML-DSA-44` | 1,312 bytes | 2,420 bytes | 3,227 characters             |
+| `ML-DSA-65` | 1,952 bytes | 3,309 bytes | 4,412 characters             |
+| `ML-DSA-87` | 2,592 bytes | 4,627 bytes | 6,170 characters             |
+
+ML-DSA keys use the `AKP` (Algorithm Key Pair) JWK key type. The `alg` member is required and names the parameter set; `pub` is the raw public key, and `priv` is the 32-byte key generation seed:
+
+```json
+{
+  "alg": "ML-DSA-44",
+  "kty": "AKP",
+  "pub": "unH59k4RuutY-pxvu24U5h8YZD2rSVtHU5qRZsoBmBMcRPgmu9VuNOVd...",
+  "priv": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "use": "sig"
+}
+```
+
+PEM private keys may use any of the three RFC 9881 encodings: `seed`, `expandedKey`, or `both`. A `both` key whose seed and expanded key disagree is rejected. The expanded key is derived from the seed by a one-way function, so a key stored only in the `expandedKey` form can sign, but its public key cannot be recovered from the PEM and it cannot be converted to a JWK. Keep the seed. `KeyPairs` and the JDK produce seed-only keys by default.
+
+Bouncy Castle FIPS 2.1.2 does not provide ML-DSA, so with it installed ML-DSA still runs on the JDK's `SUN` provider. That implementation is not a FIPS 140-3 validated module.
+
 ## JSON Web Keys
 
 ### Retrieve JSON Web Keys from a JWKS endpoint
@@ -441,7 +482,7 @@ JSONWebKey jwk = JSONWebKey.fromMap(map);
 PublicKey publicKey = JSONWebKey.parse(jwk);
 ```
 
-EC keys are parsed for the `P-256`, `P-384`, `P-521` and `secp256k1` curves, and OKP keys for `Ed25519` and `Ed448`. `secp256k1` (the curve behind `ES256K`) is not carried by every JCE provider — the JDK's own supplies the curve parameters but no ECDSA over them, and FIPS-approved configurations omit it entirely — so building a verifier for one fails naming the curve unless a provider such as Bouncy Castle is installed.
+EC keys are parsed for the `P-256`, `P-384`, `P-521` and `secp256k1` curves, OKP keys for `Ed25519` and `Ed448`, and AKP keys for `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`. `secp256k1` (the curve behind `ES256K`) is not carried by every JCE provider — the JDK's own supplies the curve parameters but no ECDSA over them, and FIPS-approved configurations omit it entirely — so building a verifier for one fails naming the curve unless a provider such as Bouncy Castle is installed.
 
 **`x5c` chains are not validated.** Parsing only checks the leaf certificate's public key against the JWK's own key material, so the two cannot disagree. It does not build a path to a trust anchor, nor check validity dates, key usage, or revocation. This matches Nimbus, jose4j, and java-jwt; validate the chain yourself if your application relies on it.
 

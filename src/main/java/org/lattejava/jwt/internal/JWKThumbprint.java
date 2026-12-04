@@ -66,7 +66,7 @@ public final class JWKThumbprint {
   }
 
   /**
-   * Builds the RFC 7638 §3.2 / RFC 8037 §2 required member subset for the given key, in lex order. Insertion order
+   * Builds the RFC 7638 §3.2 / RFC 8037 §2 / RFC 9964 §6 required member subset for the given key, in lex order. Insertion order
    * matches lex order so a downstream sort is a no-op (defensive: {@link CanonicalJSONWriter} sorts regardless).
    */
   private static Map<String, Object> canonicalMembers(JSONWebKey key) {
@@ -74,6 +74,12 @@ public final class JWKThumbprint {
     KeyType kty = key.kty();
     String ktyName = kty.name();
     switch (ktyName) {
+      case "AKP":
+        // RFC 9964 §6: the required members are alg, kty, and pub.
+        m.put("alg", key.alg() == null ? null : key.alg().name());
+        m.put("kty", ktyName);
+        m.put("pub", key.pub());
+        return m;
       case "EC":
         m.put("crv", key.crv());
         m.put("kty", ktyName);

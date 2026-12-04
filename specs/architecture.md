@@ -80,10 +80,13 @@ public interface Algorithm {
     Algorithm Ed25519 = new StandardAlgorithm("Ed25519");
     Algorithm Ed448  = new StandardAlgorithm("Ed448");
     Algorithm ES256K = new StandardAlgorithm("ES256K");
+    Algorithm ML_DSA_44 = new StandardAlgorithm("ML-DSA-44");
+    Algorithm ML_DSA_65 = new StandardAlgorithm("ML-DSA-65");
+    Algorithm ML_DSA_87 = new StandardAlgorithm("ML-DSA-87");
 
     /**
      * Look up by JWA name. Returns the pre-built standard constant if the name matches
-     * one of the 14 standard algorithms (enabling {@code ==} comparison for standard
+     * one of the 18 standard algorithms (enabling {@code ==} comparison for standard
      * algorithms). Returns a new instance for unrecognized names.
      */
     static Algorithm of(String name) { ... }
@@ -161,6 +164,7 @@ Several standard algorithms depend on JCE provider support that may not be prese
 |-----------|-------------|-----------------------------|
 | `Ed25519` | JDK 15+ `SunEC` (JEP 339), or BouncyCastle on JDK 8/11 | `NoSuchAlgorithmException` at sign/verify time |
 | `Ed448` | JDK 15+ `SunEC` (JEP 339) — SHAKE256 is used internally by `SunEC`'s Ed448 implementation and does not need separate registration. BouncyCastle required on JDK 8/11. | `NoSuchAlgorithmException` at sign/verify time |
+| `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | JDK 24+ `SUN` (JEP 497) or another FIPS 204 provider. BC-FIPS 2.1.2 does not provide ML-DSA, so the FIPS test pass still runs it on `SUN`. | `NoSuchAlgorithmException` at sign/verify time, and at JWK/PEM key construction through `KeyFactory` |
 | `ES256K` | BouncyCastle on JDK 16+ (Oracle [removed `secp256k1`](https://bugs.openjdk.org/browse/JDK-8251547) from `SunEC` in JDK 16; JDK 15 disabled it by default but it was still reachable via configuration) | `NoSuchAlgorithmException` or `InvalidAlgorithmParameterException` at sign/verify time |
 
 The library does not probe for provider availability at construction time. Signers and verifiers for these algorithms are constructable on any JDK; the first sign/verify call fails with a clear `NoSuchAlgorithmException` (propagated as `JWTSigningException` / `JWTVerifierException`) if the required provider is missing. This matches the standard JCE failure pattern and keeps the library dependency-free.
@@ -1126,8 +1130,11 @@ All built-in `Signer` and `Verifier` implementations enforce minimum key sizes a
 | `ES256K` | secp256k1 curve (256-bit) | RFC 8812 |
 | `Ed25519` | Ed25519 curve | RFC 8037 / RFC 9864 |
 | `Ed448` | Ed448 curve | RFC 8037 / RFC 9864 |
+| `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | Key of the same FIPS 204 parameter set; signature length must equal the parameter set's fixed length before the JCA verify call | RFC 9964 |
 
-EC and EdDSA signers/verifiers additionally validate that the key's curve matches the algorithm (e.g., `ES256` with a P-384 key is rejected as `InvalidKeyTypeException`).
+EC and EdDSA signers/verifiers additionally validate that the key's curve matches the algorithm (e.g., `ES256` with a P-384 key is rejected as `InvalidKeyTypeException`). ML-DSA signers/verifiers do the same for the parameter set, and an ML-DSA verifier's `canVerify` returns true only for the one algorithm its key belongs to.
+
+ML-DSA signs with pure ML-DSA and an empty context string (RFC 9964 §2); HashML-DSA and non-empty contexts are not supported.
 
 This enforcement cannot detect low-entropy keys. A 32-byte HMAC secret of all zeros passes the length check; callers are responsible for generating keys with sufficient entropy (use `HMACSecrets.generateSHA256()` or equivalent).
 
@@ -1247,6 +1254,7 @@ public interface KeyType {
     KeyType EC  = new StandardKeyType("EC");
     KeyType OKP = new StandardKeyType("OKP");
     KeyType OCT = new StandardKeyType("oct");
+    KeyType AKP = new StandardKeyType("AKP");
 
     /** Look up by name. Returns a standard constant if matched, otherwise a new instance. */
     static KeyType of(String name) { ... }
@@ -1254,6 +1262,8 @@ public interface KeyType {
 ```
 
 `StandardKeyType` is a package-private class with `equals`/`hashCode` based on `name()`, same pattern as `StandardAlgorithm`. `KeyType.of()` interns standard constants the same way `Algorithm.of()` does.
+
+`KeyType.AKP` (Algorithm Key Pair, RFC 9964 §3) carries ML-DSA keys. The `alg` member is required and selects the parameter set; there is no `crv`. `pub` is the raw FIPS 204 public key and `priv` is the 32-byte seed only (the expanded private key is not a legal JWK form). A private key that has no seed, such as a PKCS#8 `expandedKey`-only key, cannot be exported to a JWK and the converter throws `JSONWebKeyException`. PEM decoding accepts all three RFC 9881 private key encodings (`seed`, `expandedKey`, `both`); a `both` key with an inconsistent seed is rejected by the JDK `KeyFactory`. The public key is derived from the seed by feeding it to the JDK's own ML-DSA `KeyPairGenerator` through a single-use `SecureRandom`, so FIPS 204 KeyGen is the provider's, not ours; the RFC 9964 and RFC 9881 examples are pinned as known-answer tests.
 
 `KeyType.OCT` represents symmetric keys per RFC 7517 Section 6.4. This ensures the JWK parser does not choke on `"kty": "oct"` entries in a JWKS response. Full symmetric JWK support (building/parsing `oct` keys) may be added in a future release, but the `KeyType` constant is defined now for forward compatibility.
 
@@ -1381,7 +1391,7 @@ public class JSONWebKey {
 
 ### Private Key Material Handling
 
-`JSONWebKey` can hold private key material (`d`, `dp`, `dq`, `p`, `q`, `qi` for RSA; `d` for EC/OKP). Two defensive measures:
+`JSONWebKey` can hold private key material (`d`, `dp`, `dq`, `p`, `q`, `qi` for RSA; `d` for EC/OKP; `priv` for AKP). Two defensive measures:
 
 **1. Redacted `toString()`.** `toString()` replaces all private-material fields with `"***"`, so that a careless `log.debug("key={}", jwk)` or a Java debugger variables panel does not accidentally surface private key bytes. This is not security-critical (callers with JWK access can inspect fields directly), but it closes the most common foot-gun.
 
@@ -1586,6 +1596,7 @@ Two focused utility classes own the random-key helpers, with names that match th
 - `generateRSAPSS_2048()`, `generateRSAPSS_3072()`, `generateRSAPSS_4096()`
 - `generateEC_256()`, `generateEC_384()`, `generateEC_521()`
 - `generateEd25519()`, `generateEd448()`
+- `generateMLDSA_44()`, `generateMLDSA_65()`, `generateMLDSA_87()`
 
 **`HMACSecrets` -- HMAC secret generation:**
 - `generateSHA256()`, `generateSHA384()`, `generateSHA512()`
@@ -1618,6 +1629,7 @@ Required members per key type (per RFC 7638 §3.2 and RFC 8037 §2):
 | `RSA` | `e`, `kty`, `n` |
 | `EC` | `crv`, `kty`, `x`, `y` |
 | `OKP` (Ed25519/Ed448) | `crv`, `kty`, `x` |
+| `AKP` (ML-DSA) | `alg`, `kty`, `pub` |
 | `oct` | `k`, `kty` |
 
 **Input canonicalization is the caller's responsibility.** `CanonicalJSONWriter` canonicalizes key *ordering* and whitespace; it emits string *values* exactly as stored on the `JSONWebKey`. RFC 7518 §6.3.1.1 specifies a canonical byte encoding for RSA `n`/`e` (unsigned big-endian, no leading zero octets); similar rules apply to EC `x`/`y` and OKP `x`. If a `JSONWebKey` is built via `JSONWebKey.build(PublicKey)`, the library produces RFC 7518-canonical bytes automatically. If a `JSONWebKey` is built via the `Builder` with hand-constructed base64url strings, leading-zero padding or non-minimal encodings produce a *different* thumbprint than the canonical form -- callers who interoperate with external services MUST supply canonically-encoded values. This matches the behavior of jjwt, nimbus-jose-jwt, and auth0 java-jwt.

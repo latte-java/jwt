@@ -11,6 +11,7 @@ import java.util.*;
 import org.lattejava.jwt.algorithm.ec.*;
 import org.lattejava.jwt.algorithm.ed.*;
 import org.lattejava.jwt.algorithm.hmac.*;
+import org.lattejava.jwt.algorithm.mldsa.*;
 import org.lattejava.jwt.algorithm.rsa.*;
 
 /**
@@ -32,7 +33,7 @@ public final class Signers {
   /**
    * Build an asymmetric {@link Signer} from a PEM-encoded private key.
    *
-   * @param algorithm     any RS*, PS*, ES*, Ed*, or ES256K algorithm
+   * @param algorithm     any RS*, PS*, ES*, Ed*, ES256K, or ML-DSA-* algorithm
    * @param pemPrivateKey the PEM-encoded private key
    * @return a fresh {@code Signer}
    * @throws IllegalArgumentException if {@code algorithm} is an HMAC algorithm
@@ -44,7 +45,7 @@ public final class Signers {
   /**
    * Build an asymmetric {@link Signer} from a PEM-encoded private key with an explicit {@code kid}.
    *
-   * @param algorithm     any RS*, PS*, ES*, Ed*, or ES256K algorithm
+   * @param algorithm     any RS*, PS*, ES*, Ed*, ES256K, or ML-DSA-* algorithm
    * @param pemPrivateKey the PEM-encoded private key
    * @param kid           optional Key ID (may be null)
    * @return a fresh {@code Signer}
@@ -64,6 +65,7 @@ public final class Signers {
       case "ES512" -> ECSigner.newSHA512Signer(pemPrivateKey, kid);
       case "ES256K" -> ECSigner.newSecp256k1Signer(pemPrivateKey, kid);
       case "Ed25519", "Ed448" -> EdDSASigner.newSigner(pemPrivateKey, kid);
+      case "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" -> MLDSASigner.newSigner(algorithm, pemPrivateKey, kid);
       default -> throw new IllegalArgumentException(
           "Expected asymmetric algorithm but found [" + algorithm.name() + "]");
     };
@@ -72,7 +74,7 @@ public final class Signers {
   /**
    * Build an asymmetric {@link Signer} from a pre-built {@link PrivateKey}.
    *
-   * @param algorithm  any RS*, PS*, ES*, Ed*, or ES256K algorithm
+   * @param algorithm  any RS*, PS*, ES*, Ed*, ES256K, or ML-DSA-* algorithm
    * @param privateKey the private key
    * @return a fresh {@code Signer}
    * @throws IllegalArgumentException if {@code algorithm} is an HMAC algorithm
@@ -84,7 +86,7 @@ public final class Signers {
   /**
    * Build an asymmetric {@link Signer} from a pre-built {@link PrivateKey} with an explicit {@code kid}.
    *
-   * @param algorithm  any RS*, PS*, ES*, Ed*, or ES256K algorithm
+   * @param algorithm  any RS*, PS*, ES*, Ed*, ES256K, or ML-DSA-* algorithm
    * @param privateKey the private key
    * @param kid        optional Key ID (may be null)
    * @return a fresh {@code Signer}
@@ -104,13 +106,14 @@ public final class Signers {
       case "ES512" -> ECSigner.newSHA512Signer(privateKey, kid);
       case "ES256K" -> ECSigner.newSecp256k1Signer(privateKey, kid);
       case "Ed25519", "Ed448" -> EdDSASigner.newSigner(privateKey, kid);
+      case "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" -> MLDSASigner.newSigner(algorithm, privateKey, kid);
       default -> throw new IllegalArgumentException(
           "Expected asymmetric algorithm but found [" + algorithm.name() + "]");
     };
   }
 
   // ---------------------------------------------------------------------
-  // forAsymmetric -- RSA, RSA-PSS, ECDSA, EdDSA
+  // forAsymmetric -- RSA, RSA-PSS, ECDSA, EdDSA, ML-DSA
   // ---------------------------------------------------------------------
 
   /**

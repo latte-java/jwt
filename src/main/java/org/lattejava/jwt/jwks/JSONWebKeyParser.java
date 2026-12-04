@@ -25,6 +25,7 @@ import java.util.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.*;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEMEncoder;
 
 import static org.lattejava.jwt.jwks.JWKUtils.*;
 
@@ -55,9 +56,12 @@ public class JSONWebKeyParser {
     } else if (key.kty() == KeyType.OKP) {
       // EdDSA Public keys have crv and x
       return key.d() != null;
+    } else if (key.kty() == KeyType.AKP) {
+      // AKP public keys have alg and pub
+      return key.priv() != null;
     }
 
-    throw new UnsupportedOperationException("Unsupported JWK [kty] [" + MessageSanitizer.forMessage(String.valueOf(key.kty())) + "], expected [RSA], [EC], or [OKP]");
+    throw new UnsupportedOperationException("Unsupported JWK [kty] [" + MessageSanitizer.forMessage(String.valueOf(key.kty())) + "], expected [RSA], [EC], [OKP], or [AKP]");
   }
 
   /**
@@ -136,6 +140,25 @@ public class JSONWebKeyParser {
         }
 
         return publicKey;
+      } else if (key.kty() == KeyType.AKP) {
+        // RFC 9964 §3: alg is required on every AKP key and names the parameter set pub is encoded for.
+        String parameterSet = key.alg() == null ? null : key.alg().name();
+        if (!MLDSAKeys.isParameterSet(parameterSet)) {
+          throw new UnsupportedOperationException("Unsupported AKP [alg] [" + MessageSanitizer.forMessage(parameterSet) + "], expected [ML-DSA-44], [ML-DSA-65], or [ML-DSA-87]");
+        }
+        if (key.pub() == null) {
+          throw new JSONWebKeyParserException("AKP key is missing required member [pub]");
+        }
+
+        byte[] pub = Base64URL.decode(key.pub());
+        PublicKey publicKey = MLDSAKeys.publicKeyFromRaw(parameterSet, pub);
+
+        // If the x5c is non-null, verify the public key
+        if (key.x5c() != null && key.x5c().size() > 0) {
+          verifyX5cAKP(key, parameterSet, pub);
+        }
+
+        return publicKey;
       }
     } catch (JSONWebKeyParserException e) {
       throw e;
@@ -143,7 +166,7 @@ public class JSONWebKeyParser {
       throw new JSONWebKeyParserException("Failed to parse JWK", e);
     }
 
-    throw new UnsupportedOperationException("Unsupported JWK [kty] [" + MessageSanitizer.forMessage(String.valueOf(key.kty())) + "], expected [RSA], [EC], or [OKP]");
+    throw new UnsupportedOperationException("Unsupported JWK [kty] [" + MessageSanitizer.forMessage(String.valueOf(key.kty())) + "], expected [RSA], [EC], [OKP], or [AKP]");
   }
 
   private void reverseArray(byte[] arr) {
@@ -156,6 +179,26 @@ public class JSONWebKeyParser {
       arr[j] = tmp;
       i++;
       j--;
+    }
+  }
+
+  private void verifyX5cAKP(JSONWebKey key, String expectedParameterSet, byte[] expectedPublicKey) {
+    // The first key in this array MUST contain the public key.
+    // >  https://tools.ietf.org/html/rfc7517#section-4.7
+    String encodedCertificate = key.x5c().get(0);
+    String pem = new PEMEncoder().parseEncodedCertificate(encodedCertificate);
+    PublicKey actual = PEM.decode(pem).publicKey;
+    String certParameterSet = MLDSAKeys.parameterSetName(actual);
+    if (certParameterSet == null) {
+      throw new JSONWebKeyParserException("Public key in [x5c] does not match the key type declared in [kty]");
+    }
+
+    if (!certParameterSet.equals(expectedParameterSet)) {
+      throw new JSONWebKeyParserException("Certificate in [x5c] uses parameter set [" + certParameterSet + "] but JWK declares [alg] [" + expectedParameterSet + "]");
+    }
+
+    if (!MessageDigest.isEqual(MLDSAKeys.rawPublicKey(actual), expectedPublicKey)) {
+      throw new JSONWebKeyParserException("Certificate in [x5c] does not match [pub]");
     }
   }
 

@@ -361,7 +361,7 @@ public class PEMDecoder {
     ObjectIdentifier algorithmOID = new DerInputStream(sequence[1].toByteArray()).getOID();
     KeyType type = KeyType.forOid(algorithmOID.decode());
     if (type == null) {
-      throw new InvalidKeyException("Expected EC, Ed or RSA key type but found OID [" + algorithmOID.decode() + "]");
+      throw new InvalidKeyException("Expected EC, Ed, ML-DSA, or RSA key type but found OID [" + algorithmOID.decode() + "]");
     }
 
     PrivateKey privateKey = KeyFactory.getInstance(jcaKeyFactoryName(algorithmOID.decode(), type)).generatePrivate(new PKCS8EncodedKeySpec(bytes));
@@ -409,6 +409,15 @@ public class PEMDecoder {
       PublicKey publicKey = KeyFactory.getInstance(edECPrivateKey.getAlgorithm())
                                       .generatePublic(new X509EncodedKeySpec(derEncodedPublicKey, edECPrivateKey.getAlgorithm()));
       return new PEM(privateKey, publicKey);
+    } else if (type == KeyType.AKP) {
+      // RFC 9881 private keys do not carry the public key. The seed and both forms let us derive it; the expandedKey
+      // form does not carry the seed, so the public key cannot be recovered from it. The provider's KeyFactory has
+      // already rejected a both-form key whose seed and expanded key disagree (RFC 9881 §8.2).
+      byte[] seed = MLDSAKeys.seed(privateKey);
+      if (seed == null) {
+        return new PEM(privateKey);
+      }
+      return new PEM(privateKey, MLDSAKeys.derivePublicKey(MLDSAKeys.parameterSetName(privateKey), seed));
     }
 
     return new PEM(privateKey);
@@ -489,8 +498,8 @@ public class PEMDecoder {
    * {@link KeyFactory#getInstance(String)}.
    *
    * @param oid  the algorithm OID extracted from the DER stream
-   * @param type the resolved {@code KeyType} (RSA, EC, OKP)
-   * @return the JCA name (e.g. {@code "RSA"}, {@code "RSASSA-PSS"}, {@code "EC"}, {@code "EdDSA"})
+   * @param type the resolved {@code KeyType} (RSA, EC, OKP, AKP)
+   * @return the JCA name (e.g. {@code "RSA"}, {@code "RSASSA-PSS"}, {@code "EC"}, {@code "EdDSA"}, {@code "ML-DSA"})
    */
   private String jcaKeyFactoryName(String oid, KeyType type) {
     // PSS-specific OID maps to JCA "RSASSA-PSS" KeyFactory (provider-dependent).
@@ -500,6 +509,9 @@ public class PEMDecoder {
     }
     if (type == KeyType.OKP) {
       return "EdDSA";
+    }
+    if (type == KeyType.AKP) {
+      return "ML-DSA";
     }
     return type.name();
   }

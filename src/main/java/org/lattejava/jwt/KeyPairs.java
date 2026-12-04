@@ -75,6 +75,34 @@ public class KeyPairs {
   }
 
   /**
+   * Generate a new public / private key pair for ML-DSA-44 (FIPS 204). The private key PEM uses the RFC 9881 seed-only
+   * encoding when the provider produces it (the JDK does by default).
+   *
+   * @return a public and private key PEM in their respective X.509 and PKCS#8 key formats.
+   */
+  public static KeyPair generateMLDSA_44() {
+    return generate("ML-DSA-44", null);
+  }
+
+  /**
+   * Generate a new public / private key pair for ML-DSA-65 (FIPS 204).
+   *
+   * @return a public and private key PEM in their respective X.509 and PKCS#8 key formats.
+   */
+  public static KeyPair generateMLDSA_65() {
+    return generate("ML-DSA-65", null);
+  }
+
+  /**
+   * Generate a new public / private key pair for ML-DSA-87 (FIPS 204).
+   *
+   * @return a public and private key PEM in their respective X.509 and PKCS#8 key formats.
+   */
+  public static KeyPair generateMLDSA_87() {
+    return generate("ML-DSA-87", null);
+  }
+
+  /**
    * Generate a new public / private key pair using a 2048-bit RSA-PSS key. This is the minimum key length for use with
    * an RSA-PSS signing scheme for JWT.
    *

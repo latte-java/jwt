@@ -62,8 +62,9 @@ class JSONWebKeyConverter {
    */
   JSONWebKey build(PrivateKey privateKey) {
     Objects.requireNonNull(privateKey);
+    KeyType kty = getKeyType(privateKey);
     JSONWebKey.Builder b = JSONWebKey.builder()
-                                     .kty(getKeyType(privateKey))
+                                     .kty(kty)
                                      .use("sig");
 
     if (privateKey instanceof RSAPrivateKey rsaPrivateKey) {
@@ -116,6 +117,28 @@ class JSONWebKeyConverter {
       } catch (java.security.NoSuchAlgorithmException | java.security.InvalidAlgorithmParameterException e) {
         throw new JSONWebKeyException("Failed to derive EdDSA public key for curve [" + crv + "]", e);
       }
+    } else if (kty == KeyType.AKP) {
+      String parameterSet = MLDSAKeys.parameterSetName(privateKey);
+      byte[] seed;
+      try {
+        seed = MLDSAKeys.seed(privateKey);
+      } catch (IllegalArgumentException e) {
+        throw new JSONWebKeyException("Failed to read the [" + parameterSet + "] private key", e);
+      }
+
+      // RFC 9964 §4: priv is the seed. A key encoded in the RFC 9881 expandedKey-only form no longer has its seed, and
+      // the seed cannot be recovered from the expanded key, so it has no JWK representation.
+      if (seed == null) {
+        throw new JSONWebKeyException("The [" + parameterSet + "] private key does not carry its seed, so it cannot be represented as a JWK");
+      }
+
+      b.alg(Algorithm.of(parameterSet));
+      b.priv(Base64URL.encodeToString(seed));
+      try {
+        b.pub(Base64URL.encodeToString(MLDSAKeys.rawPublicKey(MLDSAKeys.derivePublicKey(parameterSet, seed))));
+      } catch (RuntimeException e) {
+        throw new JSONWebKeyException("Failed to derive the [" + parameterSet + "] public key", e);
+      }
     }
 
     return b.build();
@@ -159,6 +182,14 @@ class JSONWebKeyConverter {
       }
 
       b.x(base64EncodeUint(new BigInteger(publicKeyBytes), keyLength));
+    } else if (kty == KeyType.AKP) {
+      String parameterSet = MLDSAKeys.parameterSetName(publicKey);
+      b.alg(Algorithm.of(parameterSet));
+      try {
+        b.pub(Base64URL.encodeToString(MLDSAKeys.rawPublicKey(publicKey)));
+      } catch (IllegalArgumentException e) {
+        throw new JSONWebKeyException("Failed to read the [" + parameterSet + "] public key", e);
+      }
     }
 
     return b.build();
@@ -195,6 +226,7 @@ class JSONWebKeyConverter {
                        .x5u(base.x5u())
                        .d(base.d()).dp(base.dp()).dq(base.dq()).e(base.e()).n(base.n())
                        .p(base.p()).q(base.q()).qi(base.qi())
+                       .priv(base.priv()).pub(base.pub())
                        .x(base.x()).y(base.y())
                        .x5c(Collections.singletonList(encodedCertificate))
                        .x5t(X509.thumbprintSHA1(x509Certificate))
@@ -271,7 +303,7 @@ class JSONWebKeyConverter {
       case "RSA", "RSASSA-PSS" -> KeyType.RSA;
       case "EC" -> KeyType.EC;
       case "EdDSA", "Ed25519", "Ed448" -> KeyType.OKP;
-      default -> null;
+      default -> MLDSAKeys.parameterSetName(key) != null ? KeyType.AKP : null;
     };
   }
 
