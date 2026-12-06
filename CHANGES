@@ -36,3 +36,5 @@ Changes in 1.0.0
    for DerValue, DerInputStream, and ObjectIdentifier.
  * DerValue.getBitString and getBitStringBytes compare the whole tag byte and throw DerDecodingException for malformed
    content. DerValue.getPositiveBigInteger is removed.
+ * JWKS clears its in-flight refresh before completing it. A resolve that ran just after a refresh finished could get
+   that finished refresh back and skip fetching, so a stale key past maxStaleness was not refreshed.
