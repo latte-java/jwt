@@ -72,6 +72,8 @@ public class TagTest {
 
   @Test
   public void tag() {
+    // Use case: is() compares the whole tag byte, so a context-specific or constructed tag with the same tag number as a
+    // universal primitive type does not match it
     // Universal primitive Integer
     assertEquals(new Tag(0b00000010).tagClass, TagClass.Universal);
     assertTrue(new Tag(0b00000010).is(Tag.Integer));
@@ -79,7 +81,7 @@ public class TagTest {
 
     // Context specific primitive Integer
     assertEquals(new Tag(0b10000010).tagClass, TagClass.ContextSpecific);
-    assertTrue(new Tag(0b10000010).is(Tag.Integer));
+    assertFalse(new Tag(0b10000010).is(Tag.Integer));
     assertTrue(new Tag(0b10000010).isPrimitive());
 
     // Universal primitive Object Identifier
@@ -89,7 +91,7 @@ public class TagTest {
 
     // Context specific primitive Object Identifier
     assertEquals(new Tag(0b10000110).tagClass, TagClass.ContextSpecific);
-    assertTrue(new Tag(0b10000110).is(Tag.ObjectIdentifier));
+    assertFalse(new Tag(0b10000110).is(Tag.ObjectIdentifier));
     assertTrue(new Tag(0b10000110).isPrimitive());
 
     // Universal Sequence, always constructed
@@ -104,7 +106,7 @@ public class TagTest {
 
     // Universal Bit String, may be both primitive and constructive - constructed
     assertEquals(new Tag(0b00100011).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00100011).is(Tag.BitString));
+    assertFalse(new Tag(0b00100011).is(Tag.BitString));
     assertTrue(new Tag(0b00100011).isConstructed());
 
     // Universal Octet String, may be both primitive and constructive - primitive
@@ -114,7 +116,7 @@ public class TagTest {
 
     // Universal Octet String, may be both primitive and constructive - constructed
     assertEquals(new Tag(0b00100100).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00100100).is(Tag.OctetString));
+    assertFalse(new Tag(0b00100100).is(Tag.OctetString));
     assertTrue(new Tag(0b00100100).isConstructed());
 
     // Actual values from a EC Private key
@@ -131,7 +133,8 @@ public class TagTest {
 
     // Universal Set
     assertEquals(new Tag(0b00010001).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00010001).is(Tag.Set));
+    assertFalse(new Tag(0b00010001).is(Tag.Set));
+    assertTrue(new Tag(0b00110001).is(Tag.Set));
     assertTrue(new Tag(0b00010001).isPrimitive());
 
     // Universal UTCTime

@@ -16,10 +16,18 @@
 
 package org.lattejava.jwt.jwks;
 
+import java.math.*;
 import java.nio.charset.*;
 import java.nio.file.*;
+import java.security.AlgorithmParameters;
+import java.security.KeyFactory;
+import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.security.cert.*;
 import java.security.interfaces.*;
+import java.security.spec.*;
+import java.time.*;
+import java.time.temporal.*;
 import java.util.*;
 
 import org.lattejava.jwt.*;
@@ -118,10 +126,60 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
   }
 
   @Test
+  public void certificate_algFromIssuer_onlyForRSAFamily() {
+    // Use case: an RSA key's alg cannot be read from the key, so the certificate's signature algorithm is used as a hint,
+    // but only when it names an RSA algorithm; the issuer's key may belong to another family entirely
+    PublicKey rsaKey = PEM.decode(KeyPairs.generateRSA_2048().publicKey()).getPublicKey();
+    assertEquals(JSONWebKey.from(certificate(rsaKey, KeyPairs.generateRSA_2048().privateKey(), Algorithm.RS384)).alg(), Algorithm.RS384);
+    assertNull(JSONWebKey.from(certificate(rsaKey, KeyPairs.generateEC_256().privateKey(), Algorithm.ES256)).alg());
+    assertNull(JSONWebKey.from(certificate(rsaKey, KeyPairs.generateEd25519().privateKey(), Algorithm.Ed25519)).alg());
+
+    // A key whose alg is known from the key itself keeps it, whatever the issuer used
+    PublicKey ecKey = PEM.decode(KeyPairs.generateEC_384().publicKey()).getPublicKey();
+    assertEquals(JSONWebKey.from(certificate(ecKey, KeyPairs.generateRSA_2048().privateKey(), Algorithm.RS256)).alg(), Algorithm.ES384);
+  }
+
+  @Test
   public void ec_private() throws Exception {
     // EC 256 Private key - PKCS#8 encapsulated already
     ECPrivateKey key = PEM.decode(Paths.get("src/test/resources/ec_private_prime256v1_p_256_openssl_pkcs8.pem")).getPrivateKey();
     assertJSONEquals(JSONWebKey.from(key), "src/test/resources/jwk/ec_private_prime256v1_p_256_openssl_pkcs8.json");
+  }
+
+  @DataProvider(name = "ecKeyPairs")
+  public Object[][] ecKeyPairs() throws Exception {
+    // The JDK no longer generates secp256k1 keys, so that pair is the scalar 3 and its published public point 3G
+    AlgorithmParameters parameters = AlgorithmParameters.getInstance("EC", "SunEC");
+    parameters.init(new ECGenParameterSpec("secp256k1"));
+    ECParameterSpec secp256k1 = parameters.getParameterSpec(ECParameterSpec.class);
+    KeyFactory keyFactory = KeyFactory.getInstance("EC", "SunEC");
+    ECPoint threeG = new ECPoint(new BigInteger("F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9", 16),
+        new BigInteger("388F7B0F632DE8140FE337E62A37F3566500A99934C2231B6CB9FD7584B8E672", 16));
+    java.security.KeyPair secp256k1Pair = new java.security.KeyPair(keyFactory.generatePublic(new ECPublicKeySpec(threeG, secp256k1)),
+        keyFactory.generatePrivate(new ECPrivateKeySpec(BigInteger.valueOf(3), secp256k1)));
+
+    return new Object[][]{
+        {"P-256", pair(KeyPairs.generateEC_256())},
+        {"P-384", pair(KeyPairs.generateEC_384())},
+        {"P-521", pair(KeyPairs.generateEC_521())},
+        {"secp256k1", secp256k1Pair}
+    };
+  }
+
+  @Test(dataProvider = "ecKeyPairs")
+  public void ec_private_publicPoint(String curve, java.security.KeyPair keyPair) throws Exception {
+    // Use case: a private EC JWK carries the key's own public point. It once carried the curve generator G, which is the
+    // public key of the private scalar 1, so a JWKS published from it would have accepted tokens signed with the scalar 1.
+    JSONWebKey privateJWK = JSONWebKey.from(keyPair.getPrivate());
+    JSONWebKey publicJWK = JSONWebKey.from(keyPair.getPublic());
+    assertEquals(privateJWK.crv(), curve);
+    assertEquals(privateJWK.x(), publicJWK.x());
+    assertEquals(privateJWK.y(), publicJWK.y());
+    assertEquals(privateJWK.toPublicJSONWebKey().toPublicKey().getEncoded(), keyPair.getPublic().getEncoded());
+
+    ECParameterSpec spec = ((ECPrivateKey) keyPair.getPrivate()).getParams();
+    BigInteger generatorX = spec.getGenerator().getAffineX();
+    assertNotEquals(new BigInteger(1, Base64.getUrlDecoder().decode(privateJWK.x())), generatorX);
   }
 
   @Test
@@ -153,6 +211,22 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
     // EC Reference P-521
     ECPublicKey ec521key = PEM.decode(Paths.get("src/test/resources/ec_public_p_521_reference.pem")).getPublicKey();
     assertJSONEquals(JSONWebKey.from(ec521key), "src/test/resources/jwk/ec_public_p_521_reference.json");
+  }
+
+  @Test
+  public void ec_secp256k1_alg() throws Exception {
+    // Use case: secp256k1 is a 256-bit curve, but its algorithm is ES256K; the curve, not the key length, selects alg
+    AlgorithmParameters parameters = AlgorithmParameters.getInstance("EC", "SunEC");
+    parameters.init(new ECGenParameterSpec("secp256k1"));
+    ECParameterSpec spec = parameters.getParameterSpec(ECParameterSpec.class);
+    KeyFactory keyFactory = KeyFactory.getInstance("EC", "SunEC");
+    PublicKey publicKey = keyFactory.generatePublic(new ECPublicKeySpec(spec.getGenerator(), spec));
+    PrivateKey privateKey = keyFactory.generatePrivate(new ECPrivateKeySpec(BigInteger.ONE, spec));
+
+    JSONWebKey publicJWK = JSONWebKey.from(publicKey);
+    assertEquals(publicJWK.crv(), "secp256k1");
+    assertEquals(publicJWK.alg(), Algorithm.ES256K);
+    assertEquals(JSONWebKey.from(privateKey).alg(), Algorithm.ES256K);
   }
 
   @Test
@@ -295,5 +369,22 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
     // X509 certificate with a chain, not yet calculating the x5c chain
     Certificate cert2 = PEM.decode(Paths.get("src/test/resources/rsa_certificate_gd_bundle_g2.pem")).certificate;
     assertJSONEquals(JSONWebKey.from(cert2), "src/test/resources/jwk/rsa_certificate_gd_bundle_g2.json");
+  }
+
+  private X509Certificate certificate(PublicKey subjectKey, String issuerPrivateKey, Algorithm signatureAlgorithm) {
+    Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    return X509.builder()
+               .serialNumber(BigInteger.ONE)
+               .issuer("CN=Issuer")
+               .subject("CN=Subject")
+               .validity(now, now.plus(1, ChronoUnit.DAYS))
+               .publicKey(subjectKey)
+               .signingKey(PEM.decode(issuerPrivateKey).getPrivateKey())
+               .signatureAlgorithm(signatureAlgorithm)
+               .build();
+  }
+
+  private java.security.KeyPair pair(KeyPair keyPair) {
+    return new java.security.KeyPair(PEM.decode(keyPair.publicKey()).getPublicKey(), PEM.decode(keyPair.privateKey()).getPrivateKey());
   }
 }

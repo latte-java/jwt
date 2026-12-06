@@ -4,4 +4,32 @@ Changes in 1.0.0
 
  * Initial release.
 
+ Security fixes
 
+ * DER parsing checks every length against the bytes that remain before allocating or copying. A 9-byte PEM with a
+   2 GB inner length used to cause an OutOfMemoryError, and a truncated key was padded with 0xFF bytes and could
+   decode as a different key. Both now fail with PEMDecoderException.
+ * JSONWebKey.from(ECPrivateKey) wrote the curve generator G into x and y instead of the key's public point. G is the
+   public key of the private scalar 1, so a public JWK derived from that private JWK would accept tokens anyone can
+   sign. The public point is now computed as d·G.
+
+ Bug fixes
+
+ * DER INTEGERs that are empty or not minimally encoded are rejected (X.690 §8.3.2). An empty INTEGER used to escape
+   PEM.decode as a NumberFormatException.
+ * Object identifiers that are empty, padded with 0x80, or end partway through an arc are rejected.
+   ObjectIdentifier.encode rejects empty arcs, signs, leading zeros, and arcs that overflow.
+ * Tag.is compares the whole tag byte. A context-specific or constructed tag no longer matches a universal primitive
+   type with the same tag number.
+ * A BIT STRING with no pad byte or more than 7 unused bits is rejected.
+ * PEM decoding rejects data after a key's outer SEQUENCE, checks element counts and types before reading PKCS#1 and
+   EC private keys, and accepts an EC private key without the optional [1] publicKey field.
+ * X.509 certificates encode dates before 1950 as GeneralizedTime. UTCTime used to write 1949 as 2049.
+ * EC JWKs on secp256k1 get alg ES256K. The public key path used to choose ES256 from the 256-bit key length.
+ * A JWK built from a certificate takes alg from the certificate's signature algorithm only for an RSA subject key,
+   and only when that algorithm is RS* or PS*. An RSA key in a certificate signed by an EC CA used to get ES256.
+ * JWK thumbprints throw IllegalArgumentException when a required member is missing instead of hashing a null.
+ * JSONWebKey.from(Certificate) throws JSONWebKeyException when the provider cannot read the certificate's public key
+   instead of a NullPointerException.
+ * DerValue.getOID, DerInputStream.toByteArray, equals, and hashCode no longer move the read position, and equals and
+   hashCode agree for DerValue, DerInputStream, and ObjectIdentifier.

@@ -191,7 +191,11 @@ public class PEMDecoder {
 
   private PEM decode_EC_privateKey(String encodedKey) throws IOException, NoSuchAlgorithmException, InvalidKeySpecException {
     byte[] bytes = getKeyBytes(encodedKey, EC_PRIVATE_KEY_PREFIX, EC_PRIVATE_KEY_SUFFIX);
-    DerValue[] sequence = new DerInputStream(bytes).getSequence();
+    DerValue[] sequence = readSequence(bytes);
+    if (sequence.length < 2 || !sequence[0].tag.is(Tag.Integer) || !sequence[1].tag.is(Tag.OctetString)) {
+      throw new InvalidKeySpecException("Expected EC private key DER sequence format [Integer | OctetString | [0] | [1]]");
+    }
+
     BigInteger version = sequence[0].getBigInteger();
 
     // Expecting this EC private key to be version 1, it is not encapsulated in a PKCS#8 container
@@ -234,6 +238,10 @@ public class PEMDecoder {
       throw new PEMDecoderException("EC private key does not contain the curve identifier required to convert to PKCS#8 format");
     }
 
+    if (sequence[2].tag.rawByte != (byte) 0xA0) {
+      throw new InvalidKeySpecException("EC private key does not contain the curve identifier required to convert to PKCS#8 format");
+    }
+
     ObjectIdentifier curveOID = sequence[2].getOID();
     DerOutputStream pkcs_8 = new DerOutputStream()
         .writeValue(new DerValue(Tag.Sequence, new DerOutputStream()
@@ -245,17 +253,23 @@ public class PEMDecoder {
 
     ECPrivateKey privateKey = (ECPrivateKey) KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(pkcs_8.toByteArray()));
 
-    // Extract the public key from the PEM
+    // The [1] publicKey field is optional; without it the PEM holds only the private key
+    if (sequence.length < 4) {
+      return new PEM(privateKey, null);
+    }
+
+    if (sequence[3].tag.rawByte != (byte) 0xA1) {
+      throw new InvalidKeySpecException("Expected the EC private key [1] publicKey field");
+    }
+
     DerValue bitString = new DerInputStream(sequence[3]).readDerValue();
     PublicKey publicKey = getPublicKeyFromPrivateEC(bitString, privateKey);
-
-    // The publicKey may be null if it was not found in the private key
     return new PEM(privateKey, publicKey);
   }
 
   private PEM decode_PKCS_1_Private(String encodedKey) throws IOException, NoSuchAlgorithmException, InvalidKeySpecException {
     byte[] bytes = getKeyBytes(encodedKey, PKCS_1_PRIVATE_KEY_PREFIX, PKCS_1_PRIVATE_KEY_SUFFIX);
-    DerValue[] sequence = new DerInputStream(bytes).getSequence();
+    DerValue[] sequence = readSequence(bytes);
 
     // DER Encoded PKCS#1 structure
     // https://tools.ietf.org/html/rfc3447#appendix-A.1
@@ -278,6 +292,12 @@ public class PEMDecoder {
           new InvalidKeyException("Expected at least [9] values in PKCS#1 private key DER sequence but found [" + sequence.length + "]"));
     }
 
+    for (int i = 0; i < 9; i++) {
+      if (!sequence[i].tag.is(Tag.Integer)) {
+        throw new InvalidKeySpecException("Expected PKCS#1 private key DER sequence of [9] INTEGER values");
+      }
+    }
+
     // Ignoring the version value in the sequence
     BigInteger n = sequence[1].getBigInteger();
     BigInteger e = sequence[2].getBigInteger();
@@ -296,7 +316,7 @@ public class PEMDecoder {
 
   private PEM decode_PKCS_1_Public(String encodedKey) throws IOException, NoSuchAlgorithmException, InvalidKeySpecException, InvalidKeyException {
     byte[] bytes = getKeyBytes(encodedKey, PKCS_1_PUBLIC_KEY_PREFIX, PKCS_1_PUBLIC_KEY_SUFFIX);
-    DerValue[] sequence = new DerInputStream(bytes).getSequence();
+    DerValue[] sequence = readSequence(bytes);
 
     // DER Encoded PKCS#1 structure
     // ------------------------------------------------------
@@ -317,7 +337,7 @@ public class PEMDecoder {
 
   private PEM decode_PKCS_8(String encodedKey) throws NoSuchAlgorithmException, IOException, InvalidKeySpecException, InvalidKeyException, InvalidAlgorithmParameterException {
     byte[] bytes = getKeyBytes(encodedKey, PKCS_8_PRIVATE_KEY_PREFIX, PKCS_8_PRIVATE_KEY_SUFFIX);
-    DerValue[] sequence = new DerInputStream(bytes).getSequence();
+    DerValue[] sequence = readSequence(bytes);
 
     // DER Encoded PKCS#8
     // ------------------------------------------------------
@@ -396,7 +416,7 @@ public class PEMDecoder {
 
   private PEM decode_X_509(String encodedKey) throws IOException, NoSuchAlgorithmException, InvalidKeySpecException, InvalidKeyException {
     byte[] bytes = getKeyBytes(encodedKey, X509_PUBLIC_KEY_PREFIX, X509_PUBLIC_KEY_SUFFIX);
-    DerValue[] sequence = new DerInputStream(bytes).getSequence();
+    DerValue[] sequence = readSequence(bytes);
 
     // DER Encoded Public Key Format SubjectPublicKeyInfo
     // ------------------------------------------------------
@@ -482,6 +502,19 @@ public class PEMDecoder {
       return "EdDSA";
     }
     return type.name();
+  }
+
+  /**
+   * Read the outer SEQUENCE of a key and require that nothing follows it.
+   */
+  private DerValue[] readSequence(byte[] bytes) throws DerDecodingException {
+    DerInputStream stream = new DerInputStream(bytes);
+    DerValue[] sequence = stream.getSequence();
+    if (stream.data.available() != 0) {
+      throw new DerDecodingException("Found [" + stream.data.available() + "] unexpected bytes after the DER SEQUENCE");
+    }
+
+    return sequence;
   }
 
   /**

@@ -19,12 +19,14 @@ package org.lattejava.jwt.pem;
 import java.math.*;
 import java.nio.file.*;
 import java.security.KeyPair;
+import java.security.interfaces.*;
 import java.security.cert.*;
 import java.time.*;
 import java.time.temporal.*;
 import java.util.*;
 
 import org.lattejava.jwt.*;
+import org.lattejava.jwt.internal.der.*;
 import org.lattejava.jwt.internal.pem.*;
 import org.lattejava.jwt.x509.*;
 import org.testng.annotations.*;
@@ -92,6 +94,29 @@ public class PEMDecoderTest {
     assertNotNull(PEM.decode(new String(Files.readAllBytes(Paths.get("src/test/resources/ec_public_key_p_256.pem")))));
   }
 
+  @DataProvider(name = "malformed")
+  public Object[][] malformed() throws Exception {
+    byte[] ecPublicKey = PEM.decode(Paths.get("src/test/resources/ec_public_key_p_256.pem")).publicKey.getEncoded();
+    byte[] trailing = Arrays.copyOf(ecPublicKey, ecPublicKey.length + 1);
+    return new Object[][]{
+        {"SPKI with a 2 GB inner length", pem("PUBLIC KEY", HexFormat.of().parseHex("300604847FFFFFFF"))},
+        {"SPKI with data after the outer SEQUENCE", pem("PUBLIC KEY", trailing)},
+        {"PKCS#1 public key with empty INTEGERs", pem("RSA PUBLIC KEY", HexFormat.of().parseHex("300402000200"))},
+        {"PKCS#1 public key with context-specific [2] tags", pem("RSA PUBLIC KEY", HexFormat.of().parseHex("3006820105820103"))},
+        {"PKCS#1 private key with empty INTEGERs", pem("RSA PRIVATE KEY", HexFormat.of().parseHex("3012020002000200020002000200020002000200"))},
+        {"PKCS#1 private key with OCTET STRING values", pem("RSA PRIVATE KEY", HexFormat.of().parseHex("301B020100" + "040101".repeat(8)))},
+        {"EC private key with an empty SEQUENCE", pem("EC PRIVATE KEY", HexFormat.of().parseHex("3000"))},
+        {"EC private key with an empty version INTEGER", pem("EC PRIVATE KEY", HexFormat.of().parseHex("30050200040100"))},
+    };
+  }
+
+  @Test(dataProvider = "malformed")
+  public void malformed_rejected(String description, String pem) {
+    // Use case: malformed DER inside a PEM fails with PEMDecoderException, never with an OutOfMemoryError,
+    // ArrayIndexOutOfBoundsException, or NumberFormatException, and never decodes to a key
+    assertThrows(description, PEMDecoderException.class, () -> PEM.decode(pem));
+  }
+
   @Test
   public void private_ec() throws Exception {
     // not encapsulated in PKCS#8, the PEM decoder should do this for us.
@@ -111,6 +136,24 @@ public class PEMDecoderTest {
       assertNotNull(pem.publicKey, message);
       assertEquals(pem.publicKey.getFormat(), "X.509", message);
     }
+  }
+
+  @Test
+  public void private_ec_withoutPublicKey() throws Exception {
+    // Use case: the [1] publicKey field of an RFC 5915 EC private key is optional; without it the PEM holds only the
+    // private key
+    PEM full = PEM.decode(Paths.get("src/test/resources/ec_private_prime256v1_p_256_openssl.pem"));
+    byte[] encoded = Base64.getMimeDecoder().decode(Files.readString(Paths.get("src/test/resources/ec_private_prime256v1_p_256_openssl.pem"))
+                                                         .replaceAll("-----[A-Z ]+-----", ""));
+    DerValue[] sequence = new DerInputStream(encoded).getSequence();
+    byte[] withoutPublicKey = new DerOutputStream().writeValue(new DerValue(Tag.Sequence, new DerOutputStream()
+        .writeValue(sequence[0])
+        .writeValue(sequence[1])
+        .writeValue(sequence[2]))).toByteArray();
+
+    PEM pem = PEM.decode(pem("EC PRIVATE KEY", withoutPublicKey));
+    assertEquals(((ECPrivateKey) pem.privateKey).getS(), ((ECPrivateKey) full.privateKey).getS());
+    assertNull(pem.publicKey);
   }
 
   @Test
@@ -201,5 +244,9 @@ public class PEMDecoderTest {
       assertNotNull(pem.publicKey, message);
       assertEquals(pem.publicKey.getFormat(), "X.509", message);
     }
+  }
+
+  private String pem(String type, byte[] der) {
+    return "-----BEGIN " + type + "-----\n" + Base64.getMimeEncoder().encodeToString(der) + "\n-----END " + type + "-----\n";
   }
 }

@@ -441,8 +441,8 @@ public final class X509 {
           .writeValue(new DerValue(new Tag(Tag.Sequence), encodeName(issuerDn)))
           // validity SEQUENCE { notBefore, notAfter }
           .writeValue(new DerValue(new Tag(Tag.Sequence), new DerOutputStream()
-              .writeValue(encodeTime(notBefore))
-              .writeValue(encodeTime(notAfter))))
+              .writeValue(DerValue.newTime(notBefore))
+              .writeValue(DerValue.newTime(notAfter))))
           // subject Name
           .writeValue(new DerValue(new Tag(Tag.Sequence), encodeName(subjectDn)))
           // subjectPublicKeyInfo SEQUENCE { algorithm, subjectPublicKey } - already DER-encoded by JDK
@@ -451,12 +451,6 @@ public final class X509 {
       return new DerOutputStream()
           .writeValue(new DerValue(new Tag(Tag.Sequence), tbs))
           .toByteArray();
-    }
-
-    private DerValue encodeTime(Instant t) {
-      return t.isBefore(DerValue.TIME_ENCODING_BOUNDARY)
-          ? DerValue.newUTCTime(t)
-          : DerValue.newGeneralizedTime(t);
     }
 
     /**

@@ -5,8 +5,10 @@
 
 package org.lattejava.jwt.internal.der;
 
+import java.math.*;
 import java.nio.charset.*;
 import java.time.*;
+import java.util.*;
 
 import org.testng.annotations.*;
 
@@ -34,6 +36,15 @@ public class DerValueTest {
   }
 
   @Test
+  public void bitString_malformed_rejected() {
+    // Use case: a BIT STRING with no pad byte, more than 7 unused bits, or unused bits but no content is rejected
+    assertThrows(IllegalStateException.class, () -> new DerValue(Tag.BitString, new byte[0]).getBitString());
+    assertThrows(IllegalArgumentException.class, () -> new DerValue(Tag.BitString, new byte[]{8, (byte) 0xFF}).getBitString());
+    assertThrows(IllegalArgumentException.class, () -> new DerValue(Tag.BitString, new byte[]{3}).getBitString());
+    assertEquals(new DerValue(Tag.BitString, new byte[]{0}).getBitString(), "");
+  }
+
+  @Test
   public void bitString_round_trip() {
     // Use case: newBitString prepends a zero pad byte and getBitStringBytes round-trips it back.
     byte[] payload = new byte[]{(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF};
@@ -57,11 +68,8 @@ public class DerValueTest {
 
   @Test(dataProvider = "timeBoundary")
   public void chooseTimeEncoding_boundary(Instant t, int expectedTag) {
-    // Use case: 2050-01-01 boundary — strictly before -> UTCTime, on/after -> GeneralizedTime (RFC 5280 §4.1.2.5).
-    DerValue v = t.isBefore(DerValue.TIME_ENCODING_BOUNDARY)
-        ? DerValue.newUTCTime(t)
-        : DerValue.newGeneralizedTime(t);
-    assertEquals(v.tag.value, expectedTag);
+    // Use case: UTCTime covers 1950 through 2049 and GeneralizedTime everything else (RFC 5280 §4.1.2.5).
+    assertEquals(DerValue.newTime(t).tag.value, expectedTag);
   }
 
   @Test
@@ -77,12 +85,55 @@ public class DerValueTest {
   }
 
   @Test
+  public void equals_comparesTagValue() {
+    // Use case: two values built separately with the same tag and content are equal and hash alike
+    assertEquals(new DerValue(Tag.Integer, new byte[]{5}), new DerValue(Tag.Integer, new byte[]{5}));
+    assertEquals(new DerValue(Tag.Integer, new byte[]{5}).hashCode(), new DerValue(Tag.Integer, new byte[]{5}).hashCode());
+    assertNotEquals(new DerValue(Tag.Integer, new byte[]{5}), new DerValue(Tag.OctetString, new byte[]{5}));
+  }
+
+  @Test
   public void generalizedTime_format() {
     // Use case: newGeneralizedTime formats as yyyyMMddHHmmssZ and emits tag 24.
     Instant t = Instant.parse("2050-04-22T10:30:45Z");
     DerValue v = DerValue.newGeneralizedTime(t);
     assertEquals(v.tag.value, Tag.GeneralizedTime);
     assertEquals(new String(v.toByteArray(), StandardCharsets.US_ASCII), "20500422103045Z");
+  }
+
+  @Test
+  public void getOID_repeatable() throws Exception {
+    // Use case: reading the OID inside a value twice returns it twice, and reading the bytes first does not interfere
+    DerValue value = new DerValue(0xA0, new byte[]{0x06, 0x03, 0x2B, 0x65, 0x70});
+    assertEquals(value.getOID().decode(), ObjectIdentifier.EdDSA_25519);
+    assertEquals(value.getOID().decode(), ObjectIdentifier.EdDSA_25519);
+    value.toByteArray();
+    value.hashCode();
+    assertEquals(value.getOID().decode(), ObjectIdentifier.EdDSA_25519);
+  }
+
+  @Test
+  public void integer_malformed_rejected() {
+    // Use case: an INTEGER with no content bytes, or with a redundant leading 0x00 or 0xFF, is not DER (X.690 §8.3.2)
+    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[0]).getBigInteger());
+    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[0]).getPositiveBigInteger());
+    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[]{0x00, 0x05}).getBigInteger());
+    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[]{0x00, 0x00, 0x05}).getBigInteger());
+    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[]{(byte) 0xFF, (byte) 0x80}).getBigInteger());
+  }
+
+  @Test(dataProvider = "integers")
+  public void integer_minimal_accepted(String hex, int expected) throws Exception {
+    // Use case: minimally encoded INTEGERs decode, including the ones that need a leading 0x00 or 0xFF for their sign
+    assertEquals(new DerValue(Tag.Integer, HexFormat.of().parseHex(hex)).getBigInteger().intValue(), expected);
+    assertEquals(new DerValue(BigInteger.valueOf(expected)).toByteArray(), HexFormat.of().parseHex(hex));
+  }
+
+  @DataProvider(name = "integers")
+  public Object[][] integers() {
+    return new Object[][]{
+        {"00", 0}, {"7F", 127}, {"0080", 128}, {"00FF", 255}, {"0100", 256}, {"FF", -1}, {"80", -128}, {"FF7F", -129}
+    };
   }
 
   @Test
@@ -104,7 +155,11 @@ public class DerValueTest {
         // After: GeneralizedTime
         {Instant.parse("2050-01-01T00:00:01Z"), Tag.GeneralizedTime},
         // Far past (still UTC range): UTCTime
-        {Instant.parse("1970-01-01T00:00:00Z"), Tag.UTCTime}
+        {Instant.parse("1970-01-01T00:00:00Z"), Tag.UTCTime},
+        // The first UTCTime instant
+        {Instant.parse("1950-01-01T00:00:00Z"), Tag.UTCTime},
+        // Before 1950 a two-digit year would read as 20xx: GeneralizedTime
+        {Instant.parse("1949-12-31T23:59:59Z"), Tag.GeneralizedTime}
     };
   }
 
@@ -115,6 +170,13 @@ public class DerValueTest {
     DerValue v = DerValue.newUTCTime(t);
     assertEquals(v.tag.value, Tag.UTCTime);
     assertEquals(new String(v.toByteArray(), StandardCharsets.US_ASCII), "240422103045Z");
+  }
+
+  @Test
+  public void utcTime_outOfRange_rejected() {
+    // Use case: UTCTime refuses a date its two-digit year cannot represent instead of encoding 1949 as 2049
+    assertThrows(IllegalArgumentException.class, () -> DerValue.newUTCTime(Instant.parse("1949-06-01T00:00:00Z")));
+    assertThrows(IllegalArgumentException.class, () -> DerValue.newUTCTime(Instant.parse("2050-01-01T00:00:00Z")));
   }
 
   @Test
