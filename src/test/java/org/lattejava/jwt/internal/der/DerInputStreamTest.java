@@ -114,11 +114,11 @@ public class DerInputStreamTest {
 
       // Curve OID
       if (i == 0) {
-        assertEquals(sequence[2].getOID().decode(), ObjectIdentifier.ECDSA_P256);
+        assertEquals(new DerInputStream(sequence[2]).getOID().decode(), ObjectIdentifier.ECDSA_P256);
       } else if (i == 1) {
-        assertEquals(sequence[2].getOID().decode(), ObjectIdentifier.ECDSA_P384);
+        assertEquals(new DerInputStream(sequence[2]).getOID().decode(), ObjectIdentifier.ECDSA_P384);
       } else {
-        assertEquals(sequence[2].getOID().decode(), ObjectIdentifier.ECDSA_P521);
+        assertEquals(new DerInputStream(sequence[2]).getOID().decode(), ObjectIdentifier.ECDSA_P521);
       }
     }
   }

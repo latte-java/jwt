@@ -235,10 +235,10 @@ class JSONWebKeyConverter {
     if ("RSASSA-PSS".equals(sigAlgName)) {
       byte[] encodedBytes = x509Certificate.getSigAlgParams();
       try {
-        String oid = new DerInputStream(new DerInputStream(encodedBytes)
-            .getSequence()[1].toByteArray())
-            .getSequence()[1]
-            .getOID().toString();
+        // RSASSA-PSS-params: the [1] maskGenAlgorithm holds SEQUENCE { mgf1 OID, SEQUENCE { hash OID } }
+        DerValue maskGenAlgorithm = new DerInputStream(encodedBytes).getSequence()[1];
+        DerValue maskGenHash = new DerInputStream(maskGenAlgorithm).getSequence()[1];
+        String oid = new DerInputStream(maskGenHash).getOID().toString();
 
         result = switch (oid) {
           case ObjectIdentifier.SHA256 -> Algorithm.PS256;

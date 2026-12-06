@@ -98,23 +98,34 @@ public class PEMDecoderTest {
   public Object[][] malformed() throws Exception {
     byte[] ecPublicKey = PEM.decode(Paths.get("src/test/resources/ec_public_key_p_256.pem")).publicKey.getEncoded();
     byte[] trailing = Arrays.copyOf(ecPublicKey, ecPublicKey.length + 1);
+
+    // A valid RSA public key whose two INTEGERs carry the context-specific [2] tag. Only the tag check can reject it.
+    RSAPublicKey rsaPublicKey = (RSAPublicKey) PEM.decode(Paths.get("src/test/resources/rsa_public_key_2048.pem")).publicKey;
+    byte[] contextSpecificIntegers = new DerOutputStream().writeValue(new DerValue(Tag.Sequence, new DerOutputStream()
+        .writeValue(new DerValue(0x82, rsaPublicKey.getModulus().toByteArray()))
+        .writeValue(new DerValue(0x82, rsaPublicKey.getPublicExponent().toByteArray())))).toByteArray();
+
     return new Object[][]{
-        {"SPKI with a 2 GB inner length", pem("PUBLIC KEY", HexFormat.of().parseHex("300604847FFFFFFF"))},
-        {"SPKI with data after the outer SEQUENCE", pem("PUBLIC KEY", trailing)},
-        {"PKCS#1 public key with empty INTEGERs", pem("RSA PUBLIC KEY", HexFormat.of().parseHex("300402000200"))},
-        {"PKCS#1 public key with context-specific [2] tags", pem("RSA PUBLIC KEY", HexFormat.of().parseHex("3006820105820103"))},
-        {"PKCS#1 private key with empty INTEGERs", pem("RSA PRIVATE KEY", HexFormat.of().parseHex("3012020002000200020002000200020002000200"))},
-        {"PKCS#1 private key with OCTET STRING values", pem("RSA PRIVATE KEY", HexFormat.of().parseHex("301B020100" + "040101".repeat(8)))},
-        {"EC private key with an empty SEQUENCE", pem("EC PRIVATE KEY", HexFormat.of().parseHex("3000"))},
-        {"EC private key with an empty version INTEGER", pem("EC PRIVATE KEY", HexFormat.of().parseHex("30050200040100"))},
+        {"SPKI with a 2 GB inner length", pem("PUBLIC KEY", HexFormat.of().parseHex("300604847FFFFFFF")), "DER length [2147483647] exceeds the [0] bytes available"},
+        {"SPKI with data after the outer SEQUENCE", pem("PUBLIC KEY", trailing), "Found [1] unexpected bytes after the DER SEQUENCE"},
+        {"PKCS#1 public key with empty INTEGERs", pem("RSA PUBLIC KEY", HexFormat.of().parseHex("300402000200")), "Expected at least [1] INTEGER content byte but found [0]"},
+        {"PKCS#1 public key with context-specific [2] tags", pem("RSA PUBLIC KEY", contextSpecificIntegers), "Expected PKCS#1 public key DER sequence format [Integer | Integer]"},
+        {"PKCS#1 private key with empty INTEGERs", pem("RSA PRIVATE KEY", HexFormat.of().parseHex("3012020002000200020002000200020002000200")), "Expected at least [1] INTEGER content byte but found [0]"},
+        {"PKCS#1 private key with OCTET STRING values", pem("RSA PRIVATE KEY", HexFormat.of().parseHex("301B020100" + "040101".repeat(8))), "Expected PKCS#1 private key DER sequence of [9] INTEGER values"},
+        {"EC private key with an empty SEQUENCE", pem("EC PRIVATE KEY", HexFormat.of().parseHex("3000")), "Expected EC private key DER sequence format [Integer | OctetString | [0] | [1]]"},
+        {"EC private key with an empty version INTEGER", pem("EC PRIVATE KEY", HexFormat.of().parseHex("30050200040100")), "Expected at least [1] INTEGER content byte but found [0]"},
+        {"EC private key with an OCTET STRING in place of [0]", pem("EC PRIVATE KEY", HexFormat.of().parseHex("3009020101040100040100")), "EC private key does not contain the curve identifier required to convert to PKCS#8 format"},
     };
   }
 
   @Test(dataProvider = "malformed")
-  public void malformed_rejected(String description, String pem) {
+  public void malformed_rejected(String description, String pem, String expectedMessage) {
     // Use case: malformed DER inside a PEM fails with PEMDecoderException, never with an OutOfMemoryError,
-    // ArrayIndexOutOfBoundsException, or NumberFormatException, and never decodes to a key
-    assertThrows(description, PEMDecoderException.class, () -> PEM.decode(pem));
+    // ArrayIndexOutOfBoundsException, or NumberFormatException, and never decodes to a key. The message names the check
+    // that rejected it, so a key the JCA would also refuse cannot pass for a different reason.
+    PEMDecoderException e = expectThrows(PEMDecoderException.class, () -> PEM.decode(pem));
+    Throwable source = e.getCause() != null ? e.getCause() : e;
+    assertEquals(source.getMessage(), expectedMessage, description);
   }
 
   @Test

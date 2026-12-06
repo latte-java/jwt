@@ -42,7 +42,7 @@ public class PEMDecoder {
 
   private static Instant decodeTime(DerValue v) {
     String s = new String(v.toByteArray(), StandardCharsets.US_ASCII);
-    if (v.tag.value == Tag.UTCTime) {
+    if (v.tag.is(Tag.UTCTime)) {
       DateTimeFormatter f = DateTimeFormatter.ofPattern("yyMMddHHmmss'Z'");
       LocalDateTime ldt = LocalDateTime.parse(s, f);
       // 2-digit year: 50-99 -> 1950-1999, 00-49 -> 2000-2049 (X.690 §11.8)
@@ -51,7 +51,7 @@ public class PEMDecoder {
         ldt = ldt.withYear(year - 100);
       }
       return ldt.toInstant(ZoneOffset.UTC);
-    } else if (v.tag.value == Tag.GeneralizedTime) {
+    } else if (v.tag.is(Tag.GeneralizedTime)) {
       DateTimeFormatter f = DateTimeFormatter.ofPattern("yyyyMMddHHmmss'Z'");
       return LocalDateTime.parse(s, f).toInstant(ZoneOffset.UTC);
     }
@@ -189,11 +189,11 @@ public class PEMDecoder {
     }
   }
 
-  private PEM decode_EC_privateKey(String encodedKey) throws IOException, NoSuchAlgorithmException, InvalidKeySpecException {
+  private PEM decode_EC_privateKey(String encodedKey) throws IOException, NoSuchAlgorithmException, InvalidKeyException, InvalidKeySpecException {
     byte[] bytes = getKeyBytes(encodedKey, EC_PRIVATE_KEY_PREFIX, EC_PRIVATE_KEY_SUFFIX);
     DerValue[] sequence = readSequence(bytes);
     if (sequence.length < 2 || !sequence[0].tag.is(Tag.Integer) || !sequence[1].tag.is(Tag.OctetString)) {
-      throw new InvalidKeySpecException("Expected EC private key DER sequence format [Integer | OctetString | [0] | [1]]");
+      throw new InvalidKeyException("Expected EC private key DER sequence format [Integer | OctetString | [0] | [1]]");
     }
 
     BigInteger version = sequence[0].getBigInteger();
@@ -232,17 +232,13 @@ public class PEMDecoder {
     //   parameters      ANY DEFINED BY algorithm OPTIONAL
     // }
 
-    if (sequence.length == 2) {
-      // This is an EC encoded key w/out the context specific values [0] or [1] - this means we don't
+    if (sequence.length == 2 || sequence[2].tag.rawByte != (byte) 0xA0) {
+      // This is an EC encoded key w/out the context specific [0] parameters - this means we don't
       // have enough information to build a PKCS#8 key.
       throw new PEMDecoderException("EC private key does not contain the curve identifier required to convert to PKCS#8 format");
     }
 
-    if (sequence[2].tag.rawByte != (byte) 0xA0) {
-      throw new InvalidKeySpecException("EC private key does not contain the curve identifier required to convert to PKCS#8 format");
-    }
-
-    ObjectIdentifier curveOID = sequence[2].getOID();
+    ObjectIdentifier curveOID = new DerInputStream(sequence[2]).getOID();
     DerOutputStream pkcs_8 = new DerOutputStream()
         .writeValue(new DerValue(Tag.Sequence, new DerOutputStream()
             .writeValue(new DerValue(BigInteger.valueOf(0))) // Always version 0
@@ -259,7 +255,7 @@ public class PEMDecoder {
     }
 
     if (sequence[3].tag.rawByte != (byte) 0xA1) {
-      throw new InvalidKeySpecException("Expected the EC private key [1] publicKey field");
+      throw new InvalidKeyException("Expected the EC private key [1] publicKey field");
     }
 
     DerValue bitString = new DerInputStream(sequence[3]).readDerValue();
@@ -267,7 +263,7 @@ public class PEMDecoder {
     return new PEM(privateKey, publicKey);
   }
 
-  private PEM decode_PKCS_1_Private(String encodedKey) throws IOException, NoSuchAlgorithmException, InvalidKeySpecException {
+  private PEM decode_PKCS_1_Private(String encodedKey) throws IOException, NoSuchAlgorithmException, InvalidKeyException, InvalidKeySpecException {
     byte[] bytes = getKeyBytes(encodedKey, PKCS_1_PRIVATE_KEY_PREFIX, PKCS_1_PRIVATE_KEY_SUFFIX);
     DerValue[] sequence = readSequence(bytes);
 
@@ -294,7 +290,7 @@ public class PEMDecoder {
 
     for (int i = 0; i < 9; i++) {
       if (!sequence[i].tag.is(Tag.Integer)) {
-        throw new InvalidKeySpecException("Expected PKCS#1 private key DER sequence of [9] INTEGER values");
+        throw new InvalidKeyException("Expected PKCS#1 private key DER sequence of [9] INTEGER values");
       }
     }
 

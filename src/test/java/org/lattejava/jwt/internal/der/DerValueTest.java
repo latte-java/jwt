@@ -29,23 +29,35 @@ public class DerValueTest {
   }
 
   @Test
-  public void bitString_nonZeroPad_rejected() {
-    // Use case: getBitStringBytes rejects non-zero pad byte.
-    DerValue v = new DerValue(Tag.BitString, new byte[]{0x03, 0x06});
-    assertThrows(IllegalArgumentException.class, v::getBitStringBytes);
-  }
-
-  @Test
-  public void bitString_malformed_rejected() {
-    // Use case: a BIT STRING with no pad byte, more than 7 unused bits, or unused bits but no content is rejected
-    assertThrows(IllegalStateException.class, () -> new DerValue(Tag.BitString, new byte[0]).getBitString());
-    assertThrows(IllegalArgumentException.class, () -> new DerValue(Tag.BitString, new byte[]{8, (byte) 0xFF}).getBitString());
-    assertThrows(IllegalArgumentException.class, () -> new DerValue(Tag.BitString, new byte[]{3}).getBitString());
+  public void bitString_malformed_rejected() throws Exception {
+    // Use case: a BIT STRING with no pad byte, more than 7 unused bits, or unused bits but no content is rejected with
+    // the same checked exception as any other malformed DER
+    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.BitString, new byte[0]).getBitString());
+    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.BitString, new byte[0]).getBitStringBytes());
+    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.BitString, new byte[]{8, (byte) 0xFF}).getBitString());
+    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.BitString, new byte[]{3}).getBitString());
     assertEquals(new DerValue(Tag.BitString, new byte[]{0}).getBitString(), "");
   }
 
   @Test
-  public void bitString_round_trip() {
+  public void bitString_nonZeroPad_rejected() {
+    // Use case: getBitStringBytes rejects non-zero pad byte.
+    DerValue v = new DerValue(Tag.BitString, new byte[]{0x03, 0x06});
+    assertThrows(DerDecodingException.class, v::getBitStringBytes);
+  }
+
+  @Test
+  public void bitString_otherTagClass_notBitString() throws Exception {
+    // Use case: a context-specific [3] or a constructed BIT STRING shares the tag number but is not a DER BIT STRING
+    for (int tag : new int[]{0x83, 0x23}) {
+      DerValue v = new DerValue(tag, new byte[]{0x00, (byte) 0xF0});
+      assertNull(v.getBitString());
+      assertThrows(IllegalStateException.class, v::getBitStringBytes);
+    }
+  }
+
+  @Test
+  public void bitString_round_trip() throws Exception {
     // Use case: newBitString prepends a zero pad byte and getBitStringBytes round-trips it back.
     byte[] payload = new byte[]{(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF};
     DerValue v = DerValue.newBitString(payload);
@@ -102,21 +114,9 @@ public class DerValueTest {
   }
 
   @Test
-  public void getOID_repeatable() throws Exception {
-    // Use case: reading the OID inside a value twice returns it twice, and reading the bytes first does not interfere
-    DerValue value = new DerValue(0xA0, new byte[]{0x06, 0x03, 0x2B, 0x65, 0x70});
-    assertEquals(value.getOID().decode(), ObjectIdentifier.EdDSA_25519);
-    assertEquals(value.getOID().decode(), ObjectIdentifier.EdDSA_25519);
-    value.toByteArray();
-    value.hashCode();
-    assertEquals(value.getOID().decode(), ObjectIdentifier.EdDSA_25519);
-  }
-
-  @Test
   public void integer_malformed_rejected() {
     // Use case: an INTEGER with no content bytes, or with a redundant leading 0x00 or 0xFF, is not DER (X.690 §8.3.2)
     assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[0]).getBigInteger());
-    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[0]).getPositiveBigInteger());
     assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[]{0x00, 0x05}).getBigInteger());
     assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[]{0x00, 0x00, 0x05}).getBigInteger());
     assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[]{(byte) 0xFF, (byte) 0x80}).getBigInteger());
@@ -185,5 +185,17 @@ public class DerValueTest {
     DerValue v = DerValue.newUTF8String("naïve\u4e2d");
     assertEquals(v.tag.value, Tag.UTFString);
     assertEquals(v.toByteArray(), "naïve\u4e2d".getBytes(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  public void value_hasNoCursor() throws Exception {
+    // Use case: a value has no read position, so each stream opened on it starts at its first byte, whatever was read
+    // from it before
+    DerValue value = new DerValue(0xA0, new byte[]{0x06, 0x03, 0x2B, 0x65, 0x70});
+    assertEquals(new DerInputStream(value).getOID().decode(), ObjectIdentifier.EdDSA_25519);
+    value.toByteArray();
+    value.hashCode();
+    assertEquals(value, new DerValue(0xA0, new byte[]{0x06, 0x03, 0x2B, 0x65, 0x70}));
+    assertEquals(new DerInputStream(value).getOID().decode(), ObjectIdentifier.EdDSA_25519);
   }
 }

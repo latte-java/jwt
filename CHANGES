@@ -31,5 +31,8 @@ Changes in 1.0.0
  * JWK thumbprints throw IllegalArgumentException when a required member is missing instead of hashing a null.
  * JSONWebKey.from(Certificate) throws JSONWebKeyException when the provider cannot read the certificate's public key
    instead of a NullPointerException.
- * DerValue.getOID, DerInputStream.toByteArray, equals, and hashCode no longer move the read position, and equals and
-   hashCode agree for DerValue, DerInputStream, and ObjectIdentifier.
+ * DerValue no longer has a read position. DerValue.getOID is removed, read a nested value through a DerInputStream.
+   DerInputStream.toByteArray, equals, and hashCode no longer move the read position, and equals and hashCode agree
+   for DerValue, DerInputStream, and ObjectIdentifier.
+ * DerValue.getBitString and getBitStringBytes compare the whole tag byte and throw DerDecodingException for malformed
+   content. DerValue.getPositiveBigInteger is removed.

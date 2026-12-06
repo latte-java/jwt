@@ -16,7 +16,6 @@
 
 package org.lattejava.jwt.internal.der;
 
-import java.io.*;
 import java.math.*;
 import java.nio.charset.*;
 import java.time.*;
@@ -178,11 +177,10 @@ public class DerValue {
    * Read the content as an INTEGER. DER (X.690 §8.3.2) requires at least one content byte and the minimal two's
    * complement encoding, so a leading byte that only repeats the sign of the next byte is rejected.
    *
-   * @param signed true to read two's complement, false to read the bytes as an unsigned magnitude.
    * @return the integer.
    * @throws DerDecodingException if the content is empty or not minimally encoded.
    */
-  public BigInteger getBigInteger(boolean signed) throws DerDecodingException {
+  public BigInteger getBigInteger() throws DerDecodingException {
     byte[] bytes = value.toByteArray();
     if (bytes.length == 0) {
       throw new DerDecodingException("Expected at least [1] INTEGER content byte but found [0]");
@@ -193,27 +191,29 @@ public class DerValue {
       throw new DerDecodingException("INTEGER is not minimally encoded");
     }
 
-    return signed ? new BigInteger(bytes) : new BigInteger(1, bytes);
+    return new BigInteger(bytes);
   }
 
-  public BigInteger getBigInteger() throws DerDecodingException {
-    return getBigInteger(true);
-  }
-
-  public String getBitString() {
-    if (tag.value != Tag.BitString) {
+  /**
+   * Read the BIT STRING content as a string of {@code 0} and {@code 1} characters, leaving out the unused bits.
+   *
+   * @return the bits, or null if this DerValue is not a universal primitive BIT STRING.
+   * @throws DerDecodingException if the content has no pad byte or an invalid unused bit count.
+   */
+  public String getBitString() throws DerDecodingException {
+    if (!tag.is(Tag.BitString)) {
       return null;
     }
 
     StringBuilder sb = new StringBuilder();
     byte[] bytes = value.toByteArray();
     if (bytes.length == 0) {
-      throw new IllegalStateException("Empty BIT STRING value, missing pad byte");
+      throw new DerDecodingException("Empty BIT STRING value, missing pad byte");
     }
 
     // X.690 §8.6.2.2 and §8.6.2.3: at most 7 unused bits, and none when there are no content bytes
     if (bytes[0] < 0 || bytes[0] > 7 || (bytes.length == 1 && bytes[0] != 0)) {
-      throw new IllegalArgumentException("Invalid BIT STRING unused bit count [" + bytes[0] + "]");
+      throw new DerDecodingException("Invalid BIT STRING unused bit count [" + bytes[0] + "]");
     }
 
     // Strip off the ignore byte and decode the Bit String
@@ -236,20 +236,23 @@ public class DerValue {
    * must ensure the bit string encodes whole bytes only (the pad byte must be 0).
    *
    * @return the raw bytes (without pad byte)
-   * @throws IllegalStateException    if this DerValue is not a BIT STRING
-   * @throws IllegalArgumentException if the leading pad byte is non-zero
+   * @throws DerDecodingException  if the content has no pad byte or the pad byte is non-zero
+   * @throws IllegalStateException if this DerValue is not a universal primitive BIT STRING
    */
-  public byte[] getBitStringBytes() {
-    if (tag.value != Tag.BitString) {
+  public byte[] getBitStringBytes() throws DerDecodingException {
+    if (!tag.is(Tag.BitString)) {
       throw new IllegalStateException("Expected BIT STRING but found tag [" + tag + "]");
     }
+
     byte[] bytes = value.toByteArray();
     if (bytes.length == 0) {
-      throw new IllegalStateException("Empty BIT STRING value, missing pad byte");
+      throw new DerDecodingException("Empty BIT STRING value, missing pad byte");
     }
+
     if (bytes[0] != 0) {
-      throw new IllegalArgumentException("Expected BIT STRING with whole-byte content but found [" + bytes[0] + "] unused bits");
+      throw new DerDecodingException("Expected BIT STRING with whole-byte content but found [" + bytes[0] + "] unused bits");
     }
+
     byte[] out = new byte[bytes.length - 1];
     System.arraycopy(bytes, 1, out, 0, out.length);
     return out;
@@ -257,15 +260,6 @@ public class DerValue {
 
   public int getLength() {
     return value.length;
-  }
-
-  public ObjectIdentifier getOID() throws IOException {
-    // A fresh stream each call, so reading the OID does not move this value's cursor
-    return new DerInputStream(value.toByteArray()).getOID();
-  }
-
-  public BigInteger getPositiveBigInteger() throws DerDecodingException {
-    return getBigInteger(false);
   }
 
   @Override
