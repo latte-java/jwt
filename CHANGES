@@ -4,6 +4,31 @@ Changes in 1.0.0
 
  * Initial release.
 
+ Breaking changes
+
+ * Java 25 is required. ML-DSA needs the FIPS 204 provider that ships in JDK 24 and later.
+
+ New features
+
+ * ML-DSA-44, ML-DSA-65, and ML-DSA-87 signatures (FIPS 204, RFC 9964), with Algorithm.ML_DSA_44/65/87, MLDSASigner,
+   MLDSAVerifier, and KeyPairs.generateMLDSA_44/65/87.
+ * The AKP JWK key type (RFC 9964): alg selects the parameter set, pub is the raw public key, and priv is the 32-byte
+   seed. Thumbprints use alg, kty, and pub.
+ * ML-DSA PEM keys (RFC 9881): PKCS#8 private keys in the seed, expandedKey, and both forms, and SPKI public keys.
+
+ ML-DSA hardening
+
+ * A JWK priv must be exactly 32 bytes and must derive the pub it is paired with.
+ * The public key is derived from the seed through the provider's ML-DSA KeyPairGenerator, fed a SecureRandom that
+   allows one 32-byte read and throws on any other use. Each provider must reproduce the all-zero-seed public keys for
+   all three parameter sets before it is used.
+ * RFC 9881 parsing requires absent AlgorithmIdentifier parameters, the exact private key CHOICE tags, and no trailing
+   data. The optional publicKey field of a v2 OneAsymmetricKey is ignored; the public key always comes from the seed.
+ * MLDSAVerifier rejects an SPKI BIT STRING with unused bits. The JDK accepts one and verifies against a truncated key.
+ * Malformed ML-DSA keys fail with PEMDecoderException or JSONWebKeyParserException instead of IllegalArgumentException
+   or IllegalStateException, and seed copies are zeroed after use.
+ * Explicit PEM imports, so the library compiles on JDK 26, which adds java.security.PEM.
+
  Security fixes
 
  * DER parsing checks every length against the bytes that remain before allocating or copying. A 9-byte PEM with a
