@@ -39,6 +39,14 @@ public class MLDSAVerifier implements Verifier {
         ? MLDSAFamily.algorithmForKey(publicKey)
         : MLDSAFamily.assertKeyMatchesAlgorithm(publicKey, requested);
     this.signatureLength = MLDSAKeys.signatureLength(algorithm.name());
+
+    // The JDK accepts an encoding with unused bits in the BIT STRING and verifies against a truncated key, so require
+    // the raw key to be whole bytes of the parameter set's exact length.
+    try {
+      MLDSAKeys.rawPublicKey(publicKey);
+    } catch (IllegalArgumentException e) {
+      throw new InvalidKeyTypeException("Invalid [" + algorithm.name() + "] public key encoding", e);
+    }
   }
 
   /**

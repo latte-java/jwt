@@ -29,6 +29,7 @@ import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.*;
 import org.lattejava.jwt.internal.der.*;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEM;
 
 import static org.lattejava.jwt.jwks.JWKUtils.*;
 
@@ -133,11 +134,13 @@ class JSONWebKeyConverter {
       }
 
       b.alg(Algorithm.of(parameterSet));
-      b.priv(Base64URL.encodeToString(seed));
       try {
+        b.priv(Base64URL.encodeToString(seed));
         b.pub(Base64URL.encodeToString(MLDSAKeys.rawPublicKey(MLDSAKeys.derivePublicKey(parameterSet, seed))));
       } catch (RuntimeException e) {
         throw new JSONWebKeyException("Failed to derive the [" + parameterSet + "] public key", e);
+      } finally {
+        Arrays.fill(seed, (byte) 0);
       }
     }
 
@@ -200,7 +203,8 @@ class JSONWebKeyConverter {
    */
   JSONWebKey build(Certificate certificate) {
     Objects.requireNonNull(certificate);
-    // A provider that serves the certificate but does not support the subject key's algorithm returns null here
+    // A provider that serves the certificate but does not support the subject key's algorithm returns null here, as
+    // BC-FIPS does for an ML-DSA subject key.
     PublicKey publicKey = certificate.getPublicKey();
     if (publicKey == null) {
       throw new JSONWebKeyException("Unable to read the certificate's public key, the provider may not support its algorithm");

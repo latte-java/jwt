@@ -19,6 +19,7 @@ package org.lattejava.jwt;
 import java.security.*;
 
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEM;
 
 /**
  * Static factories for generating asymmetric {@link KeyPair} values for use with JWT signing schemes.

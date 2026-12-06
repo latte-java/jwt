@@ -98,6 +98,8 @@ public class JWKThumbprintTest {
   @DataProvider(name = "missingRequiredMember")
   public Object[][] missingRequiredMember() {
     return new Object[][]{
+        {JSONWebKey.builder().kty(KeyType.AKP).pub("AAAA").build(), "alg"},
+        {JSONWebKey.builder().kty(KeyType.AKP).alg(Algorithm.ML_DSA_44).build(), "pub"},
         {JSONWebKey.builder().kty(KeyType.EC).crv("P-256").x("MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4").build(), "y"},
         {JSONWebKey.builder().kty(KeyType.EC).x("MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4").y("4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM").build(), "crv"},
         {JSONWebKey.builder().kty(KeyType.OKP).crv("Ed25519").build(), "x"},

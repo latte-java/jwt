@@ -10,6 +10,7 @@ import java.math.*;
 import java.security.*;
 import java.security.spec.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 import org.lattejava.jwt.internal.der.*;
 
@@ -34,13 +35,19 @@ public final class MLDSAKeys {
   public static final int SEED_LENGTH = 32;
   private static final Map<String, ParameterSet> BY_NAME;
   private static final Map<String, ParameterSet> BY_OID;
+  private static final Set<String> VERIFIED_PROVIDERS = ConcurrentHashMap.newKeySet();
 
   static {
-    // Sizes per FIPS 204 Table 2; OIDs per RFC 9881 §2.
+    // Sizes per FIPS 204 Table 2; OIDs per RFC 9881 §2. The last value is the SHA-256 of the raw public key that
+    // ML-DSA.KeyGen produces from the all-zero seed. The ML-DSA-44 and ML-DSA-65 values match the RFC 9964 Appendix A.1
+    // JWK examples, and the ML-DSA-87 value matches the RFC 9964 Appendix A.1 COSE example's key thumbprint.
     List<ParameterSet> all = List.of(
-        new ParameterSet("ML-DSA-44", ObjectIdentifier.ML_DSA_44, 1312, 2420),
-        new ParameterSet("ML-DSA-65", ObjectIdentifier.ML_DSA_65, 1952, 3309),
-        new ParameterSet("ML-DSA-87", ObjectIdentifier.ML_DSA_87, 2592, 4627)
+        new ParameterSet("ML-DSA-44", ObjectIdentifier.ML_DSA_44, 1312, 2420,
+            "eb4e7302842153b0fa19e8620739ad258af4929c26dd89079a7ec7d4282208e1"),
+        new ParameterSet("ML-DSA-65", ObjectIdentifier.ML_DSA_65, 1952, 3309,
+            "085ba380ff386dd52e42349c6eb88489d6058ea541a4e3fb0dce9a3fd1f7a911"),
+        new ParameterSet("ML-DSA-87", ObjectIdentifier.ML_DSA_87, 2592, 4627,
+            "1d4a461707fc50a7ec93a9c02454778a8b82321ca460eea345e7bbfaff38a3aa")
     );
     Map<String, ParameterSet> byName = new HashMap<>();
     Map<String, ParameterSet> byOID = new HashMap<>();
@@ -60,15 +67,18 @@ public final class MLDSAKeys {
    * supplied as its only randomness. FIPS 204 Algorithm 1 draws exactly one 32-byte value from the RBG and hands it to
    * {@code ML-DSA.KeyGen_internal}, so the result is the deterministic key pair for that seed.
    *
-   * <p>The supplied {@link SecureRandom} refuses any request other than a single 32-byte read, and the method fails if
-   * the provider never asks for randomness. Either case means the provider is not running FIPS 204 Algorithm 1 as
-   * specified, and a public key produced that way would not belong to the seed.</p>
+   * <p>The supplied {@link SecureRandom} refuses any request other than a single 32-byte read, including
+   * {@code generateSeed}, {@code reseed}, and {@code setSeed}, and the method fails if the provider never asks for
+   * randomness. Either case means the provider is not running FIPS 204 Algorithm 1 as specified, and a public key
+   * produced that way would not belong to the seed. Before a provider's key generator is trusted for the first time, it
+   * must also reproduce the known public key for the all-zero seed of every parameter set.</p>
    *
    * @param parameterSet the parameter set name, e.g. {@code "ML-DSA-65"}
    * @param seed         the 32-byte private key seed
    * @return the public key matching the seed
    * @throws IllegalArgumentException if the parameter set is unknown or the seed is not 32 bytes
-   * @throws IllegalStateException    if the provider does not consume the seed exactly as FIPS 204 Algorithm 1 does
+   * @throws IllegalStateException    if the provider does not consume the seed exactly as FIPS 204 Algorithm 1 does, or
+   *                                  fails the known-answer test
    */
   public static PublicKey derivePublicKey(String parameterSet, byte[] seed) {
     ParameterSet set = requireParameterSet(parameterSet);
@@ -77,18 +87,46 @@ public final class MLDSAKeys {
       throw new IllegalArgumentException("Expected an ML-DSA seed of [" + SEED_LENGTH + "] bytes but found [" + seed.length + "]");
     }
 
-    SeedRandom random = new SeedRandom(seed);
+    KeyPairGenerator generator;
     try {
-      KeyPairGenerator generator = KeyPairGenerator.getInstance(set.name());
-      generator.initialize(new NamedParameterSpec(set.name()), random);
-      PublicKey publicKey = generator.generateKeyPair().getPublic();
-      if (random.reads != 1) {
-        throw new IllegalStateException("Expected the ML-DSA key generator to read the seed exactly once but it read [" + random.reads + "] times");
-      }
-      return publicKey;
-    } catch (InvalidAlgorithmParameterException | NoSuchAlgorithmException e) {
+      generator = KeyPairGenerator.getInstance(set.name());
+    } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("Unable to derive the public key for [" + set.name() + "]", e);
     }
+
+    requireKnownAnswers(generator.getProvider());
+    return generate(generator, set, seed);
+  }
+
+  /**
+   * Derive the public key for an ML-DSA private key seed using a specific provider's key generator, with the same seed
+   * and known-answer checks as {@link #derivePublicKey(String, byte[])}.
+   *
+   * @param parameterSet the parameter set name, e.g. {@code "ML-DSA-65"}
+   * @param seed         the 32-byte private key seed
+   * @param provider     the provider whose ML-DSA key generator to use
+   * @return the public key matching the seed
+   * @throws IllegalArgumentException if the parameter set is unknown or the seed is not 32 bytes
+   * @throws IllegalStateException    if the provider has no generator for the parameter set, does not consume the seed
+   *                                  exactly as FIPS 204 Algorithm 1 does, or fails the known-answer test
+   */
+  public static PublicKey derivePublicKey(String parameterSet, byte[] seed, Provider provider) {
+    ParameterSet set = requireParameterSet(parameterSet);
+    Objects.requireNonNull(seed, "seed");
+    Objects.requireNonNull(provider, "provider");
+    if (seed.length != SEED_LENGTH) {
+      throw new IllegalArgumentException("Expected an ML-DSA seed of [" + SEED_LENGTH + "] bytes but found [" + seed.length + "]");
+    }
+
+    KeyPairGenerator generator;
+    try {
+      generator = KeyPairGenerator.getInstance(set.name(), provider);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("The [" + provider.getName() + "] provider does not support [" + set.name() + "] key generation", e);
+    }
+
+    requireKnownAnswers(provider);
+    return generate(generator, set, seed);
   }
 
   /**
@@ -154,13 +192,15 @@ public final class MLDSAKeys {
       throw new IllegalArgumentException("Expected an ML-DSA seed of [" + SEED_LENGTH + "] bytes but found [" + seed.length + "]");
     }
 
+    byte[] choice = null;
+    byte[] pkcs8 = null;
     try {
       // OneAsymmetricKey ::= SEQUENCE { version INTEGER (0), privateKeyAlgorithm AlgorithmIdentifier, privateKey OCTET STRING }
       // where privateKey wraps the ML-DSA-PrivateKey CHOICE, here the seed alternative: seed [0] IMPLICIT OCTET STRING (SIZE (32))
-      byte[] choice = new DerOutputStream()
+      choice = new DerOutputStream()
           .writeValue(new DerValue(0x80, seed))
           .toByteArray();
-      byte[] pkcs8 = new DerOutputStream()
+      pkcs8 = new DerOutputStream()
           .writeValue(new DerValue(Tag.Sequence, new DerOutputStream()
               .writeValue(new DerValue(BigInteger.ZERO))
               .writeValue(algorithmIdentifier(set))
@@ -169,6 +209,14 @@ public final class MLDSAKeys {
       return KeyFactory.getInstance("ML-DSA").generatePrivate(new PKCS8EncodedKeySpec(pkcs8));
     } catch (IOException | InvalidKeySpecException | NoSuchAlgorithmException e) {
       throw new IllegalArgumentException("Unable to build an [" + set.name() + "] private key from the seed", e);
+    } finally {
+      // The seed is copied into both buffers; the provider's key keeps its own copy.
+      if (choice != null) {
+        Arrays.fill(choice, (byte) 0);
+      }
+      if (pkcs8 != null) {
+        Arrays.fill(pkcs8, (byte) 0);
+      }
     }
   }
 
@@ -257,19 +305,25 @@ public final class MLDSAKeys {
         throw new IllegalArgumentException("Expected a PKCS#8 PrivateKeyInfo for the [" + set.name() + "] private key");
       }
 
-      DerValue choice = new DerInputStream(sequence[2].toByteArray()).readDerValue();
+      DerInputStream privateKeyStream = new DerInputStream(sequence[2].toByteArray());
+      DerValue choice = privateKeyStream.readDerValue();
+      if (privateKeyStream.data.available() != 0) {
+        throw new IllegalArgumentException("Unexpected trailing data after the [" + set.name() + "] private key");
+      }
+
+      // Compare the full tag byte: the CHOICE alternatives differ only in class and constructed bits.
       byte[] seed;
       if (choice.tag.rawByte == (byte) 0x80) {
         // seed [0] IMPLICIT OCTET STRING
         seed = choice.toByteArray();
-      } else if (choice.tag.is(Tag.Sequence)) {
+      } else if (choice.tag.rawByte == (byte) 0x30) {
         // both SEQUENCE { seed OCTET STRING, expandedKey OCTET STRING }
         DerValue[] both = new DerInputStream(new DerOutputStream().writeValue(choice).toByteArray()).getSequence();
-        if (both.length != 2 || !both[0].tag.is(Tag.OctetString)) {
+        if (both.length != 2 || both[0].tag.rawByte != (byte) 0x04 || both[1].tag.rawByte != (byte) 0x04) {
           throw new IllegalArgumentException("Expected the [both] form of the [" + set.name() + "] private key to be [OCTET STRING, OCTET STRING]");
         }
         seed = both[0].toByteArray();
-      } else if (choice.tag.is(Tag.OctetString)) {
+      } else if (choice.tag.rawByte == (byte) 0x04) {
         // expandedKey OCTET STRING
         return null;
       } else {
@@ -304,6 +358,55 @@ public final class MLDSAKeys {
     }
   }
 
+  /**
+   * Run one key generation with the seed as the generator's only randomness, and confirm the generator read it exactly
+   * once.
+   */
+  private static PublicKey generate(KeyPairGenerator generator, ParameterSet set, byte[] seed) {
+    SeedSpi spi = new SeedSpi(seed);
+    try {
+      // SecureRandom's SPI constructor is protected; the anonymous subclass routes every SecureRandom method to the SPI.
+      generator.initialize(new NamedParameterSpec(set.name()), new SecureRandom(spi, null) {
+      });
+      PublicKey publicKey = generator.generateKeyPair().getPublic();
+      if (spi.reads != 1) {
+        throw new IllegalStateException("Expected the ML-DSA key generator to read the seed exactly once but it read [" + spi.reads + "] times");
+      }
+      return publicKey;
+    } catch (InvalidAlgorithmParameterException e) {
+      throw new IllegalStateException("Unable to derive the public key for [" + set.name() + "]", e);
+    } finally {
+      spi.clear();
+    }
+  }
+
+  /**
+   * Confirm, once per provider, that the provider's key generator reproduces the known public key for the all-zero seed
+   * of every parameter set. A provider that reads the seed but does not run FIPS 204 ML-DSA.KeyGen_internal on it, such
+   * as one built on a draft of the standard, fails here instead of producing public keys that do not match their seeds.
+   */
+  private static void requireKnownAnswers(Provider provider) {
+    if (VERIFIED_PROVIDERS.contains(provider.getName())) {
+      return;
+    }
+
+    for (ParameterSet set : BY_NAME.values()) {
+      byte[] digest;
+      try {
+        PublicKey publicKey = generate(KeyPairGenerator.getInstance(set.name(), provider), set, new byte[SEED_LENGTH]);
+        digest = MessageDigest.getInstance("SHA-256").digest(rawPublicKey(publicKey));
+      } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException("The [" + provider.getName() + "] provider does not support [" + set.name() + "] key generation", e);
+      }
+
+      if (!MessageDigest.isEqual(digest, HexFormat.of().parseHex(set.zeroSeedPublicKeySHA256()))) {
+        throw new IllegalStateException("The [" + provider.getName() + "] ML-DSA key generator failed the [" + set.name() + "] known-answer test");
+      }
+    }
+
+    VERIFIED_PROVIDERS.add(provider.getName());
+  }
+
   private static ParameterSet requireParameterSet(String name) {
     ParameterSet set = name == null ? null : BY_NAME.get(name);
     if (set == null) {
@@ -312,27 +415,44 @@ public final class MLDSAKeys {
     return set;
   }
 
-  private record ParameterSet(String name, String oid, int publicKeyLength, int signatureLength) {
+  private record ParameterSet(String name, String oid, int publicKeyLength, int signatureLength,
+                              String zeroSeedPublicKeySHA256) {
   }
 
   /**
-   * A {@link SecureRandom} that returns the supplied seed for a single 32-byte request and refuses anything else.
+   * A {@link SecureRandomSpi} that returns the supplied seed for a single 32-byte request and refuses everything else,
+   * including {@code generateSeed}, {@code reseed}, and {@code setSeed}, so no other source of randomness can reach the
+   * key generator.
    */
-  private static final class SeedRandom extends SecureRandom {
+  private static final class SeedSpi extends SecureRandomSpi {
     private final byte[] seed;
     private int reads;
 
-    private SeedRandom(byte[] seed) {
+    private SeedSpi(byte[] seed) {
       this.seed = seed.clone();
     }
 
     @Override
-    public void nextBytes(byte[] bytes) {
+    protected byte[] engineGenerateSeed(int numBytes) {
+      throw new IllegalStateException("Expected only a single request for the ML-DSA seed but found a request for [" + numBytes + "] seed bytes");
+    }
+
+    @Override
+    protected void engineNextBytes(byte[] bytes) {
       if (reads > 0 || bytes.length != seed.length) {
         throw new IllegalStateException("Expected a single request for [" + seed.length + "] bytes of randomness but found a request for [" + bytes.length + "] bytes after [" + reads + "] prior requests");
       }
       reads++;
       System.arraycopy(seed, 0, bytes, 0, seed.length);
+    }
+
+    @Override
+    protected void engineSetSeed(byte[] seed) {
+      throw new IllegalStateException("Expected only a single request for the ML-DSA seed but found an attempt to reseed");
+    }
+
+    private void clear() {
+      Arrays.fill(seed, (byte) 0);
     }
   }
 }

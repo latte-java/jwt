@@ -16,6 +16,7 @@ import org.lattejava.jwt.algorithm.ed.*;
 import org.lattejava.jwt.algorithm.hmac.*;
 import org.lattejava.jwt.algorithm.rsa.*;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEM;
 import org.testng.*;
 import org.testng.annotations.*;
 

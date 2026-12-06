@@ -25,6 +25,7 @@ import java.util.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.*;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEM;
 import org.lattejava.jwt.internal.pem.PEMEncoder;
 
 import static org.lattejava.jwt.jwks.JWKUtils.*;
@@ -153,6 +154,11 @@ public class JSONWebKeyParser {
         byte[] pub = Base64URL.decode(key.pub());
         PublicKey publicKey = MLDSAKeys.publicKeyFromRaw(parameterSet, pub);
 
+        // RFC 9964 §4 and §7.3: priv is the 32-byte seed and its length MUST be checked. It must also derive pub.
+        if (key.priv() != null) {
+          verifyAKPSeed(key.priv(), parameterSet, pub);
+        }
+
         // If the x5c is non-null, verify the public key
         if (key.x5c() != null && key.x5c().size() > 0) {
           verifyX5cAKP(key, parameterSet, pub);
@@ -182,12 +188,31 @@ public class JSONWebKeyParser {
     }
   }
 
+  private void verifyAKPSeed(String priv, String parameterSet, byte[] expectedPublicKey) {
+    byte[] seed = Base64URL.decode(priv);
+    try {
+      if (seed.length != MLDSAKeys.SEED_LENGTH) {
+        throw new JSONWebKeyParserException("Expected AKP [priv] to be the [" + MLDSAKeys.SEED_LENGTH + "]-byte seed but found [" + seed.length + "] bytes");
+      }
+
+      if (!MessageDigest.isEqual(MLDSAKeys.rawPublicKey(MLDSAKeys.derivePublicKey(parameterSet, seed)), expectedPublicKey)) {
+        throw new JSONWebKeyParserException("AKP [priv] does not match [pub]");
+      }
+    } finally {
+      Arrays.fill(seed, (byte) 0);
+    }
+  }
+
   private void verifyX5cAKP(JSONWebKey key, String expectedParameterSet, byte[] expectedPublicKey) {
     // The first key in this array MUST contain the public key.
     // >  https://tools.ietf.org/html/rfc7517#section-4.7
     String encodedCertificate = key.x5c().get(0);
     String pem = new PEMEncoder().parseEncodedCertificate(encodedCertificate);
     PublicKey actual = PEM.decode(pem).publicKey;
+    if (actual == null) {
+      throw new JSONWebKeyParserException("Unable to read the public key of the certificate in [x5c], the provider may not support its algorithm");
+    }
+
     String certParameterSet = MLDSAKeys.parameterSetName(actual);
     if (certParameterSet == null) {
       throw new JSONWebKeyParserException("Public key in [x5c] does not match the key type declared in [kty]");

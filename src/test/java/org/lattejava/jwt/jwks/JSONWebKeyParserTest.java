@@ -24,6 +24,7 @@ import java.security.interfaces.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.KeyPair;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEM;
 import org.testng.annotations.*;
 
 import static org.lattejava.jwt.jwks.JWKUtils.*;

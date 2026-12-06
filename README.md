@@ -37,7 +37,7 @@ Java JWT is intended to be fast and easy to use. It has zero external runtime de
 If you are using Latte, you can add this to your build file:
 
 ```
-dependency(id: "org.lattejava:jwt:0.1.0")
+dependency(id: "org.lattejava:jwt:1.0.0")
 ```
 
 **NOTE:** We might support Maven in the future, but the plan for now is to support the Latte CLI tool.
@@ -422,7 +422,7 @@ ML-DSA keys use the `AKP` (Algorithm Key Pair) JWK key type. The `alg` member is
 }
 ```
 
-PEM private keys may use any of the three RFC 9881 encodings: `seed`, `expandedKey`, or `both`. A `both` key whose seed and expanded key disagree is rejected. The expanded key is derived from the seed by a one-way function, so a key stored only in the `expandedKey` form can sign, but its public key cannot be recovered from the PEM and it cannot be converted to a JWK. Keep the seed. `KeyPairs` and the JDK produce seed-only keys by default.
+PEM private keys may use any of the three RFC 9881 encodings: `seed`, `expandedKey`, or `both`. The JDK's `KeyFactory` rejects a `both` key whose seed and expanded key disagree. The expanded key is derived from the seed by a one-way function, so a key stored only in the `expandedKey` form can sign, but its public key cannot be recovered from the PEM and it cannot be converted to a JWK. Keep the seed. `KeyPairs` and the JDK produce seed-only keys by default.
 
 Bouncy Castle FIPS 2.1.2 does not provide ML-DSA, so with it installed ML-DSA still runs on the JDK's `SUN` provider. That implementation is not a FIPS 140-3 validated module.
 
