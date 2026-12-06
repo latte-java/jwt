@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Build system
 
-This project is built with the Latte CLI (`latte`), not Maven and not Savant. The authoritative build is `project.latte`; `.github/workflows/test.yml` drives the same targets with `latte clean int`. Compile target is Java 21.
+This project is built with the Latte CLI (`latte`), not Maven and not Savant. The authoritative build is `project.latte`; `.github/workflows/test.yml` drives the same targets with `latte clean int`. Compile target is Java 25. ML-DSA needs the FIPS 204 provider that ships in JDK 24 and later.
 
 Common targets (run from the repo root):
 
@@ -36,7 +36,7 @@ The library's design is documented in `specs/architecture.md` (status: Under Rev
 
 Key architectural choices:
 
-- **`Algorithm` is an interface, not an enum.** `StandardAlgorithm` provides the 15 IANA JWA constants (`HS256`…`Ed448`, `ES256K`). `Algorithm.of(name)` returns the interned constant so `==` works for standard values; unknown names return a fresh `StandardAlgorithm`. Do not assume `Algorithm` maps to a JCA string — that mapping is internal to each `Signer`/`Verifier`. `Algorithm.fromName` is package-private and exists only as an internal JCA→JWA bridge for callers like `JSONWebKeyConverter` that consume the JDK's `getSigAlgName()` strings (`SHA256withRSA` etc.); it is not a public migration shim, and application code uses `Algorithm.of`.
+- **`Algorithm` is an interface, not an enum.** `StandardAlgorithm` provides the 15 IANA JWA constants (`HS256`…`Ed448`, `ES256K`) plus the 3 RFC 9964 post-quantum constants (`ML_DSA_44/65/87`), 18 in all. `Algorithm.of(name)` returns the interned constant so `==` works for standard values; unknown names return a fresh `StandardAlgorithm`. Do not assume `Algorithm` maps to a JCA string — that mapping is internal to each `Signer`/`Verifier`. `Algorithm.fromName` is package-private and exists only as an internal JCA→JWA bridge for callers like `JSONWebKeyConverter` that consume the JDK's `getSigAlgName()` strings (`SHA256withRSA` etc.); it is not a public migration shim, and application code uses `Algorithm.of`.
 - **`JSONProcessor` is a strategy interface.** The bundled `LatteJSONProcessor` is a zero-dependency implementation used by default. Users plug in Jackson/Gson/etc. by implementing `serialize(Map)`/`deserialize(byte[])`. Implementations must be stateless and thread-safe — the encoder/decoder call them concurrently.
 - **`JWT` and `Header` are immutable**, built via fluent `Builder` inner classes. Time claims (`exp`, `nbf`, `iat`) are `Instant`, not `ZonedDateTime`. `build()` on a builder returns a fresh instance; builders are reusable but not thread-safe.
 - **`Signer` / `Verifier` are the two crypto interfaces.** `Signers.forHMAC` / `Signers.forAsymmetric` (and the `Verifiers` equivalents) are the recommended factories — the split exists so a private key passed to `forHMAC` (or a shared secret to `forAsymmetric`) is rejected with `IllegalArgumentException` at construction, preventing the wrong-key-wrong-family coercion class of vulnerability. Family-specific factories (`HMACSigner.newSHA256Signer`, `RSASigner.newSHA256Signer`, `ECVerifier.newVerifier`, `EdDSASigner`, `RSAPSSSigner`, etc.) still exist under `algorithm/{hmac,rsa,ec,ed}/`. Built signers/verifiers are thread-safe and reusable.
@@ -48,7 +48,7 @@ Key architectural choices:
 
 ```
 org.lattejava.jwt                      core: JWT, Header, JWTEncoder, JWTDecoder, Signer/Verifier interfaces, Signers/Verifiers factories, Algorithm, LatteJSONProcessor, exception hierarchy
-org.lattejava.jwt.algorithm.{hmac,rsa,ec,ed}   per-family Signer/Verifier implementations + Family helpers
+org.lattejava.jwt.algorithm.{hmac,rsa,ec,ed,mldsa}   per-family Signer/Verifier implementations + Family helpers
 org.lattejava.jwt.der                  DER encoder/decoder used by x509 and jwks
 org.lattejava.jwt.pem                  PEM read/write (PKCS#8, SEC1, SPKI, X.509)
 org.lattejava.jwt.jwks                 JSONWebKey, JWK parser/converter, JWKS endpoint retrieval

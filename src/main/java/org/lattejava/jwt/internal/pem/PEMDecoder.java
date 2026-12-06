@@ -358,11 +358,13 @@ public class PEMDecoder {
       throw new InvalidKeyException("Expected private key DER sequence format [Integer | Sequence | OctetString] or [Integer | Sequence | OctetString | Attributes]");
     }
 
-    ObjectIdentifier algorithmOID = new DerInputStream(sequence[1].toByteArray()).getOID();
+    DerInputStream algorithmIdentifierStream = new DerInputStream(sequence[1].toByteArray());
+    ObjectIdentifier algorithmOID = algorithmIdentifierStream.getOID();
     KeyType type = KeyType.forOid(algorithmOID.decode());
     if (type == null) {
-      throw new InvalidKeyException("Expected EC, Ed or RSA key type but found OID [" + algorithmOID.decode() + "]");
+      throw new InvalidKeyException("Expected EC, Ed, ML-DSA, or RSA key type but found OID [" + algorithmOID.decode() + "]");
     }
+    requireAbsentParameters(type, algorithmIdentifierStream);
 
     PrivateKey privateKey = KeyFactory.getInstance(jcaKeyFactoryName(algorithmOID.decode(), type)).generatePrivate(new PKCS8EncodedKeySpec(bytes));
 
@@ -409,6 +411,25 @@ public class PEMDecoder {
       PublicKey publicKey = KeyFactory.getInstance(edECPrivateKey.getAlgorithm())
                                       .generatePublic(new X509EncodedKeySpec(derEncodedPublicKey, edECPrivateKey.getAlgorithm()));
       return new PEM(privateKey, publicKey);
+    } else if (type == KeyType.AKP) {
+      // RFC 9881 private keys do not carry the public key. The seed and both forms let us derive it; the expandedKey
+      // form does not carry the seed, so the public key cannot be recovered from it. Rejecting a both-form key whose
+      // seed and expanded key disagree (RFC 9881 §8.2) is left to the provider's KeyFactory; the JDK's does so. An
+      // optional publicKey field is ignored, and the public key is always derived from the seed.
+      byte[] seed = null;
+      try {
+        seed = MLDSAKeys.seed(privateKey);
+        if (seed == null) {
+          return new PEM(privateKey);
+        }
+        return new PEM(privateKey, MLDSAKeys.derivePublicKey(MLDSAKeys.parameterSetName(privateKey), seed));
+      } catch (IllegalArgumentException | IllegalStateException e) {
+        throw new PEMDecoderException("Unable to decode the ML-DSA private key", e);
+      } finally {
+        if (seed != null) {
+          Arrays.fill(seed, (byte) 0);
+        }
+      }
     }
 
     return new PEM(privateKey);
@@ -442,8 +463,20 @@ public class PEMDecoder {
     if (type == null) {
       throw new InvalidKeyException("Expected [2] values in X.509 public key DER sequence but found [" + sequence.length + "]");
     }
+    requireAbsentParameters(type, der);
 
-    return new PEM(KeyFactory.getInstance(jcaKeyFactoryName(algorithmOID.decode(), type)).generatePublic(new X509EncodedKeySpec(bytes)));
+    PublicKey publicKey = KeyFactory.getInstance(jcaKeyFactoryName(algorithmOID.decode(), type)).generatePublic(new X509EncodedKeySpec(bytes));
+    if (type == KeyType.AKP) {
+      // The JDK accepts a BIT STRING with unused bits and silently drops them; the raw key must be whole bytes of the
+      // parameter set's exact length.
+      try {
+        MLDSAKeys.rawPublicKey(publicKey);
+      } catch (IllegalArgumentException e) {
+        throw new InvalidKeyException("Invalid ML-DSA public key encoding", e);
+      }
+    }
+
+    return new PEM(publicKey);
   }
 
   private byte[] derEncodePublicKey(byte[] algorithmIdentifier, byte[] publicKeyBytes) throws IOException {
@@ -489,8 +522,8 @@ public class PEMDecoder {
    * {@link KeyFactory#getInstance(String)}.
    *
    * @param oid  the algorithm OID extracted from the DER stream
-   * @param type the resolved {@code KeyType} (RSA, EC, OKP)
-   * @return the JCA name (e.g. {@code "RSA"}, {@code "RSASSA-PSS"}, {@code "EC"}, {@code "EdDSA"})
+   * @param type the resolved {@code KeyType} (RSA, EC, OKP, AKP)
+   * @return the JCA name (e.g. {@code "RSA"}, {@code "RSASSA-PSS"}, {@code "EC"}, {@code "EdDSA"}, {@code "ML-DSA"})
    */
   private String jcaKeyFactoryName(String oid, KeyType type) {
     // PSS-specific OID maps to JCA "RSASSA-PSS" KeyFactory (provider-dependent).
@@ -500,6 +533,9 @@ public class PEMDecoder {
     }
     if (type == KeyType.OKP) {
       return "EdDSA";
+    }
+    if (type == KeyType.AKP) {
+      return "ML-DSA";
     }
     return type.name();
   }
@@ -515,6 +551,16 @@ public class PEMDecoder {
     }
 
     return sequence;
+  }
+
+  /**
+   * RFC 9881 §2: the AlgorithmIdentifier parameters for ML-DSA MUST be absent. The JDK also accepts an explicit NULL, so
+   * the check is made here. {@code algorithmIdentifier} must be positioned just after the algorithm OID.
+   */
+  private void requireAbsentParameters(KeyType type, DerInputStream algorithmIdentifier) throws InvalidKeyException {
+    if (type == KeyType.AKP && algorithmIdentifier.data.available() != 0) {
+      throw new InvalidKeyException("Expected no parameters in the ML-DSA AlgorithmIdentifier");
+    }
   }
 
   /**

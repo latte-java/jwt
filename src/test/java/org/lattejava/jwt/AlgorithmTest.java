@@ -119,20 +119,23 @@ public class AlgorithmTest {
         {Algorithm.Ed25519, "Ed25519"},
         {Algorithm.Ed448, "Ed448"},
         {Algorithm.ES256K, "ES256K"},
+        {Algorithm.ML_DSA_44, "ML-DSA-44"},
+        {Algorithm.ML_DSA_65, "ML-DSA-65"},
+        {Algorithm.ML_DSA_87, "ML-DSA-87"},
     };
   }
 
   @Test(dataProvider = "standardAlgorithms")
   public void standardConstantNameMatches(Algorithm algorithm, String expectedName) {
-    // Use case: All 15 standard constants exist and name() returns the exact JWA string
+    // Use case: All 18 standard constants exist and name() returns the exact JWA string
     assertEquals(algorithm.name(), expectedName);
   }
 
   @Test
   public void standardValuesContainsAllStandardAlgorithms() {
-    // Use case: standardValues() returns all 15 standard algorithms
+    // Use case: standardValues() returns all 18 standard algorithms
     Algorithm[] values = Algorithm.standardValues();
-    assertEquals(values.length, 15);
+    assertEquals(values.length, 18);
     for (Object[] row : standardAlgorithms()) {
       Algorithm a = (Algorithm) row[0];
       boolean found = false;

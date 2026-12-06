@@ -25,16 +25,21 @@ import static org.lattejava.jwt.internal.der.ObjectIdentifier.*;
  * 7517 §4.1.
  *
  * <p>Standard constants (e.g., {@link #RSA}, {@link #EC}, {@link #OKP},
- * {@link #OCT}) are interned: {@code KeyType.of("RSA") == KeyType.RSA}. For custom key types, use {@link #of(String)}
+ * {@link #OCT}, {@link #AKP}) are interned: {@code KeyType.of("RSA") == KeyType.RSA}. For custom key types, use {@link #of(String)}
  * or implement this interface.</p>
  *
  * <p>{@code kty} values are <strong>case-sensitive</strong> per the IANA
- * registry. {@code "RSA"}, {@code "EC"}, and {@code "OKP"} are uppercase; {@code "oct"} is lowercase.
+ * registry. {@code "RSA"}, {@code "EC"}, {@code "OKP"}, and {@code "AKP"} are uppercase; {@code "oct"} is lowercase.
  * {@code KeyType.of("rsa")} is not equal to {@link #RSA} and will yield a distinct non-interned instance.</p>
  *
  * @author Daniel DeGroff
  */
 public interface KeyType {
+  /**
+   * Algorithm Key Pair (RFC 9964 §3). Used for ML-DSA-44, ML-DSA-65, and ML-DSA-87. The {@code alg} member is required
+   * on every AKP key because it selects the parameter set that {@code pub} and {@code priv} are interpreted against.
+   */
+  KeyType AKP = new StandardKeyType("AKP");
   /**
    * Elliptic Curve keys (RFC 7518 §6.2). Used for ES256/384/512 and ES256K.
    */
@@ -69,13 +74,14 @@ public interface KeyType {
     return switch (oid) {
       case EC_ENCRYPTION -> EC;
       case EdDSA_448, EdDSA_25519 -> OKP;
+      case ML_DSA_44, ML_DSA_65, ML_DSA_87 -> AKP;
       case RSA_ENCRYPTION, RSASSA_PSS_ENCRYPTION -> RSA;
       default -> null;
     };
   }
 
   /**
-   * Look up a KeyType by name. Returns the pre-built standard constant if the name matches one of the 4 standard key
+   * Look up a KeyType by name. Returns the pre-built standard constant if the name matches one of the 5 standard key
    * types (enabling {@code ==} comparison for standard key types). Returns a new instance for unrecognized names.
    *
    * <p>Lookup is exact-case. {@code KeyType.of("rsa")} is <em>not</em> the
@@ -88,6 +94,7 @@ public interface KeyType {
   static KeyType of(String name) {
     Objects.requireNonNull(name, "name");
     return switch (name) {
+      case "AKP" -> AKP;
       case "RSA" -> RSA;
       case "EC" -> EC;
       case "OKP" -> OKP;
@@ -97,16 +104,16 @@ public interface KeyType {
   }
 
   /**
-   * @return a fresh array of all 4 standard {@code KeyType} constants.
+   * @return a fresh array of all 5 standard {@code KeyType} constants.
    */
   static KeyType[] standardValues() {
-    return new KeyType[]{RSA, EC, OKP, OCT};
+    return new KeyType[]{RSA, EC, OKP, OCT, AKP};
   }
 
   /**
    * The JWK {@code "kty"} parameter value.
    *
-   * @return the kty name, e.g. {@code "RSA"}, {@code "EC"}, {@code "OKP"}, {@code "oct"}
+   * @return the kty name, e.g. {@code "RSA"}, {@code "EC"}, {@code "OKP"}, {@code "oct"}, {@code "AKP"}
    */
   String name();
 }

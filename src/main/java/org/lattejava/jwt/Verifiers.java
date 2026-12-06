@@ -11,6 +11,7 @@ import java.util.*;
 import org.lattejava.jwt.algorithm.ec.*;
 import org.lattejava.jwt.algorithm.ed.*;
 import org.lattejava.jwt.algorithm.hmac.*;
+import org.lattejava.jwt.algorithm.mldsa.*;
 import org.lattejava.jwt.algorithm.rsa.*;
 import org.lattejava.jwt.internal.*;
 import org.lattejava.jwt.jwks.*;
@@ -38,7 +39,7 @@ public final class Verifiers {
   /**
    * Build an asymmetric {@link Verifier} from a PEM-encoded public key.
    *
-   * @param algorithm    any RS*, PS*, ES*, Ed*, or ES256K algorithm
+   * @param algorithm    any RS*, PS*, ES*, Ed*, ES256K, or ML-DSA-* algorithm
    * @param pemPublicKey the PEM-encoded public key
    * @return a fresh {@code Verifier}
    * @throws IllegalArgumentException if {@code algorithm} is an HMAC algorithm
@@ -50,6 +51,7 @@ public final class Verifiers {
       case "PS256", "PS384", "PS512" -> RSAPSSVerifier.newVerifier(algorithm, pemPublicKey);
       case "ES256", "ES256K", "ES384", "ES512" -> ECVerifier.newVerifier(pemPublicKey);
       case "Ed25519", "Ed448" -> EdDSAVerifier.newVerifier(pemPublicKey);
+      case "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" -> MLDSAVerifier.newVerifier(algorithm, pemPublicKey);
       default -> throw new IllegalArgumentException(
           "Expected asymmetric algorithm but found [" + algorithm.name() + "]");
     };
@@ -58,7 +60,7 @@ public final class Verifiers {
   /**
    * Build an asymmetric {@link Verifier} from a pre-built {@link PublicKey}.
    *
-   * @param algorithm any RS*, PS*, ES*, Ed*, or ES256K algorithm
+   * @param algorithm any RS*, PS*, ES*, Ed*, ES256K, or ML-DSA-* algorithm
    * @param publicKey the public key
    * @return a fresh {@code Verifier}
    * @throws IllegalArgumentException if {@code algorithm} is an HMAC algorithm
@@ -70,13 +72,14 @@ public final class Verifiers {
       case "PS256", "PS384", "PS512" -> RSAPSSVerifier.newVerifier(algorithm, publicKey);
       case "ES256", "ES256K", "ES384", "ES512" -> ECVerifier.newVerifier(publicKey);
       case "Ed25519", "Ed448" -> EdDSAVerifier.newVerifier(publicKey);
+      case "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" -> MLDSAVerifier.newVerifier(algorithm, publicKey);
       default -> throw new IllegalArgumentException(
           "Expected asymmetric algorithm but found [" + algorithm.name() + "]");
     };
   }
 
   // ---------------------------------------------------------------------
-  // forAsymmetric -- RSA, RSA-PSS, ECDSA, EdDSA
+  // forAsymmetric -- RSA, RSA-PSS, ECDSA, EdDSA, ML-DSA
   // ---------------------------------------------------------------------
 
   /**
@@ -200,6 +203,10 @@ public final class Verifiers {
     if (kty == KeyType.OKP) {
       if (!"Ed25519".equals(crv) && !"Ed448".equals(crv)) return false;
       return algName.equals(crv);
+    }
+    if (kty == KeyType.AKP) {
+      // RFC 9964: the parameter set is named by alg alone; an AKP key carries no crv.
+      return crv == null && MLDSAKeys.isParameterSet(algName);
     }
     if (kty == KeyType.RSA) {
       return switch (algName) {

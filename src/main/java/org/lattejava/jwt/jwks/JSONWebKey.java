@@ -32,7 +32,7 @@ import org.lattejava.jwt.internal.*;
  * ({@link #alg()}, {@link #kty()}, ...).
  *
  * <p>{@link #toString()} <strong>always</strong> redacts the private-key
- * material fields (d, dp, dq, p, q, qi) to {@code "***"}. Use {@link #toJSON()} for the full content.</p>
+ * material fields (d, dp, dq, p, priv, q, qi) to {@code "***"}. Use {@link #toJSON()} for the full content.</p>
  *
  * @author Daniel DeGroff
  */
@@ -43,6 +43,7 @@ public final class JSONWebKey {
   static final Set<String> REGISTERED_PARAMETER_NAMES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
       "alg", "crv", "kid", "kty", "use", "key_ops", "x5u",
       "d", "dp", "dq", "e", "n", "p", "q", "qi",
+      "priv", "pub",
       "x", "y", "x5c", "x5t", "x5t#S256"
   )));
 
@@ -65,6 +66,8 @@ public final class JSONWebKey {
   private final Map<String, Object> other;
 
   private final String p;
+  private final String priv;
+  private final String pub;
 
   private final String q;
 
@@ -97,6 +100,8 @@ public final class JSONWebKey {
     this.n = b.n;
     this.other = Collections.unmodifiableMap(new LinkedHashMap<>(b.other));
     this.p = b.p;
+    this.priv = b.priv;
+    this.pub = b.pub;
     this.q = b.q;
     this.qi = b.qi;
     this.use = b.use;
@@ -191,6 +196,12 @@ public final class JSONWebKey {
           break;
         case "p":
           b.p = value.toString();
+          break;
+        case "priv":
+          b.priv = value.toString();
+          break;
+        case "pub":
+          b.pub = value.toString();
           break;
         case "q":
           b.q = value.toString();
@@ -308,6 +319,8 @@ public final class JSONWebKey {
         && Objects.equals(ktyName(kty), ktyName(that.kty))
         && Objects.equals(n, that.n)
         && Objects.equals(p, that.p)
+        && Objects.equals(priv, that.priv)
+        && Objects.equals(pub, that.pub)
         && Objects.equals(q, that.q)
         && Objects.equals(qi, that.qi)
         && Objects.equals(use, that.use)
@@ -354,6 +367,10 @@ public final class JSONWebKey {
         return n;
       case "p":
         return p;
+      case "priv":
+        return priv;
+      case "pub":
+        return pub;
       case "q":
         return q;
       case "qi":
@@ -375,7 +392,7 @@ public final class JSONWebKey {
 
   @Override
   public int hashCode() {
-    return Objects.hash(algName(alg), crv, d, dp, dq, e, kid, ktyName(kty), n, p, q, qi,
+    return Objects.hash(algName(alg), crv, d, dp, dq, e, kid, ktyName(kty), n, p, priv, pub, q, qi,
         use, key_ops, x5u, x, x5c, x5t, x5tS256, y, other);
   }
 
@@ -403,6 +420,7 @@ public final class JSONWebKey {
    *   <li>{@code RSA} — RSA (RFC 7518 §6.3)</li>
    *   <li>{@code OKP} — Octet Key Pair, used for Edwards curves (RFC 8037)</li>
    *   <li>{@code oct} — Octet sequence, used for symmetric keys (RFC 7518 §6.4)</li>
+   *   <li>{@code AKP} — Algorithm Key Pair, used for ML-DSA (RFC 9964)</li>
    * </ul>
    */
   public KeyType kty() {
@@ -434,6 +452,22 @@ public final class JSONWebKey {
    */
   public String p() {
     return p;
+  }
+
+  /**
+   * The {@code priv} parameter (RFC 9964 §3) of an {@code AKP} key: the base64URL-encoded private key. For ML-DSA this
+   * is the 32-byte {@code ML-DSA.KeyGen} seed, never the expanded private key (RFC 9964 §4).
+   */
+  public String priv() {
+    return priv;
+  }
+
+  /**
+   * The {@code pub} parameter (RFC 9964 §3) of an {@code AKP} key: the base64URL-encoded public key in the encoding
+   * defined by the algorithm named in {@code alg}. For ML-DSA this is the raw FIPS 204 public key.
+   */
+  public String pub() {
+    return pub;
   }
 
   // ---------- Serialization ----------
@@ -489,8 +523,8 @@ public final class JSONWebKey {
   // ---------- Static convenience methods ----------
 
   /**
-   * Returns a new {@code JSONWebKey} with all private key material removed (d, dp, dq, p, q, qi). Safe to serve from a
-   * public JWKS endpoint.
+   * Returns a new {@code JSONWebKey} with all private key material removed (d, dp, dq, p, priv, q, qi). Safe to serve
+   * from a public JWKS endpoint.
    */
   public JSONWebKey toPublicJSONWebKey() {
     Builder b = new Builder()
@@ -503,6 +537,7 @@ public final class JSONWebKey {
         .x5u(x5u)
         .e(e)
         .n(n)
+        .pub(pub)
         .x(x)
         .y(y)
         .x5c(x5c)
@@ -520,7 +555,7 @@ public final class JSONWebKey {
    *
    * @return the public key represented by this JWK
    * @throws JSONWebKeyParserException     if the key material is malformed
-   * @throws UnsupportedOperationException if the JWK's {@code kty} is not RSA, EC, or OKP
+   * @throws UnsupportedOperationException if the JWK's {@code kty} is not RSA, EC, OKP, or AKP
    */
   public PublicKey toPublicKey() {
     return parse(this);
@@ -552,6 +587,8 @@ public final class JSONWebKey {
     if (p != null) out.put("p", p);
     if (q != null) out.put("q", q);
     if (qi != null) out.put("qi", qi);
+    if (pub != null) out.put("pub", pub);
+    if (priv != null) out.put("priv", priv);
     if (x != null) out.put("x", x);
     if (y != null) out.put("y", y);
     if (x5c != null) out.put("x5c", x5c);
@@ -566,14 +603,14 @@ public final class JSONWebKey {
   }
 
   /**
-   * Debug-friendly representation. When populated, private key material fields (d, dp, dq, p, q, qi) are replaced with
+   * Debug-friendly representation. When populated, private key material fields (d, dp, dq, p, priv, q, qi) are replaced with
    * {@code "***"}; absent fields remain absent (never materialized as {@code "***"}). Use {@link #toJSON()} for the
    * full content.
    */
   @Override
   public String toString() {
     Map<String, Object> redacted = new LinkedHashMap<>(toSerializableMap());
-    for (String field : new String[]{"d", "dp", "dq", "p", "q", "qi"}) {
+    for (String field : new String[]{"d", "dp", "dq", "p", "priv", "q", "qi"}) {
       if (redacted.containsKey(field)) {
         redacted.put(field, "***");
       }
@@ -666,6 +703,8 @@ public final class JSONWebKey {
     private KeyType kty;
     private String n;
     private String p;
+    private String priv;
+    private String pub;
     private String q;
     private String qi;
     private String use;
@@ -766,6 +805,7 @@ public final class JSONWebKey {
      *   <li>{@code RSA} — RSA (RFC 7518 §6.3)</li>
      *   <li>{@code OKP} — Octet Key Pair, used for Edwards curves (RFC 8037)</li>
      *   <li>{@code oct} — Octet sequence, used for symmetric keys (RFC 7518 §6.4)</li>
+     *   <li>{@code AKP} — Algorithm Key Pair, used for ML-DSA (RFC 9964)</li>
      * </ul>
      */
     public Builder kty(KeyType v) {
@@ -801,6 +841,24 @@ public final class JSONWebKey {
         throw new JSONWebKeyException("JWK [" + name + "] is a registered parameter; set it via the typed builder method");
       }
       other.put(name, value);
+      return this;
+    }
+
+    /**
+     * The {@code priv} parameter (RFC 9964 §3) of an {@code AKP} key: the base64URL-encoded private key. For ML-DSA
+     * this is the 32-byte {@code ML-DSA.KeyGen} seed, never the expanded private key (RFC 9964 §4).
+     */
+    public Builder priv(String v) {
+      this.priv = v;
+      return this;
+    }
+
+    /**
+     * The {@code pub} parameter (RFC 9964 §3) of an {@code AKP} key: the base64URL-encoded public key. For ML-DSA this
+     * is the raw FIPS 204 public key.
+     */
+    public Builder pub(String v) {
+      this.pub = v;
       return this;
     }
 

@@ -69,7 +69,7 @@ public class KeyTypeTest {
 
   @Test(dataProvider = "standardKeyTypes")
   public void standardConstantNameMatches(KeyType keyType, String expectedName) {
-    // Use case: All 4 standard constants exist and name() returns the exact kty value
+    // Use case: All 5 standard constants exist and name() returns the exact kty value
     assertEquals(keyType.name(), expectedName);
   }
 
@@ -80,14 +80,15 @@ public class KeyTypeTest {
         {KeyType.EC, "EC"},
         {KeyType.OKP, "OKP"},
         {KeyType.OCT, "oct"},
+        {KeyType.AKP, "AKP"},
     };
   }
 
   @Test
   public void standardValuesContainsAllStandardKeyTypes() {
-    // Use case: standardValues() returns all 4 standard key types
+    // Use case: standardValues() returns all 5 standard key types
     KeyType[] values = KeyType.standardValues();
-    assertEquals(values.length, 4);
+    assertEquals(values.length, 5);
     for (Object[] row : standardKeyTypes()) {
       KeyType k = (KeyType) row[0];
       boolean found = false;
