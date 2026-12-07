@@ -140,14 +140,14 @@ public class JWKSTest extends BaseTest {
   public Object[][] backoffSequence() {
     return new Object[][]{
         {0, 0L}, {1, 30L}, {2, 60L}, {3, 120L}, {4, 240L}, {5, 480L}, {6, 960L}, {7, 1920L}, {8, 3600L}, {9, 3600L},
-        {10, 3600L}
+        {10, 3600L}, {60, 3600L}, {61, 3600L}, {62, 3600L}, {63, 3600L}, {64, 3600L}, {Integer.MAX_VALUE, 3600L}
     };
   }
 
   @Test(dataProvider = "backoffSequence")
   public void backoffSequence_30s_to_60m_capped(int consecutiveFailures, long expectedSeconds) {
     // Use case: The backoff is zero before any failure, doubles with each consecutive failure from the minimum
-    // interval, and stays at the maximum interval once it reaches it.
+    // interval, and stays at the maximum interval once it reaches it, however long the failures continue.
     Duration actual = JWKS.backoff(consecutiveFailures, Duration.ofSeconds(30), Duration.ofMinutes(60));
     assertEquals(actual, Duration.ofSeconds(expectedSeconds));
   }
