@@ -264,6 +264,34 @@ public class JSONWebKeyTest {
     assertEquals(JSONWebKey.fromJSON(key.toJSON().getBytes(StandardCharsets.UTF_8)), key);
   }
 
+  @Test(dataProvider = "arrayParameterNames")
+  public void builder_rejects_a_null_element_in_an_array_parameter(String name) {
+    // Use case: A key built with an array parameter holding a null element is rejected by name.
+    JSONWebKey.Builder builder = JSONWebKey.builder();
+    List<String> values = Arrays.asList("a", null);
+    if (name.equals("key_ops")) {
+      builder.keyOps(values);
+    } else {
+      builder.x5c(values);
+    }
+
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, builder::build);
+    assertEquals(e.getMessage(), "JWK [" + name + "] must be an array of strings");
+  }
+
+  @Test(dataProvider = "arrayParameterNames")
+  public void fromJSON_rejects_a_null_element_in_an_array_parameter(String name) {
+    // Use case: An array parameter holding a null element is rejected by name with the public parse exception, as
+    // the map path rejects it.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class,
+        () -> JSONWebKey.fromJSON("""
+            {
+              "{{name}}": ["a", null]
+            }""".replace("{{name}}", name).getBytes(StandardCharsets.UTF_8)));
+    assertEquals(e.getMessage(), "JWK [" + name + "] must be an array of strings");
+    assertEquals(e.getCause().getClass(), IllegalArgumentException.class);
+  }
+
   @Test(dataProvider = "wrongTypedParameters")
   public void fromJSON_rejects_a_wrong_typed_registered_parameter(String name, Object value, String message) {
     // Use case: A registered parameter of the wrong JSON type fails the typed parse with the public exception and

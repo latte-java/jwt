@@ -146,6 +146,23 @@ public class OpenIDConnectDiscoverTest {
   }
 
   @Test
+  public void discover_rejects_a_null_element_in_a_string_array() {
+    // Use case: A fetched document whose string array holds a null element fails with the discovery exception that
+    // names the field, with the public JSON exception as its cause.
+    serveJSON("/.well-known/openid-configuration", """
+        {
+          "issuer": "{{baseURL}}",
+          "jwks_uri": "{{baseURL}}/jwks",
+          "scopes_supported": ["openid", null]
+        }""".replace("{{baseURL}}", baseURL));
+
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
+    assertEquals(e.getMessage(), "Discovery document at [" + baseURL + "/.well-known/openid-configuration] is malformed: "
+        + "OpenID Connect metadata [scopes_supported] must be an array of strings");
+    assertEquals(e.getCause().getClass(), JSONProcessingException.class);
+  }
+
+  @Test
   public void discover_enforces_response_byte_cap_via_FetchLimits() {
     // Use case: A discovery response exactly as large as the response size limit is accepted, and one byte over the
     // limit fails the discovery with the size failure at the root of the cause chain.

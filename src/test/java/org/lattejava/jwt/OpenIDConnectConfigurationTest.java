@@ -121,6 +121,22 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
     assertNotEquals(c, a);
   }
 
+  @DataProvider(name = "arrayFields")
+  public Object[][] arrayFields() {
+    return ARRAY_FIELDS.stream().map(name -> new Object[]{name}).toArray(Object[][]::new);
+  }
+
+  @Test(dataProvider = "arrayFields")
+  public void fromJSON_rejects_a_null_element_inside_a_string_array(String name) {
+    // Use case: A string array field holding a null element is rejected by name with the public parse exception.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class,
+        () -> OpenIDConnectConfiguration.fromJSON("""
+            {
+              "{{name}}": ["a", null]
+            }""".replace("{{name}}", name).getBytes(StandardCharsets.UTF_8)));
+    assertEquals(e.getMessage(), "OpenID Connect metadata [" + name + "] must be an array of strings");
+  }
+
   @Test
   public void fromJSON_rejects_a_wrong_typed_element_inside_a_string_array() {
     // Use case: A string array field holding an element that is not a string is rejected.

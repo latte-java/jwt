@@ -77,13 +77,13 @@ public final class OpenIDConnectConfiguration {
   private final String userinfoEndpoint;
 
   private OpenIDConnectConfiguration(Builder b) {
-    this.acrValuesSupported = immutableCopy(b.acrValuesSupported);
+    this.acrValuesSupported = immutableCopy("acr_values_supported", b.acrValuesSupported);
     this.authorizationEndpoint = b.authorizationEndpoint;
-    this.claimsSupported = immutableCopy(b.claimsSupported);
-    this.codeChallengeMethodsSupported = immutableCopy(b.codeChallengeMethodsSupported);
+    this.claimsSupported = immutableCopy("claims_supported", b.claimsSupported);
+    this.codeChallengeMethodsSupported = immutableCopy("code_challenge_methods_supported", b.codeChallengeMethodsSupported);
     this.endSessionEndpoint = b.endSessionEndpoint;
-    this.grantTypesSupported = immutableCopy(b.grantTypesSupported);
-    this.idTokenSigningAlgValuesSupported = immutableCopy(b.idTokenSigningAlgValuesSupported);
+    this.grantTypesSupported = immutableCopy("grant_types_supported", b.grantTypesSupported);
+    this.idTokenSigningAlgValuesSupported = immutableCopy("id_token_signing_alg_values_supported", b.idTokenSigningAlgValuesSupported);
     this.introspectionEndpoint = b.introspectionEndpoint;
     this.issuer = b.issuer;
     this.jwksURI = b.jwksURI;
@@ -92,14 +92,14 @@ public final class OpenIDConnectConfiguration {
     this.requestParameterSupported = b.requestParameterSupported;
     this.requestURIParameterSupported = b.requestURIParameterSupported;
     this.requireRequestURIRegistration = b.requireRequestURIRegistration;
-    this.responseModesSupported = immutableCopy(b.responseModesSupported);
-    this.responseTypesSupported = immutableCopy(b.responseTypesSupported);
+    this.responseModesSupported = immutableCopy("response_modes_supported", b.responseModesSupported);
+    this.responseTypesSupported = immutableCopy("response_types_supported", b.responseTypesSupported);
     this.revocationEndpoint = b.revocationEndpoint;
-    this.scopesSupported = immutableCopy(b.scopesSupported);
-    this.subjectTypesSupported = immutableCopy(b.subjectTypesSupported);
+    this.scopesSupported = immutableCopy("scopes_supported", b.scopesSupported);
+    this.subjectTypesSupported = immutableCopy("subject_types_supported", b.subjectTypesSupported);
     this.tokenEndpoint = b.tokenEndpoint;
-    this.tokenEndpointAuthMethodsSupported = immutableCopy(b.tokenEndpointAuthMethodsSupported);
-    this.tokenEndpointAuthSigningAlgValuesSupported = immutableCopy(b.tokenEndpointAuthSigningAlgValuesSupported);
+    this.tokenEndpointAuthMethodsSupported = immutableCopy("token_endpoint_auth_methods_supported", b.tokenEndpointAuthMethodsSupported);
+    this.tokenEndpointAuthSigningAlgValuesSupported = immutableCopy("token_endpoint_auth_signing_alg_values_supported", b.tokenEndpointAuthSigningAlgValuesSupported);
     this.userinfoEndpoint = b.userinfoEndpoint;
   }
 
@@ -122,15 +122,30 @@ public final class OpenIDConnectConfiguration {
    * this overload to apply the caps from its {@link FetchLimits}.
    *
    * @param config the caps to enforce; must not be {@code null}.
-   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, or carry a registered
-   *                                 member with the wrong JSON type.
+   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, carry a registered member with
+   *                                 the wrong JSON type, or carry a null element in a string array.
    */
   public static OpenIDConnectConfiguration fromJSON(byte[] json, JSONParserConfig config) {
-    return JSONBridge.parse(json, Objects.requireNonNull(config, "config"), new OpenIDConnectConfigurationJSON());
+    Objects.requireNonNull(config, "config");
+    try {
+      return JSONBridge.parse(json, config, new OpenIDConnectConfigurationJSON());
+    } catch (IllegalArgumentException e) {
+      // The builder rejected a value the typed parse accepted, so report it as the parse failure it is.
+      throw new JSONProcessingException(e.getMessage(), e);
+    }
   }
 
-  private static List<String> immutableCopy(List<String> list) {
-    return list == null ? null : List.copyOf(list);
+  private static List<String> immutableCopy(String name, List<String> list) {
+    if (list == null) {
+      return null;
+    }
+
+    // Immutable lists throw on contains(null), so look at each element instead.
+    if (list.stream().anyMatch(Objects::isNull)) {
+      throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be an array of strings");
+    }
+
+    return List.copyOf(list);
   }
 
   private static void putIfPresent(Map<String, Object> out, String key, Object value) {

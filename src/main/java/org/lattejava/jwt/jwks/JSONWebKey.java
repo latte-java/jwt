@@ -538,11 +538,17 @@ public final class JSONWebKey {
    * and for what this does not validate.
    *
    * @param config the caps to enforce; must not be {@code null}.
-   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, or carry a registered
-   *                                 member with the wrong JSON type.
+   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, carry a registered member with
+   *                                 the wrong JSON type, or carry a null element in {@code key_ops} or {@code x5c}.
    */
   public static JSONWebKey fromJSON(byte[] json, JSONParserConfig config) {
-    return JSONBridge.parse(json, Objects.requireNonNull(config, "config"), new JSONWebKeyJSON());
+    Objects.requireNonNull(config, "config");
+    try {
+      return JSONBridge.parse(json, config, new JSONWebKeyJSON());
+    } catch (IllegalArgumentException e) {
+      // The builder rejected a value the typed parse accepted, so report it as the parse failure it is.
+      throw new org.lattejava.jwt.JSONProcessingException(e.getMessage(), e);
+    }
   }
 
   // ---------- Static convenience methods ----------
@@ -752,7 +758,12 @@ public final class JSONWebKey {
       return this;
     }
 
+    /**
+     * @throws IllegalArgumentException if {@code key_ops} or {@code x5c} holds a null element.
+     */
     public JSONWebKey build() {
+      requireStrings("key_ops", key_ops);
+      requireStrings("x5c", x5c);
       return new JSONWebKey(this);
     }
 
@@ -974,6 +985,13 @@ public final class JSONWebKey {
     public Builder y(String v) {
       this.y = v;
       return this;
+    }
+
+    private static void requireStrings(String name, List<String> values) {
+      // Immutable lists throw on contains(null), so look at each element instead.
+      if (values != null && values.stream().anyMatch(Objects::isNull)) {
+        throw new IllegalArgumentException("JWK [" + name + "] must be an array of strings");
+      }
     }
   }
 }
