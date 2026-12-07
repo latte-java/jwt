@@ -15,8 +15,12 @@ import java.util.concurrent.atomic.*;
 import java.util.function.*;
 
 import org.lattejava.jwt.*;
+// Not redundant with the wildcards: org.lattejava.jwt.internal has a generated JSONProcessingException of its own, so
+// the unqualified name is ambiguous without this. JSONBridge throws the org.lattejava.jwt one.
+import org.lattejava.jwt.JSONProcessingException;
 import org.lattejava.jwt.internal.*;
 import org.lattejava.jwt.internal.http.*;
+import org.lattejava.jwt.internal.internal.*;
 import org.lattejava.jwt.log.*;
 
 /**
@@ -336,20 +340,30 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
   }
 
   private static List<JSONWebKey> parseJWKSResponseKeys(HttpURLConnection conn, InputStream is, FetchLimits limits) {
-    Map<String, Object> map = JSONBridge.parse(is, limits);
-    Object keys = map.get("keys");
-    if (!(keys instanceof List<?> keyList)) {
-      throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + MessageSanitizer.forMessage(conn.getURL().toString()) + "] response is missing the [keys] array");
+    // Drained outside the catch below: a read failure is a transport problem, not a malformed document, and
+    // classifyFetchFailure reports it from the cause chain.
+    byte[] bytes = JSONBridge.drain(is);
+    String endpoint = MessageSanitizer.forMessage(conn.getURL().toString());
+
+    JWKSDocument document;
+    try {
+      document = JSONBridge.parse(bytes, limits.jsonParserConfig(), new JWKSDocumentJSON());
+    } catch (JSONProcessingException e) {
+      throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + endpoint + "] response is malformed: " + MessageSanitizer.forMessage(e.getMessage()), e);
     }
-    List<JSONWebKey> result = new ArrayList<>();
-    for (Object element : keyList) {
-      if (!(element instanceof Map<?, ?> elementMap)) {
-        throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + MessageSanitizer.forMessage(conn.getURL().toString()) + "] response contains a non-object element in [keys]");
+
+    List<JSONWebKey> keys = document.keys();
+    if (keys == null) {
+      throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + endpoint + "] response is missing the [keys] array");
+    }
+
+    for (JSONWebKey key : keys) {
+      if (key == null) {
+        throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + endpoint + "] response contains a null element in [keys]");
       }
-      @SuppressWarnings("unchecked") Map<String, Object> typed = (Map<String, Object>) elementMap;
-      result.add(JSONWebKey.fromMap(typed));
     }
-    return result;
+
+    return keys;
   }
 
   /**

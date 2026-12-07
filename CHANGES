@@ -23,8 +23,10 @@ Changes in 1.0.0
    and both default to nesting depth 16 and rejection of duplicate keys.
  * fromJSON rejects a registered header parameter, claim, JWK parameter or discovery field that has the wrong JSON
    type.
- * JSONWebKey.fromMap, which the JWKS fetch uses, rejects a registered parameter of the wrong type with
-   IllegalArgumentException. It used to convert the value with toString(), so a numeric kid became a key ID.
+ * The JWKS fetch reads each key with the same generated parser as JSONWebKey.fromJSON. A registered parameter of the
+   wrong type fails the fetch with JWKSFetchException (PARSE). It used to be converted with toString(), so a numeric
+   kid became a key ID.
+ * JSONWebKey.fromMap rejects a registered parameter of the wrong type with IllegalArgumentException.
  * Breaking: renamed JSONWebKey.key_ops() to keyOps(), matching the builder method.
  * Added Header.Builder.customParameters(Map), JSONWebKey.Builder.customParameters(Map) and
    OpenIDConnectConfiguration.Builder.customMetadata(Map), which add every entry of a map.

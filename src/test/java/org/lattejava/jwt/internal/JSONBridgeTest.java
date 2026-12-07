@@ -20,7 +20,7 @@ import static org.testng.Assert.*;
 public class JSONBridgeTest extends BaseTest {
   @Test
   public void parse_enforces_array_element_cap() {
-    // Use case: array cap from FetchLimits is honoured -- too many elements raises JSONProcessingException.
+    // Use case: the array element cap in the config is honoured -- too many elements raises JSONProcessingException.
     StringBuilder sb = new StringBuilder("""
         {"keys":[""");
     for (int i = 0; i < 5; i++) {
@@ -29,12 +29,12 @@ public class JSONBridgeTest extends BaseTest {
     }
     sb.append("]}");
     FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxArrayElements(3)).build();
-    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(sb.toString()), tight));
+    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(bytes(sb.toString()), tight.jsonParserConfig()));
   }
 
   @Test
   public void parse_enforces_nesting_depth_cap() {
-    // Use case: nesting depth cap from FetchLimits is honoured -- too deep raises JSONProcessingException.
+    // Use case: the nesting depth cap in the config is honoured -- too deep raises JSONProcessingException.
     String deep = """
         {
           "a": {
@@ -46,34 +46,34 @@ public class JSONBridgeTest extends BaseTest {
           }
         }""";
     FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxNestingDepth(2)).build();
-    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(deep), tight));
+    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(bytes(deep), tight.jsonParserConfig()));
   }
 
   @Test
   public void parse_rejects_duplicate_keys_by_default() {
-    // Use case: default FetchLimits disallows duplicate JSON keys.
+    // Use case: the default caps disallow duplicate JSON keys.
     String dup = """
         {
           "k": 1,
           "k": 2
         }""";
-    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(dup), FetchLimits.defaults()));
+    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(bytes(dup)));
   }
 
   @Test
   public void parse_returns_top_level_object() {
     // Use case: valid JSON object is parsed and values are accessible by key.
-    Map<String, Object> map = JSONBridge.parse(stream("""
+    Map<String, Object> map = JSONBridge.parse(bytes("""
         {
           "k": "v",
           "n": 3
-        }"""), FetchLimits.defaults());
+        }"""));
     assertEquals(map.get("k"), "v");
     assertEquals(((Number) map.get("n")).intValue(), 3);
   }
 
   @Test
-  public void parse_wraps_io_exception() {
+  public void drain_wraps_io_exception() {
     // Use case: an IOException thrown by the InputStream during drain is wrapped in JSONProcessingException.
     InputStream broken = new InputStream() {
       @Override
@@ -86,7 +86,7 @@ public class JSONBridgeTest extends BaseTest {
         throw new IOException("simulated");
       }
     };
-    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(broken, FetchLimits.defaults()));
+    assertThrows(JSONProcessingException.class, () -> JSONBridge.drain(broken));
   }
 
   @Test
@@ -98,7 +98,7 @@ public class JSONBridgeTest extends BaseTest {
           "a\\u0007b": 1,
           "a\\u0007b": 2
         }""";
-    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(dup), FetchLimits.defaults()));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(bytes(dup)));
     assertNotNull(e.getCause());
     assertTrue(e.getMessage().contains("a?b"), e.getMessage());
     assertFalse(e.getMessage().contains("\u0007"), e.getMessage());
@@ -111,7 +111,7 @@ public class JSONBridgeTest extends BaseTest {
     assertNotNull(e.getCause());
   }
 
-  private ByteArrayInputStream stream(String s) {
-    return new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8));
+  private byte[] bytes(String s) {
+    return s.getBytes(StandardCharsets.UTF_8);
   }
 }

@@ -9,7 +9,6 @@ import java.io.*;
 import java.util.*;
 import java.util.function.*;
 
-import org.lattejava.jwt.FetchLimits;
 import org.lattejava.jwt.json.JSONParserConfig;
 
 /**
@@ -70,20 +69,6 @@ public final class JSONBridge {
     } catch (JSONProcessingException e) {
       throw translate(e);
     }
-  }
-
-  /**
-   * Read {@code is} fully and parse the bytes as a top-level JSON object subject to the parser caps in {@code limits}.
-   *
-   * @param is     the input stream to drain; the caller retains ownership and is responsible for closing it.
-   * @param limits the hardening caps to apply during parsing.
-   * @return the parsed top-level JSON object.
-   * @throws org.lattejava.jwt.JSONProcessingException if the bytes do not parse as a JSON object, if any cap is
-   *                                                   exceeded, or if the input stream raises an
-   *                                                   {@link IOException} while being drained.
-   */
-  public static Map<String, Object> parse(InputStream is, FetchLimits limits) {
-    return parse(drain(is), limits.jsonParserConfig());
   }
 
   /**
