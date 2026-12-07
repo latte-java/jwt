@@ -55,7 +55,7 @@ public class JWTJSONTest {
     VerifierResolver resolver = VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET));
 
     // The default decoder rejects the token.
-    expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver));
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver)).getCause());
 
     // A decoder configured to keep the last value accepts it.
     JWTDecoder lenient = JWTDecoder.builder()
@@ -78,7 +78,7 @@ public class JWTJSONTest {
     VerifierResolver resolver = VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET));
 
     // The default decoder rejects the token.
-    expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver));
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver)).getCause());
 
     // A decoder configured to keep the last value accepts it.
     JWTDecoder lenient = JWTDecoder.builder()
@@ -99,7 +99,7 @@ public class JWTJSONTest {
         }""");
 
     // The default decoder rejects the token.
-    expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decodeClaimsUnsecured(token));
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decodeClaimsUnsecured(token)).getCause());
 
     // A decoder configured to keep the last value accepts it.
     JWTDecoder lenient = JWTDecoder.builder()
@@ -120,13 +120,14 @@ public class JWTJSONTest {
         }""");
     VerifierResolver resolver = VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET));
     JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(2000)).build();
-    expectThrows(JSONProcessingException.class, () -> decoder.decode(token, resolver));
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> decoder.decode(token, resolver)).getCause());
   }
 
   @Test
   public void decoder_rejects_a_null_or_invalid_jsonParserConfig_customizer() {
     // Use case: A null customizer, and one that sets an invalid cap, are rejected when the builder method is called.
-    expectThrows(NullPointerException.class, () -> JWTDecoder.builder().jsonParserConfig(null));
+    NullPointerException e = expectThrows(NullPointerException.class, () -> JWTDecoder.builder().jsonParserConfig(null));
+    assertEquals(e.getMessage(), "customizer");
     expectThrows(IllegalArgumentException.class, () -> JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(0)));
   }
 
@@ -210,11 +211,12 @@ public class JWTJSONTest {
     // plain spelling, so a token cannot carry the claim twice.
     assertEquals(parse("""
         {"\\u0069ss":"a"}""").issuer(), "a");
-    expectThrows(JSONProcessingException.class, () -> parse("""
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> parse("""
         {
           "iss": "a",
           "\\u0069ss": "b"
         }"""));
+    assertNotNull(e.getCause());
   }
 
   @Test

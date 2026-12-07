@@ -5,6 +5,7 @@
 
 package org.lattejava.jwt;
 
+import java.math.*;
 import java.nio.charset.*;
 import java.time.*;
 import java.util.*;
@@ -31,6 +32,13 @@ public class JWTDecoderTest {
     return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
   }
 
+  /** Builds a signed compact token from raw header and payload JSON, so a test controls the exact bytes. */
+  private static String sign(String header, String payload) {
+    String signingInput = b64(header) + "." + b64(payload);
+    byte[] signature = signer().sign(signingInput.getBytes(StandardCharsets.UTF_8));
+    return signingInput + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(signature);
+  }
+
   private static Signer signer() {
     return HMACSigner.newSHA256Signer(SECRET);
   }
@@ -44,36 +52,61 @@ public class JWTDecoderTest {
   // ---------------------------------------------------------------------
 
   @Test
+  public void builder_rejects_invalid_settings() {
+    // Use case: A null clock, a null or negative clock skew and an input size limit below one are rejected when the
+    // builder method is called, and the smallest valid values are accepted.
+    NullPointerException clock = expectThrows(NullPointerException.class, () -> JWTDecoder.builder().clock(null));
+    assertEquals(clock.getMessage(), "clock");
+
+    NullPointerException nullSkew = expectThrows(NullPointerException.class, () -> JWTDecoder.builder().clockSkew(null));
+    assertEquals(nullSkew.getMessage(), "clockSkew");
+
+    IllegalArgumentException negativeSkew = expectThrows(IllegalArgumentException.class,
+        () -> JWTDecoder.builder().clockSkew(Duration.ofSeconds(-1)));
+    assertEquals(negativeSkew.getMessage(), "clockSkew must not be negative");
+
+    IllegalArgumentException zeroBytes = expectThrows(IllegalArgumentException.class, () -> JWTDecoder.builder().maxInputBytes(0));
+    assertEquals(zeroBytes.getMessage(), "maxInputBytes must be > 0");
+
+    IllegalArgumentException negativeBytes = expectThrows(IllegalArgumentException.class, () -> JWTDecoder.builder().maxInputBytes(-1));
+    assertEquals(negativeBytes.getMessage(), "maxInputBytes must be > 0");
+
+    // The smallest valid values build.
+    assertNotNull(JWTDecoder.builder().clockSkew(Duration.ZERO).maxInputBytes(1).build());
+  }
+
+  @Test
   public void builder_reuse_criticalHeaders_defensiveCopy() {
-    // Use case: mutating the caller-supplied critical-headers set after build() must not leak into the already-built decoder.
+    // Use case: Changing the caller's critical parameter set, or the builder, after a build does not change the
+    // decoder already built.
     HashSet<String> crit = new HashSet<>();
     crit.add("org.lattejava.test.required");
     JWTDecoder.Builder b = JWTDecoder.builder().criticalHeaders(crit);
     JWTDecoder first = b.build();
 
+    // Change the set and the builder, then build again.
     crit.add("org.lattejava.test.other");
     b.criticalHeaders(Collections.emptySet());
     JWTDecoder second = b.build();
 
-    // Token declares "org.lattejava.test.required" in its crit list. `first` understands it (pass); `second` was built after the set was cleared (reject).
+    // Sign a token that marks a parameter as critical.
     JWT jwt = JWT.builder().subject("s").build();
     String encoded = new JWTEncoder().encode(jwt, signer(), h ->
-        h.parameter("crit", java.util.List.of("org.lattejava.test.required"))
+        h.parameter("crit", List.of("org.lattejava.test.required"))
          .parameter("org.lattejava.test.required", "v"));
 
-    assertNotNull(first.decode(encoded, VerifierResolver.of(verifier())));
-    try {
-      second.decode(encoded, VerifierResolver.of(verifier()));
-      fail("Expected InvalidJWTException: second decoder must not see the original critical-headers set.");
-    } catch (InvalidJWTException expected) {
-    }
+    // The first decoder still understands the parameter.
+    assertEquals(first.decode(encoded, VerifierResolver.of(verifier())).subject(), "s");
+
+    // The second decoder does not.
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> second.decode(encoded, VerifierResolver.of(verifier())));
+    assertEquals(e.getMessage(), "Header [crit] lists unrecognized critical parameter [org.lattejava.test.required]");
   }
 
   @Test(dataProvider = "requiredClaimsCases")
-  public void requiredClaims_presence(Set<String> required, JWT jwt, Class<? extends Exception> expected,
-                                      String messageFragment) {
-    // Use case: A token missing a claim the decoder requires is rejected, and one that carries every required claim is
-    // returned.
+  public void requiredClaims_presence(Set<String> required, JWT jwt, Class<? extends Exception> expected, String message) {
+    // Use case: A token missing a claim the decoder requires is rejected by name, one that carries every required
+    // claim is returned, and an expired token reports its expiry ahead of an absent claim.
     JWTDecoder decoder = JWTDecoder.builder()
                                    .clock(Clock.fixed(REQUIRED_CLAIMS_NOW, ZoneOffset.UTC))
                                    .requiredClaims(required)
@@ -81,30 +114,29 @@ public class JWTDecoderTest {
     String encoded = new JWTEncoder().encode(jwt, signer());
 
     if (expected == null) {
-      assertNotNull(decoder.decode(encoded, VerifierResolver.of(verifier())));
+      assertTrue(decoder.decode(encoded, VerifierResolver.of(verifier())).claimsEquals(jwt));
       return;
     }
 
     Exception e = expectThrows(expected, () -> decoder.decode(encoded, VerifierResolver.of(verifier())));
-    if (messageFragment != null) {
-      assertTrue(e.getMessage().contains(messageFragment), e.getMessage());
-    }
+    assertSame(e.getClass(), expected);
+    assertEquals(e.getMessage(), message);
   }
 
+  /** Required claims, the token, and the exception type and message it is rejected with, or nulls when accepted. */
   @DataProvider(name = "requiredClaimsCases")
   public Object[][] requiredClaimsCases() {
     Instant expired = REQUIRED_CLAIMS_NOW.minusSeconds(60);
     Instant live = REQUIRED_CLAIMS_NOW.plusSeconds(60);
     return new Object[][]{
-        // (requiredClaims, token, expected exception, message fragment)
         {Set.of(), JWT.builder().subject("s").build(), null, null},
-        {Set.of("exp"), JWT.builder().subject("s").build(), InvalidJWTException.class, "exp"},
+        {Set.of("exp"), JWT.builder().subject("s").build(), InvalidJWTException.class, "Claim [exp] is required but was not present"},
         {Set.of("exp"), JWT.builder().subject("s").expiresAt(live).build(), null, null},
         {Set.of("tenant"), JWT.builder().subject("s").claim("tenant", "acme").build(), null, null},
-        {Set.of("tenant"), JWT.builder().subject("s").build(), InvalidJWTException.class, "tenant"},
+        {Set.of("tenant"), JWT.builder().subject("s").build(), InvalidJWTException.class, "Claim [tenant] is required but was not present"},
         // Time validation runs first, so an expired token reports the expiry rather than the absent claim.
         {Set.of("exp", "tenant"), JWT.builder().subject("s").expiresAt(expired).build(), JWTExpiredException.class, null},
-        {Set.of("exp", "tenant"), JWT.builder().subject("s").expiresAt(live).build(), InvalidJWTException.class, "tenant"}
+        {Set.of("exp", "tenant"), JWT.builder().subject("s").expiresAt(live).build(), InvalidJWTException.class, "Claim [tenant] is required but was not present"}
     };
   }
 
@@ -116,16 +148,18 @@ public class JWTDecoderTest {
     JWTDecoder.Builder b = JWTDecoder.builder().requiredClaims(required);
     JWTDecoder strict = b.build();
 
+    // Change the set, then clear the requirement and build again.
     required.add("sub");
     JWTDecoder relaxed = b.requiredClaims(null).build();
 
     String encoded = new JWTEncoder().encode(JWT.builder().subject("s").build(), signer());
-    assertNotNull(relaxed.decode(encoded, VerifierResolver.of(verifier())));
-    try {
-      strict.decode(encoded, VerifierResolver.of(verifier()));
-      fail("Expected InvalidJWTException: [iss] is required but absent.");
-    } catch (InvalidJWTException expected) {
-    }
+
+    // The second decoder requires nothing.
+    assertEquals(relaxed.decode(encoded, VerifierResolver.of(verifier())).subject(), "s");
+
+    // The first decoder still requires the original claim.
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> strict.decode(encoded, VerifierResolver.of(verifier())));
+    assertEquals(e.getMessage(), "Claim [iss] is required but was not present");
   }
 
   @Test
@@ -133,12 +167,12 @@ public class JWTDecoderTest {
     // Use case: The unsecured decode returns a token that lacks a claim the decoder requires.
     JWTDecoder decoder = JWTDecoder.builder().requiredClaims(Set.of("exp")).build();
     String encoded = new JWTEncoder().encode(JWT.builder().subject("s").build(), signer());
-    assertNotNull(decoder.decodeUnsecured(encoded));
+    assertEquals(decoder.decodeUnsecured(encoded).subject(), "s");
   }
 
   @Test
   public void builder_reuse_producesIndependentDecoders() {
-    // Use case: building twice from the same builder with a mutated clockSkew between calls must produce two independent decoders.
+    // Use case: A decoder keeps the clock skew it was built with when the builder is changed and used again.
     Instant fakeNow = Instant.parse("2026-04-22T12:00:00Z");
     JWT jwt = JWT.builder()
                  .subject("s")
@@ -147,24 +181,20 @@ public class JWTDecoderTest {
                  .build();
     String encoded = new JWTEncoder().encode(jwt, signer());
 
+    // A decoder with no skew rejects the recently expired token.
     JWTDecoder.Builder b = JWTDecoder.builder()
                                      .clock(Clock.fixed(fakeNow, ZoneOffset.UTC))
                                      .clockSkew(Duration.ZERO);
     JWTDecoder strict = b.build();
-    try {
-      strict.decode(encoded, VerifierResolver.of(verifier()));
-      fail("Expected JWTExpiredException under strict (zero-skew) decoder.");
-    } catch (JWTExpiredException expected) {
-    }
+    expectThrows(JWTExpiredException.class, () -> strict.decode(encoded, VerifierResolver.of(verifier())));
 
+    // A second decoder built with a skew accepts it.
     b.clockSkew(Duration.ofSeconds(30));
     JWTDecoder lenient = b.build();
-    assertNotNull(lenient.decode(encoded, VerifierResolver.of(verifier())));
-    try {
-      strict.decode(encoded, VerifierResolver.of(verifier()));
-      fail("Original decoder must not have inherited the mutated clockSkew.");
-    } catch (JWTExpiredException expected) {
-    }
+    assertEquals(lenient.decode(encoded, VerifierResolver.of(verifier())).subject(), "s");
+
+    // The first decoder still rejects it.
+    expectThrows(JWTExpiredException.class, () -> strict.decode(encoded, VerifierResolver.of(verifier())));
   }
 
   // ---------------------------------------------------------------------
@@ -173,7 +203,8 @@ public class JWTDecoderTest {
 
   @Test
   public void crit_registered_accepted() {
-    // Use case: crit listing a name registered in criticalHeaders -> accepted.
+    // Use case: A token that marks a parameter as critical is returned by a decoder configured to understand that
+    // parameter.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, signer(),
         b -> b.parameter("crit", Collections.singletonList("foo")).parameter("foo", "bar"));
@@ -187,17 +218,15 @@ public class JWTDecoderTest {
 
   @Test
   public void crit_unrecognized_rejected() {
-    // Use case: crit listing an unknown name -> InvalidJWTException.
+    // Use case: A token that marks a parameter as critical is rejected by name when the decoder does not understand
+    // that parameter.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, signer(),
         b -> b.parameter("crit", Collections.singletonList("foo")).parameter("foo", "bar"));
 
-    try {
-      new JWTDecoder().decode(encoded, VerifierResolver.of(verifier()));
-      fail("Expected InvalidJWTException for unrecognized crit");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class,
+        () -> new JWTDecoder().decode(encoded, VerifierResolver.of(verifier())));
+    assertEquals(e.getMessage(), "Header [crit] lists unrecognized critical parameter [foo]");
   }
 
   // ---------------------------------------------------------------------
@@ -206,59 +235,86 @@ public class JWTDecoderTest {
 
   @Test
   public void customValidator_issuerMatch_passes() {
-    // Use case: custom validator runs and accepts a valid issuer.
+    // Use case: A caller's validator receives the verified token, and the token is returned when the validator
+    // accepts it.
     JWT jwt = JWT.builder().subject("abc").issuer("good").build();
     String encoded = new JWTEncoder().encode(jwt, signer());
 
-    JWT decoded = new JWTDecoder().decode(encoded, VerifierResolver.of(verifier()), d -> {
-      if (!"good".equals(d.issuer())) throw new InvalidJWTException("nope");
-    });
-    assertNotNull(decoded);
+    List<JWT> seen = new ArrayList<>();
+    JWT decoded = new JWTDecoder().decode(encoded, VerifierResolver.of(verifier()), seen::add);
+    assertEquals(decoded.issuer(), "good");
+    assertEquals(seen.size(), 1);
+    assertSame(seen.getFirst(), decoded);
   }
 
   @Test
   public void customValidator_issuerMismatch_throws() {
-    // Use case: custom validator throws when issuer does not match expected.
+    // Use case: An exception thrown by a caller's validator reaches the caller unchanged.
     JWT jwt = JWT.builder().subject("abc").issuer("evil-issuer").build();
     String encoded = new JWTEncoder().encode(jwt, signer());
+    InvalidJWTException rejection = new InvalidJWTException("Unexpected issuer");
 
-    try {
-      new JWTDecoder().decode(encoded, VerifierResolver.of(verifier()), decoded -> {
-        if (!"expected-issuer".equals(decoded.issuer())) {
-          throw new InvalidJWTException("Unexpected issuer: " + decoded.issuer());
-        }
-      });
-      fail("Expected InvalidJWTException from validator");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class,
+        () -> new JWTDecoder().decode(encoded, VerifierResolver.of(verifier()), decoded -> {
+          if (!"expected-issuer".equals(decoded.issuer())) {
+            throw rejection;
+          }
+        }));
+    assertSame(e, rejection);
+  }
+
+  @Test
+  public void decode_rejects_null_arguments() {
+    // Use case: Decoding without a token or without a resolver fails with a null pointer error that names the
+    // argument.
+    String encoded = new JWTEncoder().encode(JWT.builder().subject("abc").build(), signer());
+
+    NullPointerException token = expectThrows(NullPointerException.class,
+        () -> new JWTDecoder().decode(null, VerifierResolver.of(verifier())));
+    assertEquals(token.getMessage(), "encodedJWT");
+
+    NullPointerException resolver = expectThrows(NullPointerException.class, () -> new JWTDecoder().decode(encoded, null));
+    assertEquals(resolver.getMessage(), "resolver");
+
+    NullPointerException unsecured = expectThrows(NullPointerException.class, () -> new JWTDecoder().decodeUnsecured(null));
+    assertEquals(unsecured.getMessage(), "encodedJWT");
+
+    NullPointerException claims = expectThrows(NullPointerException.class, () -> new JWTDecoder().decodeClaimsUnsecured(null));
+    assertEquals(claims.getMessage(), "encodedJWT");
+
+    NullPointerException header = expectThrows(NullPointerException.class, () -> new JWTDecoder().decodeHeaderUnsecured(null));
+    assertEquals(header.getMessage(), "encodedJWT");
+  }
+
+  @Test
+  public void decode_rejects_a_token_the_resolver_has_no_verifier_for() {
+    // Use case: A token is rejected as having no verifier when the resolver returns none for its header.
+    String encoded = new JWTEncoder().encode(JWT.builder().subject("abc").build(), signer());
+
+    MissingVerifierException e = expectThrows(MissingVerifierException.class, () -> new JWTDecoder().decode(encoded, header -> null));
+    assertEquals(e.getMessage(), "No verifier provided to verify signature signed using [HS256]");
   }
 
   @Test
   public void duplicateJsonKeys_default_vs_opt_in() {
-    // Use case: A repeated claim is rejected by default and accepted when the decoder is configured to keep the last
-    // value.
-    String header = b64("""
-        {"alg":"HS256"}""");
-    String payload = b64("""
+    // Use case: A repeated claim is rejected by default and resolves to its last value when the decoder is configured
+    // to keep it.
+    String token = sign("""
+        {"alg":"HS256"}""", """
         {
           "sub": "abc",
           "sub": "def"
         }""");
-    String unsignedPrefix = header + "." + payload;
-    byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
-    String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
 
-    try {
-      new JWTDecoder().decode(token, VerifierResolver.of(verifier()));
-      fail("Expected JSONProcessingException for duplicate JSON key (default)");
-    } catch (JSONProcessingException expected) {
-      // good
-    }
+    // The default decoder rejects the token.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class,
+        () -> new JWTDecoder().decode(token, VerifierResolver.of(verifier())));
+    assertNotNull(e.getCause());
 
+    // A decoder configured to keep the last value accepts it.
     JWT decoded = JWTDecoder.builder().jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)).build()
                             .decode(token, VerifierResolver.of(verifier()));
-    assertNotNull(decoded);
+    assertEquals(decoded.subject(), "def");
   }
 
   // ---------------------------------------------------------------------
@@ -267,8 +323,8 @@ public class JWTDecoderTest {
 
   @Test
   public void expectedAlgorithms_brokenEquals_matchesByName() {
-    // Use case: expectedAlgorithms with a custom Algorithm whose equals is Object-identity
-    // still matches by name().
+    // Use case: An expected algorithm is matched by its name, so a custom algorithm type with identity equality still
+    // admits a token signed with that algorithm.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, signer());
 
@@ -276,12 +332,12 @@ public class JWTDecoderTest {
     set.add(new BrokenEqualsAlgorithm("HS256"));
     JWTDecoder decoder = JWTDecoder.builder().expectedAlgorithms(set).build();
     JWT decoded = decoder.decode(encoded, VerifierResolver.of(verifier()));
-    assertNotNull(decoded);
+    assertEquals(decoded.subject(), "abc");
   }
 
   @Test
   public void expectedAlgorithms_match_accepted() {
-    // Use case: expectedAlgorithms set; header alg in set -> accepted.
+    // Use case: A token signed with one of the decoder's expected algorithms is returned.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, signer());
 
@@ -289,24 +345,39 @@ public class JWTDecoderTest {
                                    .expectedAlgorithms(new HashSet<>(Collections.singletonList(Algorithm.HS256)))
                                    .build();
     JWT decoded = decoder.decode(encoded, VerifierResolver.of(verifier()));
-    assertNotNull(decoded);
+    assertEquals(decoded.subject(), "abc");
   }
 
   @Test
   public void expectedAlgorithms_miss_rejected() {
-    // Use case: expectedAlgorithms set; header alg NOT in set -> rejected before verifier selection.
+    // Use case: A token signed with an algorithm outside the decoder's expected algorithms is rejected by name before
+    // a verifier is resolved.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, signer());
 
     JWTDecoder decoder = JWTDecoder.builder()
                                    .expectedAlgorithms(new HashSet<>(Collections.singletonList(Algorithm.RS256)))
                                    .build();
-    try {
-      decoder.decode(encoded, VerifierResolver.of(verifier()));
-      fail("Expected InvalidJWTException for alg not in expectedAlgorithms");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    List<Header> resolved = new ArrayList<>();
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> decoder.decode(encoded, header -> {
+      resolved.add(header);
+      return verifier();
+    }));
+    assertEquals(e.getMessage(), "Header [alg] [HS256] is not in the expectedAlgorithms whitelist");
+    assertEquals(resolved, List.of());
+  }
+
+  @Test
+  public void expectedAlgorithms_null_disables_the_check() {
+    // Use case: Passing null for the expected algorithms removes an earlier restriction, so a token signed with any
+    // algorithm the verifier supports is returned.
+    String encoded = new JWTEncoder().encode(JWT.builder().subject("abc").build(), signer());
+
+    JWTDecoder decoder = JWTDecoder.builder()
+                                   .expectedAlgorithms(Set.of(Algorithm.RS256))
+                                   .expectedAlgorithms(null)
+                                   .build();
+    assertEquals(decoder.decode(encoded, VerifierResolver.of(verifier())).subject(), "abc");
   }
 
   // ---------------------------------------------------------------------
@@ -314,40 +385,42 @@ public class JWTDecoderTest {
   // ---------------------------------------------------------------------
 
   @Test(dataProvider = "expectedTypeCases")
-  public void expectedType(String expected, String headerTyp, boolean shouldThrow) {
-    // Use case: expectedType case-insensitive match, mismatch, missing typ.
+  public void expectedType(String expected, String headerTyp, String message) {
+    // Use case: A token whose type matches the decoder's expected type in any letter case is returned, and one with a
+    // different or absent type is rejected with both types named.
     JWT jwt = JWT.builder().subject("abc").build();
-    String encoded = headerTyp == null
-        ? new JWTEncoder().encode(jwt, signer(), b -> b.typ(null))
-        : new JWTEncoder().encode(jwt, signer(), b -> b.typ(headerTyp));
-
+    String encoded = new JWTEncoder().encode(jwt, signer(), b -> b.typ(headerTyp));
     JWTDecoder decoder = JWTDecoder.builder().expectedType(expected).build();
-    try {
-      decoder.decode(encoded, VerifierResolver.of(verifier()));
-      if (shouldThrow) {
-        fail("Expected InvalidJWTException for typ=" + headerTyp + " expected=" + expected);
-      }
-    } catch (InvalidJWTException e) {
-      if (!shouldThrow) {
-        throw new AssertionError("Did not expect InvalidJWTException for typ=" + headerTyp, e);
-      }
+
+    if (message == null) {
+      assertEquals(decoder.decode(encoded, VerifierResolver.of(verifier())).header().typ(), headerTyp);
+      return;
     }
+
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> decoder.decode(encoded, VerifierResolver.of(verifier())));
+    assertEquals(e.getMessage(), message);
   }
 
   // ---------------------------------------------------------------------
   // Tampered payload
   // ---------------------------------------------------------------------
 
+  /** Expected type, the type in the header, and the message the token is rejected with, or null when accepted. */
   @DataProvider(name = "expectedTypeCases")
   public Object[][] expectedTypeCases() {
     return new Object[][]{
-        // expected, headerTyp, shouldThrow
-        {"JWT", "JWT", false},
-        {"JWT", "jwt", false},  // case-insensitive
-        {"jwt", "JWT", false},
-        {"at+jwt", "AT+JWT", false},
-        {"at+jwt", "JWT", true},  // mismatch
-        {"at+jwt", null, true},   // missing typ
+        {"JWT", "JWT", null},
+        // Matching ignores letter case.
+        {"JWT", "jwt", null},
+        {"jwt", "JWT", null},
+        {"at+jwt", "AT+JWT", null},
+        // No expected type accepts any type and none.
+        {null, "anything", null},
+        {null, null, null},
+        // A different type
+        {"at+jwt", "JWT", "Header [typ] [JWT] does not match expectedType [at+jwt]"},
+        // No type
+        {"at+jwt", null, "Header [typ] [null] does not match expectedType [at+jwt]"},
     };
   }
 
@@ -357,9 +430,10 @@ public class JWTDecoderTest {
 
   @Test
   public void expired_exception_exposes_diagnostic_context() {
+    // Use case: The exception for an expired token carries the expiration, the clock reading and the clock skew
+    // applied.
     Instant now = Instant.parse("2026-04-22T12:00:00Z");
     Instant exp = now.minusSeconds(30);
-    // Use case: library consumers diagnosing clock-sync issues need to see the exp claim, the clock reading, and the applied skew.
     JWT jwt = JWT.builder().subject("s").expiresAt(exp).build();
     String encoded = new JWTEncoder().encode(jwt, signer());
 
@@ -367,33 +441,60 @@ public class JWTDecoderTest {
                                    .clock(Clock.fixed(now, ZoneOffset.UTC))
                                    .clockSkew(Duration.ZERO)
                                    .build();
-    try {
-      decoder.decode(encoded, VerifierResolver.of(verifier()));
-      fail("Expected JWTExpiredException");
-    } catch (JWTExpiredException e) {
-      assertEquals(e.getExpiration(), exp);
-      assertEquals(e.getNow(), now);
-      assertEquals(e.getClockSkew(), Duration.ZERO);
-    }
+    JWTExpiredException e = expectThrows(JWTExpiredException.class, () -> decoder.decode(encoded, VerifierResolver.of(verifier())));
+    assertEquals(e.getExpiration(), exp);
+    assertEquals(e.getNow(), now);
+    assertEquals(e.getClockSkew(), Duration.ZERO);
+  }
+
+  @Test
+  public void maxArrayElements_boundary() {
+    // Use case: An array with exactly the configured number of elements is accepted, and one element more is rejected.
+    String token = sign("""
+        {"alg":"HS256"}""", """
+        {"list":[1,2,3,4]}""");
+
+    // A decoder whose limit equals the array size accepts the token.
+    JWT decoded = JWTDecoder.builder().jsonParserConfig(c -> c.maxArrayElements(4)).build()
+                            .decode(token, VerifierResolver.of(verifier()));
+    assertEquals(decoded.getObject("list"), List.of(1L, 2L, 3L, 4L));
+
+    // A decoder whose limit is one lower rejects it.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class,
+        () -> JWTDecoder.builder().jsonParserConfig(c -> c.maxArrayElements(3)).build()
+                        .decode(token, VerifierResolver.of(verifier())));
+    assertNotNull(e.getCause());
   }
 
   @Test
   public void maxInputBytes_boundary() {
-    // Use case: maxInputBytes boundary -- exactly N accepted, N+1 rejected.
+    // Use case: A token exactly as long as the input size limit is accepted, and a limit one lower rejects it.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, signer());
     int len = encoded.getBytes(StandardCharsets.UTF_8).length;
 
-    JWTDecoder.builder().maxInputBytes(len).build()
-              .decode(encoded, VerifierResolver.of(verifier())); // exactly N -> accepted
+    // A decoder whose limit equals the token length accepts it.
+    JWT decoded = JWTDecoder.builder().maxInputBytes(len).build().decode(encoded, VerifierResolver.of(verifier()));
+    assertEquals(decoded.subject(), "abc");
 
-    try {
-      JWTDecoder.builder().maxInputBytes(len - 1).build()
-                .decode(encoded, VerifierResolver.of(verifier()));
-      fail("Expected InvalidJWTException for maxInputBytes < length");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    // A decoder whose limit is one lower rejects it.
+    InvalidJWTException e = expectThrows(InvalidJWTException.class,
+        () -> JWTDecoder.builder().maxInputBytes(len - 1).build().decode(encoded, VerifierResolver.of(verifier())));
+    assertEquals(e.getMessage(), "Encoded JWT exceeds maxInputBytes [" + (len - 1) + "]");
+  }
+
+  @Test
+  public void maxInputBytes_reaches_the_unsecured_helpers() {
+    // Use case: The input size limit also applies to the unsecured header and claims helpers.
+    String encoded = new JWTEncoder().encode(JWT.builder().subject("abc").build(), signer());
+    JWTDecoder decoder = JWTDecoder.builder().maxInputBytes(encoded.length() - 1).build();
+    String message = "Encoded JWT exceeds maxInputBytes [" + (encoded.length() - 1) + "]";
+
+    InvalidJWTException header = expectThrows(InvalidJWTException.class, () -> decoder.decodeHeaderUnsecured(encoded));
+    assertEquals(header.getMessage(), message);
+
+    InvalidJWTException claims = expectThrows(InvalidJWTException.class, () -> decoder.decodeClaimsUnsecured(encoded));
+    assertEquals(claims.getMessage(), message);
   }
 
   // ---------------------------------------------------------------------
@@ -403,34 +504,26 @@ public class JWTDecoderTest {
   @Test
   public void maxNestingDepth_boundary() {
     // Use case: Claims nested exactly to the configured depth are accepted, and one level deeper is rejected.
-    StringBuilder nested = new StringBuilder();
     int depth = 6;
-    for (int i = 0; i < depth; i++) nested.append("""
-        {"a":""");
-    nested.append("1");
-    for (int i = 0; i < depth; i++) nested.append("}");
-
-    String header = b64("""
-        {"alg":"HS256"}""");
-    String payload = b64("""
+    String nested = """
+        {"a":""".repeat(depth) + "1" + "}".repeat(depth);
+    String token = sign("""
+        {"alg":"HS256"}""", """
         {
           "sub": "abc",
           "deep": {{nested}}
         }""".replace("{{nested}}", nested));
-    String unsignedPrefix = header + "." + payload;
-    byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
-    String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
 
-    JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(depth + 5)).build()
-              .decode(token, VerifierResolver.of(verifier())); // accepted
+    // A decoder whose limit equals the depth of the claims, counting the outer object, accepts the token.
+    JWT decoded = JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(depth + 1)).build()
+                            .decode(token, VerifierResolver.of(verifier()));
+    assertEquals(decoded.subject(), "abc");
 
-    try {
-      JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(2)).build()
-                .decode(token, VerifierResolver.of(verifier()));
-      fail("Expected JSONProcessingException at low depth");
-    } catch (JSONProcessingException expected) {
-      // good
-    }
+    // A decoder whose limit is one lower rejects it.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class,
+        () -> JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(depth)).build()
+                        .decode(token, VerifierResolver.of(verifier())));
+    assertNotNull(e.getCause());
   }
 
   // ---------------------------------------------------------------------
@@ -439,39 +532,56 @@ public class JWTDecoderTest {
 
   @Test
   public void maxNumberLength_boundary() {
-    // Use case: A number exactly at the configured length is accepted, and one digit longer is rejected.
-    StringBuilder digits = new StringBuilder();
-    for (int i = 0; i < 1001; i++) digits.append('1');
-
-    String header = b64("""
-        {"alg":"HS256"}""");
-    String payload = b64("""
+    // Use case: A number exactly at the configured length is accepted, and a limit one digit shorter rejects it.
+    String token = sign("""
+        {"alg":"HS256"}""", """
         {
           "sub": "abc",
           "big": {{digits}}
-        }""".replace("{{digits}}", digits));
-    String unsignedPrefix = header + "." + payload;
-    byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
-    String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
+        }""".replace("{{digits}}", "1".repeat(1001)));
 
-    try {
-      JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(1000)).build()
-                .decode(token, VerifierResolver.of(verifier()));
-      fail("Expected JSONProcessingException for over-long number");
-    } catch (JSONProcessingException expected) {
-      // good
-    }
+    // A decoder whose limit is one digit short rejects the token.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class,
+        () -> JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(1000)).build()
+                        .decode(token, VerifierResolver.of(verifier())));
+    assertNotNull(e.getCause());
 
-    JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(1001)).build()
-              .decode(token, VerifierResolver.of(verifier())); // accepted at boundary
+    // A decoder whose limit equals the number's length accepts it.
+    JWT decoded = JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(1001)).build()
+                            .decode(token, VerifierResolver.of(verifier()));
+    assertEquals(decoded.getObject("big"), new BigInteger("1".repeat(1001)));
+  }
+
+  @Test
+  public void maxObjectMembers_boundary() {
+    // Use case: An object with exactly the configured number of members is accepted, and one member more is rejected.
+    String token = sign("""
+        {"alg":"HS256"}""", """
+        {
+          "a": 1,
+          "b": 2,
+          "c": 3
+        }""");
+
+    // A decoder whose limit equals the member count accepts the token.
+    JWT decoded = JWTDecoder.builder().jsonParserConfig(c -> c.maxObjectMembers(3)).build()
+                            .decode(token, VerifierResolver.of(verifier()));
+    assertEquals(decoded.customClaims(), Map.of("a", 1L, "b", 2L, "c", 3L));
+
+    // A decoder whose limit is one lower rejects it.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class,
+        () -> JWTDecoder.builder().jsonParserConfig(c -> c.maxObjectMembers(2)).build()
+                        .decode(token, VerifierResolver.of(verifier())));
+    assertNotNull(e.getCause());
   }
 
   @Test
   public void not_before_exception_exposes_diagnostic_context() {
+    // Use case: The exception for a token that is not yet valid carries the not-before time, the clock reading and
+    // the clock skew applied.
     Instant now = Instant.parse("2026-04-22T12:00:00Z");
     Instant nbf = now.plusSeconds(30);
     Instant exp = now.plusSeconds(3600);
-    // Use case: library consumers diagnosing clock-sync issues need to see the nbf claim, the clock reading, and the applied skew.
     JWT jwt = JWT.builder().subject("s").notBefore(nbf).expiresAt(exp).build();
     String encoded = new JWTEncoder().encode(jwt, signer());
 
@@ -479,14 +589,11 @@ public class JWTDecoderTest {
                                    .clock(Clock.fixed(now, ZoneOffset.UTC))
                                    .clockSkew(Duration.ZERO)
                                    .build();
-    try {
-      decoder.decode(encoded, VerifierResolver.of(verifier()));
-      fail("Expected JWTUnavailableForProcessingException");
-    } catch (JWTUnavailableForProcessingException e) {
-      assertEquals(e.getNotBefore(), nbf);
-      assertEquals(e.getNow(), now);
-      assertEquals(e.getClockSkew(), Duration.ZERO);
-    }
+    JWTUnavailableForProcessingException e = expectThrows(JWTUnavailableForProcessingException.class,
+        () -> decoder.decode(encoded, VerifierResolver.of(verifier())));
+    assertEquals(e.getNotBefore(), nbf);
+    assertEquals(e.getNow(), now);
+    assertEquals(e.getClockSkew(), Duration.ZERO);
   }
 
   // ---------------------------------------------------------------------
@@ -499,24 +606,15 @@ public class JWTDecoderTest {
     // payload is never parsed.
     String header = b64("""
         {"alg":"HS256"}""");
-    // Payload that is NOT valid JSON -- if parsing ran first, this would throw
-    // JSONProcessingException; the signature failure must surface first.
     String poisonPayload = b64("{not-valid-json");
     String unsignedPrefix = header + "." + poisonPayload;
-    // Use a wrong signature: random bytes signed by a different key.
+
+    // Sign with a different key, so the signature does not verify.
     byte[] wrongSig = HMACSigner.newSHA256Signer("wrong-key-but-also-32-bytes-long-aaaaaaaa")
                                 .sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(wrongSig);
 
-    try {
-      new JWTDecoder().decode(token, VerifierResolver.of(verifier()));
-      fail("Expected InvalidJWTSignatureException to fire before payload parse");
-    } catch (InvalidJWTSignatureException expected) {
-      // good -- signature verification fired before payload parse
-    } catch (JSONProcessingException jpe) {
-      throw new AssertionError(
-          "Ordering violation: payload parsed BEFORE signature was verified", jpe);
-    }
+    expectThrows(InvalidJWTSignatureException.class, () -> new JWTDecoder().decode(token, VerifierResolver.of(verifier())));
   }
 
   // ---------------------------------------------------------------------
@@ -534,39 +632,50 @@ public class JWTDecoderTest {
         {"sub":"hacked"}""");
     String tampered = parts[0] + "." + evilPayload + "." + parts[2];
 
-    try {
-      new JWTDecoder().decode(tampered, VerifierResolver.of(verifier()));
-      fail("Expected InvalidJWTSignatureException for tampered payload");
-    } catch (InvalidJWTSignatureException expected) {
-      // good
-    }
+    expectThrows(InvalidJWTSignatureException.class, () -> new JWTDecoder().decode(tampered, VerifierResolver.of(verifier())));
   }
 
+  /** Expiration offset, not-before offset and clock skew in seconds, then the exception type or null when accepted. */
   @DataProvider(name = "timeCases")
   public Object[][] timeCases() {
-    Instant base = Instant.parse("2026-04-22T12:00:00Z");
     return new Object[][]{
-        // (subject, exp offset sec, nbf offset sec, clockSkewSec, decoder Now, expected exception or null)
-        // Strict default: exp at -1 -> expired
-        {"expired-strict", -1L, null, 0L, base, JWTExpiredException.class},
-        // Strict default: nbf at +1 -> not yet
-        {"nbf-future-strict", 3600L, 1L, 0L, base, JWTUnavailableForProcessingException.class},
-        // Skew: exp at -5, skew 10s -> still valid
-        {"expired-but-skew-rescues", -5L, null, 10L, base, null},
-        // Skew: nbf at +5, skew 10s -> valid
-        {"nbf-but-skew-rescues", 3600L, 5L, 10L, base, null},
-        // Skew is symmetric: exp at -11, skew 10s -> still expired
-        {"expired-beyond-skew", -11L, null, 10L, base, JWTExpiredException.class},
-        // Plenty of validity, skew 0
-        {"valid-no-skew", 3600L, -3600L, 0L, base, null},
+        // No skew: an expiration in the past is expired.
+        {-1L, null, 0L, JWTExpiredException.class},
+        // No skew: an expiration equal to now is expired.
+        {0L, null, 0L, JWTExpiredException.class},
+        // No skew: an expiration one second ahead is valid.
+        {1L, null, 0L, null},
+        // No skew: a not-before one second ahead is not yet valid.
+        {3600L, 1L, 0L, JWTUnavailableForProcessingException.class},
+        // No skew: a not-before equal to now is valid.
+        {3600L, 0L, 0L, null},
+        // Skew covers a recent expiration.
+        {-5L, null, 10L, null},
+        // Skew covers an expiration one second inside it.
+        {-9L, null, 10L, null},
+        // An expiration exactly the skew ago is expired.
+        {-10L, null, 10L, JWTExpiredException.class},
+        // An expiration beyond the skew is expired.
+        {-11L, null, 10L, JWTExpiredException.class},
+        // Skew covers a near not-before.
+        {3600L, 5L, 10L, null},
+        // A not-before exactly the skew ahead is valid.
+        {3600L, 10L, 10L, null},
+        // A not-before beyond the skew is not yet valid.
+        {3600L, 11L, 10L, JWTUnavailableForProcessingException.class},
+        // Well inside the validity window with no skew.
+        {3600L, -3600L, 0L, null},
+        // No expiration and no not-before.
+        {null, null, 0L, null},
     };
   }
 
   @Test(dataProvider = "timeCases")
-  public void timeValidation(String subject, Long expOffset, Long nbfOffset, long skewSec,
-                             Instant fakeNow, Class<? extends Exception> expectedException) {
-    // Use case: time validation matrix (exp/nbf x clock skew).
-    JWT.Builder b = JWT.builder().subject(subject).issuedAt(fakeNow);
+  public void timeValidation(Long expOffset, Long nbfOffset, long skewSec, Class<? extends JWTException> expected) {
+    // Use case: A token is rejected as expired from its expiration onward and as not yet valid before its not-before
+    // time, with the clock skew widening both windows.
+    Instant fakeNow = Instant.parse("2026-04-22T12:00:00Z");
+    JWT.Builder b = JWT.builder().subject("abc").issuedAt(fakeNow);
     if (expOffset != null) b.expiresAt(fakeNow.plusSeconds(expOffset));
     if (nbfOffset != null) b.notBefore(fakeNow.plusSeconds(nbfOffset));
     JWT jwt = b.build();
@@ -577,19 +686,24 @@ public class JWTDecoderTest {
                                    .clock(Clock.fixed(fakeNow, ZoneOffset.UTC))
                                    .clockSkew(Duration.ofSeconds(skewSec))
                                    .build();
-    try {
-      JWT decoded = decoder.decode(encoded, VerifierResolver.of(verifier()));
-      if (expectedException != null) {
-        fail("Expected [" + expectedException.getSimpleName() + "] for [" + subject + "]");
-      }
-      assertNotNull(decoded);
-    } catch (Exception e) {
-      if (expectedException == null || !expectedException.isAssignableFrom(e.getClass())) {
-        throw new AssertionError("Mismatch for [" + subject + "]: expected="
-            + (expectedException == null ? "no exception" : expectedException.getSimpleName())
-            + " got=" + e.getClass().getSimpleName(), e);
-      }
+    if (expected == null) {
+      assertTrue(decoder.decode(encoded, VerifierResolver.of(verifier())).claimsEquals(jwt));
+      return;
     }
+
+    JWTException e = expectThrows(expected, () -> decoder.decode(encoded, VerifierResolver.of(verifier())));
+    assertSame(e.getClass(), expected);
+  }
+
+  @Test
+  public void clockSkew_constructor_applies_the_skew() {
+    // Use case: A decoder constructed with a clock skew accepts a token that expired within that skew, which a
+    // default decoder rejects.
+    JWT jwt = JWT.builder().subject("abc").expiresAt(Instant.now().minusSeconds(30)).build();
+    String encoded = new JWTEncoder().encode(jwt, signer());
+
+    expectThrows(JWTExpiredException.class, () -> new JWTDecoder().decode(encoded, VerifierResolver.of(verifier())));
+    assertEquals(new JWTDecoder(Duration.ofMinutes(5)).decode(encoded, VerifierResolver.of(verifier())).subject(), "abc");
   }
 
   /**
