@@ -11,7 +11,8 @@ Changes in 1.0.0
    decode as a different key. Both now fail with PEMDecoderException.
  * JSONWebKey.from(ECPrivateKey) wrote the curve generator G into x and y instead of the key's public point. G is the
    public key of the private scalar 1, so a public JWK derived from that private JWK would accept tokens anyone can
-   sign. The public point is now computed as d·G.
+   sign. The public point is now computed as d·G. An EC private JWK exported by an earlier version still carries the
+   wrong x and y and must be exported again.
 
  Bug fixes
 
