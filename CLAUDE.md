@@ -75,8 +75,9 @@ Top-level `JWTException` (unchecked) with specific subtypes (`InvalidJWTExceptio
 Project-specific conventions are in `.claude/rules/`:
 - `code-conventions.md` — acronym casing (`JSONProcessor` not `JsonProcessor`), alphabetization rules, import ordering, class-member ordering, Javadoc style.
 - `error-messages.md` — runtime values in exception/log messages use `[value]`, not `'value'` or `"value"`.
+- `testing.md` — every test opens with a `// Use case:` comment, JSON in tests is written as text blocks, and what a feature needs before it counts as fully tested (validation, business logic, real code over mocks).
 
-Follow both without being asked. They are not advisory.
+Follow all three without being asked. They are not advisory.
 
 ## Specs
 
