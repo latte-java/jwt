@@ -177,6 +177,30 @@ public class JWTEncoderTest {
   }
 
   @Test
+  public void encode_rejects_a_signer_with_no_algorithm() {
+    // Use case: Encoding with a signer that reports no algorithm fails with a null pointer error that names it, before
+    // anything is signed.
+    List<byte[]> signed = new ArrayList<>();
+    Signer signer = new Signer() {
+      @Override
+      public Algorithm algorithm() {
+        return null;
+      }
+
+      @Override
+      public byte[] sign(byte[]... segments) {
+        signed.add(segments[0]);
+        return new byte[0];
+      }
+    };
+
+    NullPointerException e = expectThrows(NullPointerException.class,
+        () -> new JWTEncoder().encode(JWT.builder().subject("abc").build(), signer));
+    assertEquals(e.getMessage(), "signer.algorithm()");
+    assertEquals(signed, List.of());
+  }
+
+  @Test
   public void encoder_preserves_signerKid() {
     // Use case: A signer's key ID is written to the encoded header when no customizer changes it.
     JWT jwt = JWT.builder().subject("abc").build();

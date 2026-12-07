@@ -127,6 +127,18 @@ public class AbstractHTTPHelperTest extends BaseTest {
   }
 
   @Test
+  public void get_sanitizes_the_endpoint_in_the_redirect_limit_message() throws Exception {
+    // Use case: An endpoint longer than the message length limit is truncated in the redirect error.
+    HttpServer server = startServer();
+    String path = "/" + "a".repeat(400);
+    redirect(server, path, url(server, "/target"));
+    respond(server, "/target", 200, "ok");
+
+    TooManyRedirectsException e = expectThrows(TooManyRedirectsException.class, () -> get(url(server, path), 1024, 0, true));
+    assertEquals(e.getMessage(), "Failed to make a request to [" + url(server, path).substring(0, 256) + "...] after exceeding maximum redirect count [0]");
+  }
+
+  @Test
   public void get_with_same_origin_only_allows_same_origin_redirects() throws Exception {
     // Use case: With redirects restricted to the same origin, a redirect to another path on the same server is
     // followed and the target's body is returned.

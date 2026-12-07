@@ -248,6 +248,7 @@ public class OpenIDConnect {
 
     switch (algorithm.name()) {
       case "ES256":
+      case "ES256K":
       case "HS256":
       case "PS256":
       case "RS256":

@@ -34,6 +34,13 @@ Changes in 1.0.0
  * JSONWebKey and OpenIDConnectConfiguration reject a null element in a string array. JSONWebKey.fromJSON used to
    return it, and a discovery document carrying one failed with a NullPointerException.
  * Header rejects a jku that is not a string and a jwk that is not a JSON object.
+ * JWT.getDouble, getFloat, getInteger and getLong throw InvalidJWTException for a claim that is not a number. They
+   used to throw ClassCastException.
+ * JWT.Builder.claim rejects a numeric exp, nbf or iat outside the Instant range with IllegalArgumentException. A value
+   too large for a long used to wrap to another time, and a long outside the range threw DateTimeException.
+ * OpenIDConnect.at_hash and c_hash support ES256K.
+ * JWTEncoder rejects a signer whose algorithm() is null with a NullPointerException that names it.
+ * The algorithm name in JWTDecoder's messages and the endpoint in the redirect-limit message are sanitized.
  * Fixed the JWKS failure backoff, which dropped from the refresh interval back to the minimum interval after a long
    run of consecutive failures.
 

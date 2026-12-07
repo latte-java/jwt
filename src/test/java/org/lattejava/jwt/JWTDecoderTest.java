@@ -349,6 +349,28 @@ public class JWTDecoderTest {
   }
 
   @Test
+  public void decode_sanitizes_the_algorithm_name_in_its_messages() {
+    // Use case: An algorithm name carrying a control character is sanitized in the message when it is outside the
+    // expected algorithms, and when no verifier is found for it.
+    String encoded = sign("""
+        {
+          "alg": "HS256\\u0001\\nX"
+        }""", """
+        {
+          "sub": "abc"
+        }""");
+
+    // The expected-algorithms rejection.
+    JWTDecoder restricted = JWTDecoder.builder().expectedAlgorithms(Set.of(Algorithm.RS256)).build();
+    InvalidJWTException notExpected = expectThrows(InvalidJWTException.class, () -> restricted.decode(encoded, header -> verifier()));
+    assertEquals(notExpected.getMessage(), "Header [alg] [HS256??X] is not in the expectedAlgorithms whitelist");
+
+    // The missing-verifier rejection.
+    MissingVerifierException missing = expectThrows(MissingVerifierException.class, () -> new JWTDecoder().decode(encoded, header -> null));
+    assertEquals(missing.getMessage(), "No verifier provided to verify signature signed using [HS256??X]");
+  }
+
+  @Test
   public void expectedAlgorithms_miss_rejected() {
     // Use case: A token signed with an algorithm outside the decoder's expected algorithms is rejected by name before
     // a verifier is resolved.

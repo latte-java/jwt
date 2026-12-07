@@ -37,6 +37,7 @@ public class OpenIdConnectTest extends BaseTest {
   private static List<Object[]> everyAlgorithm() {
     return new ArrayList<>(List.of(
         new Object[]{VALUE, Algorithm.ES256, SHA256_HASH},
+        new Object[]{VALUE, Algorithm.ES256K, SHA256_HASH},
         new Object[]{VALUE, Algorithm.ES384, SHA384_HASH},
         new Object[]{VALUE, Algorithm.ES512, SHA512_HASH},
         new Object[]{VALUE, Algorithm.HS256, SHA256_HASH},

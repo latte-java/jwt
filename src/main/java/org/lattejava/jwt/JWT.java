@@ -506,7 +506,7 @@ public final class JWT {
    * absent.
    */
   public Double getDouble(String name) {
-    Number n = (Number) lookup(name);
+    Number n = getNumber(name);
     return n == null ? null : n.doubleValue();
   }
 
@@ -515,7 +515,7 @@ public final class JWT {
    * absent.
    */
   public Float getFloat(String name) {
-    Number n = (Number) lookup(name);
+    Number n = getNumber(name);
     return n == null ? null : n.floatValue();
   }
 
@@ -523,7 +523,7 @@ public final class JWT {
    * Look up a numeric claim and narrow to {@code int} via {@link Number#intValue()}; returns {@code null} if absent.
    */
   public Integer getInteger(String name) {
-    Number n = (Number) lookup(name);
+    Number n = getNumber(name);
     return n == null ? null : n.intValue();
   }
 
@@ -566,7 +566,7 @@ public final class JWT {
    * Look up a numeric claim and narrow to {@code long} via {@link Number#longValue()}; returns {@code null} if absent.
    */
   public Long getLong(String name) {
-    Number n = (Number) lookup(name);
+    Number n = getNumber(name);
     return n == null ? null : n.longValue();
   }
 
@@ -1108,7 +1108,22 @@ public final class JWT {
         return zdt.toInstant();
       }
       if (value instanceof Number n) {
-        return Instant.ofEpochSecond(n.longValue());
+        // Reduce to whole seconds without narrowing, so a value too large for a long is rejected and never wraps.
+        BigInteger seconds = switch (n) {
+          case BigInteger bi -> bi;
+          case BigDecimal bd -> bd.toBigInteger();
+          case Double d when Double.isFinite(d) -> new BigDecimal(d).toBigInteger();
+          case Float f when Float.isFinite(f) -> new BigDecimal(f).toBigInteger();
+          case Double d -> null;
+          case Float f -> null;
+          default -> BigInteger.valueOf(n.longValue());
+        };
+
+        if (seconds == null || seconds.compareTo(MAX_INSTANT_SECOND) > 0 || seconds.compareTo(MIN_INSTANT_SECOND) < 0) {
+          throw new IllegalArgumentException("Claim [" + name + "] numeric value is outside the supported Instant range");
+        }
+
+        return Instant.ofEpochSecond(seconds.longValueExact());
       }
       throw new IllegalArgumentException("Claim [" + name + "] cannot be coerced to Instant from value of type [" + value.getClass().getName() + "]");
     }

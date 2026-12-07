@@ -142,6 +142,42 @@ public class JWTTest {
     assertEquals(jwt.customClaims(), Map.of("foo", "bar"));
   }
 
+  /** A time claim name and a numeric value in seconds that no Instant can represent. */
+  @DataProvider(name = "timeClaimsOutOfRange")
+  public Object[][] timeClaimsOutOfRange() {
+    BigInteger max = BigInteger.valueOf(Instant.MAX.getEpochSecond());
+    BigInteger min = BigInteger.valueOf(Instant.MIN.getEpochSecond());
+    List<Object[]> rows = new ArrayList<>();
+    for (String name : List.of("exp", "iat", "nbf")) {
+      rows.add(new Object[]{name, max.add(BigInteger.ONE)});
+      rows.add(new Object[]{name, min.subtract(BigInteger.ONE)});
+      rows.add(new Object[]{name, Long.MAX_VALUE});
+      rows.add(new Object[]{name, Long.MIN_VALUE});
+      rows.add(new Object[]{name, BigInteger.TWO.pow(64).add(BigInteger.TEN)});
+      rows.add(new Object[]{name, new BigDecimal("1e30")});
+      rows.add(new Object[]{name, 1e30d});
+    }
+    return rows.toArray(new Object[0][]);
+  }
+
+  @Test(dataProvider = "timeClaimNames")
+  public void builder_claim_time_accepts_the_instant_bounds(String name) {
+    // Use case: Setting a time claim through the generic setter accepts the earliest and latest second an Instant can
+    // represent.
+    long max = Instant.MAX.getEpochSecond();
+    long min = Instant.MIN.getEpochSecond();
+    assertEquals(JWT.builder().claim(name, max).build().getObject(name), Instant.ofEpochSecond(max));
+    assertEquals(JWT.builder().claim(name, BigInteger.valueOf(min)).build().getObject(name), Instant.ofEpochSecond(min));
+  }
+
+  @Test(dataProvider = "timeClaimsOutOfRange")
+  public void builder_claim_time_rejects_a_value_outside_the_instant_range(String name, Number value) {
+    // Use case: Setting a time claim through the generic setter with a number of seconds no Instant can represent is
+    // rejected by name, and never wraps to another time.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> JWT.builder().claim(name, value));
+    assertEquals(e.getMessage(), "Claim [" + name + "] numeric value is outside the supported Instant range");
+  }
+
   @Test(dataProvider = "timeClaimNames")
   public void builder_claim_exp_string_throws_iae(String name) {
     // Use case: Setting a time claim through the generic setter with a value that has no time form is rejected with the
@@ -737,7 +773,11 @@ public class JWTTest {
         case "getBigDecimal" -> jwt.getBigDecimal("text");
         case "getBigInteger" -> jwt.getBigInteger("text");
         case "getBoolean" -> jwt.getBoolean("text");
+        case "getDouble" -> jwt.getDouble("text");
+        case "getFloat" -> jwt.getFloat("text");
+        case "getInteger" -> jwt.getInteger("text");
         case "getList" -> jwt.getList("text");
+        case "getLong" -> jwt.getLong("text");
         case "getMap" -> jwt.getMap("text");
         case "getNumber" -> jwt.getNumber("text");
         case "getString" -> jwt.getString("n");
@@ -875,7 +915,11 @@ public class JWTTest {
         {"getBigDecimal", "Claim [text] is not a numeric value"},
         {"getBigInteger", "Claim [text] is not a numeric value"},
         {"getBoolean", "Claim [text] is not a Boolean"},
+        {"getDouble", "Claim [text] is not a Number"},
+        {"getFloat", "Claim [text] is not a Number"},
+        {"getInteger", "Claim [text] is not a Number"},
         {"getList", "Claim [text] is not a List"},
+        {"getLong", "Claim [text] is not a Number"},
         {"getMap", "Claim [text] is not a Map"},
         {"getNumber", "Claim [text] is not a Number"},
         {"getString", "Claim [n] is not a String"}

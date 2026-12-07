@@ -360,7 +360,7 @@ When `claim(name, value)` is called with a registered claim name, the value is c
 | `iss`, `sub`, `jti` | `String` | `String` | Direct assignment |
 | `iss`, `sub`, `jti` | `String` | Any other type | `IllegalArgumentException` |
 | `exp`, `nbf`, `iat` | `Instant` | `Instant` | Direct assignment |
-| `exp`, `nbf`, `iat` | `Instant` | `Number` (Long, Integer, BigInteger, BigDecimal, Double) | `Instant.ofEpochSecond(value.longValue())` |
+| `exp`, `nbf`, `iat` | `Instant` | `Number` (Long, Integer, BigInteger, BigDecimal, Double) | Truncated to whole seconds, then `Instant.ofEpochSecond(...)`. A value outside the `Instant` range, or a non-finite one, throws `IllegalArgumentException`; it is never narrowed with `longValue()` first. |
 | `exp`, `nbf`, `iat` | `Instant` | `ZonedDateTime` | `value.toInstant()` |
 | `exp`, `nbf`, `iat` | `Instant` | Any other type | `IllegalArgumentException` |
 | `aud` | `List<String>` | `String` | Stored as single-element `List`. Serialization defaults to `ALWAYS_ARRAY`; opt in to `STRING_WHEN_SINGLE` via `audienceSerialization(...)`. |
