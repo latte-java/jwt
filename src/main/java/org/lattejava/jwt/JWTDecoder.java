@@ -181,7 +181,7 @@ public class JWTDecoder {
     if (expectedAlgorithmNames != null
         && !expectedAlgorithmNames.contains(header.alg().name())) {
       throw new InvalidJWTException(
-          "Header [alg] [" + header.alg().name() + "] is not in the expectedAlgorithms whitelist");
+          "Header [alg] [" + MessageSanitizer.forMessage(header.alg().name()) + "] is not in the expectedAlgorithms whitelist");
     }
 
     enforceExpectedType(header);
@@ -191,7 +191,7 @@ public class JWTDecoder {
     if (verifier == null || !verifier.canVerify(header.alg())) {
       throw new MissingVerifierException(
           "No verifier provided to verify signature signed using ["
-              + header.alg().name() + "]");
+              + MessageSanitizer.forMessage(header.alg().name()) + "]");
     }
 
     // Verify the signature BEFORE parsing the payload so that untrusted payload bytes never reach the JSON parser

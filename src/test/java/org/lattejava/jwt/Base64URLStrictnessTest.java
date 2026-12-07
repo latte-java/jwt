@@ -25,17 +25,13 @@ import static org.testng.Assert.*;
 public class Base64URLStrictnessTest {
   private static final String SECRET = "super-secret-key-that-is-at-least-32-bytes-long!!";
 
-  /**
-   * Build a valid 3-segment token, then corrupt one segment by inserting a bad char.
-   */
+  /** A signed three-segment token. */
   private static String buildValidToken() {
     JWT jwt = JWT.builder().subject("abc").build();
     return new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(SECRET));
   }
 
-  /**
-   * Inject a character into segment N (0=header,1=payload,2=signature).
-   */
+  /** Appends a character to one segment, counting the header as zero. */
   private static String corrupt(String token, int segmentIndex, char badChar) {
     String[] parts = token.split("\\.", -1);
     parts[segmentIndex] = parts[segmentIndex] + badChar;
@@ -43,44 +39,45 @@ public class Base64URLStrictnessTest {
   }
 
   @Test(dataProvider = "strictnessViolations")
-  public void strictBase64url_rejects(int segmentIndex, char badChar, String description) {
-    // Use case: any non-URL-safe character or whitespace in any segment causes the token to be rejected. Header- and signature-side corruption fires InvalidJWTException via Base64URL.decode; payload-side corruption fires InvalidJWTSignatureException because the tampered signing-input bytes fail the HMAC compare before the payload is base64URL-decoded.
+  public void strictBase64url_rejects(int segmentIndex, char badChar, Class<? extends JWTException> expected, String message) {
+    // Use case: A character outside the URL-safe alphabet in the header or signature is rejected as an invalid token
+    // that names the segment, and one in the payload fails signature verification before the payload is decoded.
     String token = corrupt(buildValidToken(), segmentIndex, badChar);
-    JWTDecoder decoder = new JWTDecoder();
     Verifier verifier = HMACVerifier.newVerifier(Algorithm.HS256, SECRET);
-    try {
-      decoder.decode(token, VerifierResolver.of(verifier));
-      fail("Expected JWTException for [" + description + "]");
-    } catch (InvalidJWTException | InvalidJWTSignatureException expected) {
-      // good — either path is a rejection
-    } catch (Exception e) {
-      throw new AssertionError("Expected JWTException for [" + description
-          + "], got [" + e.getClass().getSimpleName() + "]", e);
+
+    JWTException e = expectThrows(expected, () -> new JWTDecoder().decode(token, VerifierResolver.of(verifier)));
+    assertSame(e.getClass(), expected);
+    assertEquals(e.getMessage(), message);
+    if (expected == InvalidJWTException.class) {
+      assertTrue(e.getCause() instanceof IllegalArgumentException);
     }
   }
 
+  /** Segment index, the character appended to it, and the exception type and message the decode fails with. */
   @DataProvider(name = "strictnessViolations")
   public Object[][] strictnessViolations() {
-    // The JDK Base64 URL decoder accepts a single trailing '=' when the resulting length is a multiple of 4 (it
-    // treats it as optional padding). The HS256 signature is 43 chars unpadded; appending '=' yields 44 chars and
-    // decodes to the same 32-byte signature, so the token still verifies. We accept that on receive (RFC 7515 §2's
-    // no-padding rule is on emit; decoders may be liberal). Header (20→21) and payload (18→19) corrupted with '='
-    // still reject because the resulting lengths aren't mod 4 = 0.
+    // A trailing padding character on the signature is not listed. The JDK decoder accepts it as optional padding when
+    // the padded length is a multiple of four, the signature decodes to the same bytes, and the token still verifies.
+    // RFC 7515 section 2 forbids padding on emit; a decoder may be liberal on receive.
+    String header = "JWT [header] segment is not valid base64URL";
+    String signature = "JWT [signature] segment is not valid base64URL";
     return new Object[][]{
-        // segmentIndex, badChar, description
-        {0, '=', "padding '=' in header"},
-        {1, '=', "padding '=' in payload"},
-        {0, ' ', "space in header"},
-        {1, ' ', "space in payload"},
-        {2, ' ', "space in signature"},
-        {0, '\t', "tab in header"},
-        {0, '\n', "newline in header"},
-        {0, '+', "standard-alphabet '+' in header (not URL-safe)"},
-        {1, '+', "standard-alphabet '+' in payload"},
-        {2, '+', "standard-alphabet '+' in signature"},
-        {0, '/', "standard-alphabet '/' in header"},
-        {1, '/', "standard-alphabet '/' in payload"},
-        {2, '/', "standard-alphabet '/' in signature"},
+        // Padding
+        {0, '=', InvalidJWTException.class, header},
+        {1, '=', InvalidJWTSignatureException.class, null},
+        // Whitespace
+        {0, ' ', InvalidJWTException.class, header},
+        {1, ' ', InvalidJWTSignatureException.class, null},
+        {2, ' ', InvalidJWTException.class, signature},
+        {0, '\t', InvalidJWTException.class, header},
+        {0, '\n', InvalidJWTException.class, header},
+        // Standard-alphabet characters that are not URL-safe
+        {0, '+', InvalidJWTException.class, header},
+        {1, '+', InvalidJWTSignatureException.class, null},
+        {2, '+', InvalidJWTException.class, signature},
+        {0, '/', InvalidJWTException.class, header},
+        {1, '/', InvalidJWTSignatureException.class, null},
+        {2, '/', InvalidJWTException.class, signature},
     };
   }
 }

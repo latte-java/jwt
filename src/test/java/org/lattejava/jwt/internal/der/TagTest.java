@@ -26,22 +26,36 @@ import static org.testng.Assert.*;
 public class TagTest {
   @Test
   public void binaryAssertions() {
-    // I know these won't change - this is for (my) understanding.
+    // Use case: The two high bits of a tag byte select its class, and the low bits carry the tag number whatever
+    // the class.
+    assertEquals(new Tag(0b00000000).tagClass, TagClass.Universal);
+    assertEquals(new Tag(0b01000000).tagClass, TagClass.Application);
+    assertEquals(new Tag(0b10000000).tagClass, TagClass.ContextSpecific);
+    assertEquals(new Tag(0b11000000).tagClass, TagClass.Private);
 
-    assertEquals(0b00000000, 0); // General
-    assertEquals(0b01000000, 64); // Application
-    assertEquals(0b10000000, 128); // Context Specific
-    assertEquals(0b11000000, 192); // Private
+    // A context specific integer and object identifier keep their tag numbers.
+    assertEquals(new Tag(0b10000010).value, Tag.Integer);
+    assertEquals(new Tag(0b10000110).value, Tag.ObjectIdentifier);
+  }
 
-    // Context specific - Integer
-    assertEquals(0b10000010, 130);
-    // Context specific - Object Identifier
-    assertEquals(0b10000110, 134);
+  @Test
+  public void contextSpecific_tag_numbers() {
+    // Use case: The context specific tags an EC private key carries are read as their tag numbers and are
+    // constructed.
+    Tag parameters = new Tag(0xA0);
+    assertEquals(parameters.value, 0);
+    assertEquals(parameters.tagClass, TagClass.ContextSpecific);
+    assertTrue(parameters.isConstructed());
+
+    Tag publicKey = new Tag(0xA1);
+    assertEquals(publicKey.value, 1);
+    assertEquals(publicKey.tagClass, TagClass.ContextSpecific);
+    assertTrue(publicKey.isConstructed());
   }
 
   @Test
   public void new_tag_constants() {
-    // Use case: GeneralizedTime and UTFString constants exist with the standard values.
+    // Use case: The generalized time and UTF-8 string tags carry their standard tag numbers and are primitive.
     assertEquals(Tag.GeneralizedTime, 24);
     assertEquals(Tag.UTFString, 12);
 
@@ -56,87 +70,46 @@ public class TagTest {
 
   @Test
   public void sequence_and_set_constants_are_constructed() {
-    // Use case: Sequence and Set constants encode the constructed bit per ASN.1 / DER (X.690 §8.10).
-    // Sequence raw byte 0x30 -> tag number 16, constructed
+    // Use case: The sequence and set constants include the constructed bit, as DER requires for both.
     Tag seq = new Tag(Tag.Sequence);
     assertTrue(seq.isConstructed(), "Tag.Sequence must encode the constructed bit");
     assertEquals(seq.value, 16);
     assertEquals(Tag.Sequence, 0x30);
 
-    // Set raw byte 0x31 -> tag number 17, constructed (always constructed per X.690)
     Tag set = new Tag(Tag.Set);
     assertTrue(set.isConstructed(), "Tag.Set must encode the constructed bit");
     assertEquals(set.value, 17);
     assertEquals(Tag.Set, 0x31);
   }
 
-  @Test
-  public void tag() {
-    // Universal primitive Integer
-    assertEquals(new Tag(0b00000010).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00000010).is(Tag.Integer));
-    assertTrue(new Tag(0b00000010).isPrimitive());
+  @Test(dataProvider = "tags")
+  public void tag(int rawByte, TagClass tagClass, int tagConstant, boolean constructed) {
+    // Use case: A raw tag byte is split into its class, its tag number and whether it is primitive or constructed.
+    Tag tag = new Tag(rawByte);
+    assertEquals(tag.tagClass, tagClass);
+    assertTrue(tag.is(tagConstant));
+    assertEquals(tag.isConstructed(), constructed);
+    assertEquals(tag.isPrimitive(), !constructed);
+  }
 
-    // Context specific primitive Integer
-    assertEquals(new Tag(0b10000010).tagClass, TagClass.ContextSpecific);
-    assertTrue(new Tag(0b10000010).is(Tag.Integer));
-    assertTrue(new Tag(0b10000010).isPrimitive());
-
-    // Universal primitive Object Identifier
-    assertEquals(new Tag(0b00000110).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00000110).is(Tag.ObjectIdentifier));
-    assertTrue(new Tag(0b00000110).isPrimitive());
-
-    // Context specific primitive Object Identifier
-    assertEquals(new Tag(0b10000110).tagClass, TagClass.ContextSpecific);
-    assertTrue(new Tag(0b10000110).is(Tag.ObjectIdentifier));
-    assertTrue(new Tag(0b10000110).isPrimitive());
-
-    // Universal Sequence, always constructed
-    assertEquals(new Tag(0b00110000).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00110000).is(Tag.Sequence));
-    assertTrue(new Tag(0b00110000).isConstructed());
-
-    // Universal Bit String, may be both primitive and constructive  - primitive
-    assertEquals(new Tag(0b00000011).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00000011).is(Tag.BitString));
-    assertTrue(new Tag(0b00000011).isPrimitive());
-
-    // Universal Bit String, may be both primitive and constructive - constructed
-    assertEquals(new Tag(0b00100011).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00100011).is(Tag.BitString));
-    assertTrue(new Tag(0b00100011).isConstructed());
-
-    // Universal Octet String, may be both primitive and constructive - primitive
-    assertEquals(new Tag(0b00000100).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00000100).is(Tag.OctetString));
-    assertTrue(new Tag(0b00000100).isPrimitive());
-
-    // Universal Octet String, may be both primitive and constructive - constructed
-    assertEquals(new Tag(0b00100100).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00100100).is(Tag.OctetString));
-    assertTrue(new Tag(0b00100100).isConstructed());
-
-    // Actual values from a EC Private key
-    assertEquals(new Tag(0xA0).value, 0);
-    assertEquals(new Tag(0xA0).tagClass, TagClass.ContextSpecific);
-
-    assertEquals(new Tag(0xA1).value, 1);
-    assertEquals(new Tag(0xA1).tagClass, TagClass.ContextSpecific);
-
-    // Universal PrintableString
-    assertEquals(new Tag(0b00010011).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00010011).is(Tag.PrintableString));
-    assertTrue(new Tag(0b00010011).isPrimitive());
-
-    // Universal Set
-    assertEquals(new Tag(0b00010001).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00010001).is(Tag.Set));
-    assertTrue(new Tag(0b00010001).isPrimitive());
-
-    // Universal UTCTime
-    assertEquals(new Tag(0b00010111).tagClass, TagClass.Universal);
-    assertTrue(new Tag(0b00010111).is(Tag.UTCTime));
-    assertTrue(new Tag(0b00010111).isPrimitive());
+  @DataProvider(name = "tags")
+  public Object[][] tags() {
+    return new Object[][]{
+        {0b00000010, TagClass.Universal, Tag.Integer, false},
+        {0b10000010, TagClass.ContextSpecific, Tag.Integer, false},
+        {0b00000110, TagClass.Universal, Tag.ObjectIdentifier, false},
+        {0b10000110, TagClass.ContextSpecific, Tag.ObjectIdentifier, false},
+        // A sequence is always constructed.
+        {0b00110000, TagClass.Universal, Tag.Sequence, true},
+        // A bit string and an octet string may be primitive or constructed.
+        {0b00000011, TagClass.Universal, Tag.BitString, false},
+        {0b00100011, TagClass.Universal, Tag.BitString, true},
+        {0b00000100, TagClass.Universal, Tag.OctetString, false},
+        {0b00100100, TagClass.Universal, Tag.OctetString, true},
+        {0b00010011, TagClass.Universal, Tag.PrintableString, false},
+        // A set tag number without the constructed bit.
+        {0b00010001, TagClass.Universal, Tag.Set, false},
+        {0b00010111, TagClass.Universal, Tag.UTCTime, false}
+    };
   }
 }

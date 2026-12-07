@@ -12,6 +12,7 @@ import java.security.interfaces.*;
 import java.util.*;
 
 import org.lattejava.jwt.*;
+import org.lattejava.jwt.internal.pem.*;
 import org.lattejava.jwt.jwks.*;
 import org.testng.annotations.*;
 
@@ -29,6 +30,7 @@ public class VerifiersFromJWKTest extends BaseTest {
     return m;
   }
 
+  /** Key type, algorithm, curve and coordinates of a key whose algorithm does not fit its key type and curve. */
   @DataProvider(name = "algCrvMismatches")
   public Object[][] algCrvMismatches() {
     return new Object[][]{
@@ -36,14 +38,20 @@ public class VerifiersFromJWKTest extends BaseTest {
         {"EC", "ES384", "P-256", "AAAA", "AAAA"},
         {"EC", "ES512", "P-256", "AAAA", "AAAA"},
         {"EC", "ES256K", "P-256", "AAAA", "AAAA"},
+        {"EC", "RS256", "P-256", "AAAA", "AAAA"},
+        {"EC", "ES256", null, "AAAA", "AAAA"},
         {"OKP", "Ed25519", "Ed448", "AAAA", null},
         {"OKP", "Ed448", "Ed25519", "AAAA", null},
+        {"OKP", "Ed25519", "X25519", "AAAA", null},
+        {"OKP", "Ed25519", null, "AAAA", null},
+        {"RSA", "ES256", null, null, null},
+        {"unknown", "RS256", null, null, null},
     };
   }
 
   @Test
   public void fromJWK_ECAlgCrvMismatch_throwsALG_CRV_MISMATCH() {
-    // Use case: alg=ES256 with crv=P-384 is structurally inconsistent (key-confusion signal).
+    // Use case: An elliptic curve key whose algorithm belongs to a different curve is rejected as inconsistent.
     Map<String, Object> m = new HashMap<>();
     m.put("kty", "EC");
     m.put("kid", "k1");
@@ -54,14 +62,13 @@ public class VerifiersFromJWKTest extends BaseTest {
     InvalidJWKException ex = expectThrows(InvalidJWKException.class,
         () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
     assertEquals(ex.reason(), InvalidJWKException.Reason.ALG_CRV_MISMATCH);
+    assertEquals(ex.getMessage(), "JWK [k1] has inconsistent [alg=ES256], [kty=EC], [crv=P-384]");
   }
 
   @Test
   public void fromJWK_ES256K_usableOrRejectedNamingTheCurve() {
-    // Use case: ES256K needs a provider that can sign over secp256k1, and not every configuration has one -- the JDK's
-    // own EC provider supplies the curve parameters but no ECDSA over them, and FIPS-approved mode omits it entirely.
-    // Where the curve is usable the JWK yields a verifier bound to ES256K alone; where it is not, construction fails
-    // naming the curve rather than deferring to an invalid-signature at verify time.
+    // Use case: Where the provider supports the curve the key yields a verifier bound to its one algorithm, and where
+    // it does not, construction fails naming the curve. This test depends on the provider.
     Map<String, Object> m = new HashMap<>();
     m.put("kty", "EC");
     m.put("kid", "k1");
@@ -81,16 +88,15 @@ public class VerifiersFromJWKTest extends BaseTest {
   }
 
   @Test(dataProvider = "controlCharacterJWKs")
-  public void fromJWK_controlCharactersAreSanitized(Map<String, Object> jwk, InvalidJWKException.Reason reason) {
-    // Use case: these members are chosen by whoever operates the JWKS and land in messages callers log, so a value
-    // carrying CRLF could forge log lines. The value still reaches the message -- only the control characters go.
+  public void fromJWK_controlCharactersAreSanitized(Map<String, Object> jwk, InvalidJWKException.Reason reason, String message) {
+    // Use case: A key member carrying control characters is rejected with a message that keeps the value but replaces
+    // the control characters.
     InvalidJWKException e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(JSONWebKey.fromMap(jwk)));
     assertEquals(e.reason(), reason);
-    assertFalse(e.getMessage().contains("\r"), e.getMessage());
-    assertFalse(e.getMessage().contains("\n"), e.getMessage());
-    assertTrue(e.getMessage().contains("forged"), e.getMessage());
+    assertEquals(e.getMessage(), message);
   }
 
+  /** A key with control characters in one member, the reason it is rejected for, and the sanitized message. */
   @DataProvider(name = "controlCharacterJWKs")
   public Object[][] controlCharacterJWKs() {
     Map<String, Object> kid = rsaJWKBase();
@@ -114,18 +120,17 @@ public class VerifiersFromJWKTest extends BaseTest {
     kty.put("kty", "RSA\r\nforged");
 
     return new Object[][]{
-        // (JWK, expected reason)
-        {kid, InvalidJWKException.Reason.USE_ENC},
-        {use, InvalidJWKException.Reason.USE_ENC},
-        {alg, InvalidJWKException.Reason.ALG_CRV_MISMATCH},
-        {crv, InvalidJWKException.Reason.ALG_CRV_MISMATCH},
-        {kty, InvalidJWKException.Reason.ALG_CRV_MISMATCH}
+        {kid, InvalidJWKException.Reason.USE_ENC, "JWK [k1??forged] has [use=enc]; only [sig] is usable for signature verification"},
+        {use, InvalidJWKException.Reason.USE_ENC, "JWK [k1] has [use=enc??forged]; only [sig] is usable for signature verification"},
+        {alg, InvalidJWKException.Reason.ALG_CRV_MISMATCH, "JWK [k1] has inconsistent [alg=RS256??forged], [kty=RSA], [crv=null]"},
+        {crv, InvalidJWKException.Reason.ALG_CRV_MISMATCH, "JWK [k1] has inconsistent [alg=ES256], [kty=EC], [crv=P-256??forged]"},
+        {kty, InvalidJWKException.Reason.ALG_CRV_MISMATCH, "JWK [k1] has inconsistent [alg=RS256], [kty=RSA??forged], [crv=null]"}
     };
   }
 
   @Test
   public void fromJWK_HMACAlg_throwsHMAC_ALG() {
-    // Use case: HMAC algorithms do not belong on a public JWKS.
+    // Use case: A key that names a symmetric algorithm is rejected, since such keys do not belong in a public key set.
     Map<String, Object> m = new HashMap<>();
     m.put("kty", "oct");
     m.put("kid", "k1");
@@ -134,11 +139,12 @@ public class VerifiersFromJWKTest extends BaseTest {
     InvalidJWKException ex = expectThrows(InvalidJWKException.class,
         () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
     assertEquals(ex.reason(), InvalidJWKException.Reason.HMAC_ALG);
+    assertEquals(ex.getMessage(), "JWK [k1] uses HMAC alg [HS256]; not usable for signature verification on a public JWKS");
   }
 
   @Test
   public void fromJWK_OKPAlgCrvMismatch_throwsALG_CRV_MISMATCH() {
-    // Use case: alg=Ed25519 with crv=Ed448 is rejected.
+    // Use case: An octet key pair whose algorithm names a different curve is rejected as inconsistent.
     Map<String, Object> m = new HashMap<>();
     m.put("kty", "OKP");
     m.put("kid", "k1");
@@ -148,55 +154,102 @@ public class VerifiersFromJWKTest extends BaseTest {
     InvalidJWKException ex = expectThrows(InvalidJWKException.class,
         () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
     assertEquals(ex.reason(), InvalidJWKException.Reason.ALG_CRV_MISMATCH);
+    assertEquals(ex.getMessage(), "JWK [k1] has inconsistent [alg=Ed25519], [kty=OKP], [crv=Ed448]");
   }
 
   @Test
   public void fromJWK_RSA_happyPath_returnsVerifier() {
-    // Use case: well-formed RSA JWK with kid and alg yields a usable Verifier.
+    // Use case: A well-formed RSA key with a key ID and an algorithm yields a verifier bound to that algorithm alone.
     JSONWebKey jwk = JSONWebKey.fromMap(rsaJWKBase());
     Verifier v = Verifiers.fromJWK(jwk);
     assertNotNull(v);
     assertTrue(v.canVerify(Algorithm.RS256));
+    assertFalse(v.canVerify(Algorithm.RS384));
+    assertFalse(v.canVerify(Algorithm.PS256));
   }
 
   @Test(dataProvider = "algCrvMismatches")
   public void fromJWK_algCrvMismatch_throwsALG_CRV_MISMATCH(String kty, String alg, String crv, String x, String y) {
+    // Use case: A key whose algorithm does not fit its key type and curve is rejected as inconsistent, with a message
+    // naming all three.
     Map<String, Object> m = new HashMap<>();
     m.put("kty", kty);
     m.put("kid", "k1");
     m.put("alg", alg);
-    m.put("crv", crv);
-    m.put("x", x);
+    if (crv != null) m.put("crv", crv);
+    if (x != null) m.put("x", x);
     if (y != null) m.put("y", y);
     InvalidJWKException ex = expectThrows(InvalidJWKException.class,
         () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
     assertEquals(ex.reason(), InvalidJWKException.Reason.ALG_CRV_MISMATCH,
         "[" + alg + "/" + crv + "] should be ALG_CRV_MISMATCH");
+    assertEquals(ex.getMessage(), "JWK [k1] has inconsistent [alg=" + alg + "], [kty=" + kty + "], [crv=" + crv + "]");
+  }
+
+  @Test
+  public void fromJWK_keyBelowMinimumSize_throwsPARSE_FAILURE() throws IOException {
+    // Use case: A key that parses but is too small for a verifier is reported as a parse failure that chains the key
+    // length error.
+    java.security.interfaces.RSAPublicKey small = PEM.decode(Files.readString(Paths.get("src/test/resources/rsa_public_key_1024.pem"))).getPublicKey();
+    byte[] modulus = small.getModulus().toByteArray();
+    if (modulus[0] == 0) {
+      modulus = Arrays.copyOfRange(modulus, 1, modulus.length);
+    }
+    Map<String, Object> m = rsaJWKBase();
+    m.put("n", Base64.getUrlEncoder().withoutPadding().encodeToString(modulus));
+
+    InvalidJWKException ex = expectThrows(InvalidJWKException.class,
+        () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
+    assertEquals(ex.reason(), InvalidJWKException.Reason.PARSE_FAILURE);
+    assertEquals(ex.getMessage(), "JWK [k1] verifier construction failed");
+    assertTrue(ex.getCause() instanceof InvalidKeyLengthException);
+    assertEquals(ex.getCause().getMessage(), "Key length [1024] bits is less than required 2048 bits");
   }
 
   @Test
   public void fromJWK_missingAlg_throwsMISSING_ALG() {
-    // Use case: alg is required to construct a 1:1-bound verifier.
+    // Use case: A key with no algorithm is rejected, since a verifier is bound to exactly one algorithm.
     Map<String, Object> m = rsaJWKBase();
     m.remove("alg");
     InvalidJWKException ex = expectThrows(InvalidJWKException.class,
         () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
     assertEquals(ex.reason(), InvalidJWKException.Reason.MISSING_ALG);
+    assertEquals(ex.getMessage(), "JWK [k1] is missing required member [alg]");
   }
 
   @Test
   public void fromJWK_missingKid_throwsMISSING_KID() {
-    // Use case: kid is required for kid-keyed resolution.
+    // Use case: A key with no key ID is rejected, since verifiers are resolved by key ID.
     Map<String, Object> m = rsaJWKBase();
     m.remove("kid");
     InvalidJWKException ex = expectThrows(InvalidJWKException.class,
         () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
     assertEquals(ex.reason(), InvalidJWKException.Reason.MISSING_KID);
+    assertEquals(ex.getMessage(), "JWK is missing required member [kid]");
+  }
+
+  @Test
+  public void fromJWK_missingKty_throwsPARSE_FAILURE() {
+    // Use case: A key with no key type is rejected as a parse failure that names the missing member.
+    Map<String, Object> m = rsaJWKBase();
+    m.remove("kty");
+    InvalidJWKException ex = expectThrows(InvalidJWKException.class,
+        () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
+    assertEquals(ex.reason(), InvalidJWKException.Reason.PARSE_FAILURE);
+    assertEquals(ex.getMessage(), "JWK [k1] is missing required member [kty]");
+  }
+
+  @Test
+  public void fromJWK_null_throwsNpe() {
+    // Use case: A null key is rejected.
+    NullPointerException e = expectThrows(NullPointerException.class, () -> Verifiers.fromJWK(null));
+    assertEquals(e.getMessage(), "jwk");
   }
 
   @Test
   public void fromJWK_octKty_throwsKTY_OCT() {
-    // Use case: symmetric secrets do not belong on a public JWKS.
+    // Use case: A symmetric key is rejected even when it names an asymmetric algorithm, since secrets do not belong in
+    // a public key set.
     Map<String, Object> m = new HashMap<>();
     m.put("kty", "oct");
     m.put("kid", "k1");
@@ -205,40 +258,44 @@ public class VerifiersFromJWKTest extends BaseTest {
     InvalidJWKException ex = expectThrows(InvalidJWKException.class,
         () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
     assertEquals(ex.reason(), InvalidJWKException.Reason.KTY_OCT);
+    assertEquals(ex.getMessage(), "JWK [k1] has [kty=oct]; symmetric secrets do not belong on a public JWKS");
   }
 
   @Test
   public void fromJWK_parseFailure_throwsPARSE_FAILURE() {
-    // Use case: malformed key material is reported as a parse failure rather than a hard exception family.
+    // Use case: Key material that cannot be decoded is reported as a parse failure that chains the underlying error.
     Map<String, Object> m = rsaJWKBase();
     m.put("n", "***not-base64URL***");
     InvalidJWKException ex = expectThrows(InvalidJWKException.class,
         () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
     assertEquals(ex.reason(), InvalidJWKException.Reason.PARSE_FAILURE);
+    assertEquals(ex.getMessage(), "JWK [k1] key material failed to parse");
+    assertNotNull(ex.getCause());
   }
 
   @Test
   public void fromJWK_useEnc_throwsUSE_ENC() {
-    // Use case: encryption-use keys are not signature verifiers.
+    // Use case: A key marked for encryption is rejected, since only signature keys build verifiers.
     Map<String, Object> m = rsaJWKBase();
     m.put("use", "enc");
     InvalidJWKException ex = expectThrows(InvalidJWKException.class,
         () -> Verifiers.fromJWK(JSONWebKey.fromMap(m)));
     assertEquals(ex.reason(), InvalidJWKException.Reason.USE_ENC);
+    assertEquals(ex.getMessage(), "JWK [k1] has [use=enc]; only [sig] is usable for signature verification");
   }
 
   @Test
   public void fromJWK_useNullIsAllowed() {
-    // Use case: absent use is permitted (RFC 7517 makes use optional).
+    // Use case: A key that does not state its use yields a verifier, since the member is optional.
     Map<String, Object> m = rsaJWKBase();
     m.remove("use");
-    assertNotNull(Verifiers.fromJWK(JSONWebKey.fromMap(m)));
+    assertTrue(Verifiers.fromJWK(JSONWebKey.fromMap(m)).canVerify(Algorithm.RS256));
   }
 
   @Test(dataProvider = "validAlgCrvPairs")
   public void fromJWK_validAlgCrvPair_producesUsableVerifier(String fixturePath, Algorithm expectedAlg) throws IOException {
-    // Use case: each (alg, kty, crv) pair in the valid matrix must produce a Verifier bound to
-    // the expected algorithm. Adds a kid since fixtures don't carry one.
+    // Use case: Each valid pairing of algorithm, key type and curve produces a verifier bound to the expected
+    // algorithm.
     @SuppressWarnings("unchecked")
     Map<String, Object> m = org.lattejava.jwt.internal.JSONBridge.parse(Files.readAllBytes(Paths.get(fixturePath)));
     m.put("kid", "k1");
@@ -250,7 +307,7 @@ public class VerifiersFromJWKTest extends BaseTest {
 
   @Test
   public void toPublicKey_RSA_returns_RSAPublicKey() {
-    // Use case: instance shorthand for JSONWebKey.parse(this) returns the same PublicKey.
+    // Use case: An RSA key converts to a public key of the RSA type.
     JSONWebKey jwk = JSONWebKey.fromMap(rsaJWKBase());
     PublicKey publicKey = jwk.toPublicKey();
     assertNotNull(publicKey);

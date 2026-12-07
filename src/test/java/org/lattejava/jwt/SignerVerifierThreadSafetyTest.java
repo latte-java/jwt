@@ -29,12 +29,15 @@ public class SignerVerifierThreadSafetyTest extends BaseJWTTest {
 
   @Test(dataProvider = "signerVerifierPairs")
   public void sharedAcrossThreads(String label, Signer signer, Verifier verifier) throws Exception {
+    // Use case: One signer and one verifier shared by many threads sign and verify concurrently without a single
+    // failure.
     byte[] message = ("thread-safety test for " + label).getBytes();
     ExecutorService pool = Executors.newFixedThreadPool(THREAD_COUNT);
     CountDownLatch start = new CountDownLatch(1);
     CountDownLatch done = new CountDownLatch(THREAD_COUNT);
     AtomicReference<Throwable> failure = new AtomicReference<>();
     try {
+      // Queue the workers behind a latch so they all start together.
       for (int t = 0; t < THREAD_COUNT; t++) {
         pool.submit(() -> {
           try {
@@ -50,6 +53,8 @@ public class SignerVerifierThreadSafetyTest extends BaseJWTTest {
           }
         });
       }
+
+      // Release the workers and wait for every one to finish.
       start.countDown();
       assertTrue(done.await(60, TimeUnit.SECONDS), "Threads did not complete in time for [" + label + "]");
       assertNull(failure.get(), "Concurrent sign/verify failed for [" + label + "]: " + failure.get());

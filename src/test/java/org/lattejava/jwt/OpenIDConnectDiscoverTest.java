@@ -8,6 +8,7 @@ package org.lattejava.jwt;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.*;
+import java.util.*;
 import java.util.concurrent.atomic.*;
 
 import com.sun.net.httpserver.*;
@@ -22,7 +23,8 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discoverFromWellKnown_does_not_validate_issuer_equality() {
-    // Use case: discoverFromWellKnown passes null expectedIssuer, so differing issuer in response is accepted.
+    // Use case: Discovery from an explicit well-known URL accepts a document whose issuer differs from the host it was
+    // fetched from.
     String body = """
         {
           "issuer": "https://some-other-host.example",
@@ -31,45 +33,72 @@ public class OpenIDConnectDiscoverTest {
     serveJSON("/.well-known/openid-configuration", body);
 
     OpenIDConnectConfiguration cfg = OpenIDConnect.discoverFromWellKnown(baseURL + "/.well-known/openid-configuration");
-    assertNotNull(cfg);
     assertEquals(cfg.issuer(), "https://some-other-host.example");
+    assertEquals(cfg.jwksURI(), baseURL + "/jwks");
   }
 
   @Test
   public void discoverFromWellKnown_throws_OpenIDConnectException_on_malformed_JSON() {
-    // Use case: a syntactically invalid discovery document must surface as OpenIDConnectException, not as whatever
-    // exception type the underlying JSON parser happens to throw.
-    serveJSON("/.well-known/openid-configuration", "{\"issuer\": ");
+    // Use case: A discovery document that is not valid JSON fails with the discovery exception, which names the URL
+    // and carries the public JSON exception as its cause.
+    serveJSON("/.well-known/openid-configuration", """
+        {"issuer":""");
+    String url = baseURL + "/.well-known/openid-configuration";
 
-    try {
-      OpenIDConnect.discoverFromWellKnown(baseURL + "/.well-known/openid-configuration");
-      fail("Expected OpenIDConnectException");
-    } catch (OpenIDConnectException expected) {
-      assertTrue(expected.getMessage().contains("malformed"),
-          "Expected message to contain [malformed] but got: " + expected.getMessage());
-    }
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discoverFromWellKnown(url));
+    assertEquals(e.getCause().getClass(), JSONProcessingException.class);
+    assertEquals(e.getMessage(), "Discovery document at [" + url + "] is malformed: " + e.getCause().getMessage());
   }
 
   @Test
   public void discoverFromWellKnown_throws_on_missing_jwks_uri() {
-    // Use case: missing jwks_uri field → OpenIDConnectException mentioning jwks_uri.
+    // Use case: A discovery document without a key set URL is rejected with a message naming the missing field.
     String body = """
         {"issuer":"{{baseURL}}"}""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
+    String url = baseURL + "/.well-known/openid-configuration";
 
-    try {
-      OpenIDConnect.discoverFromWellKnown(baseURL + "/.well-known/openid-configuration");
-      fail("Expected OpenIDConnectException");
-    } catch (OpenIDConnectException ex) {
-      assertTrue(ex.getMessage().contains("jwks_uri"),
-          "Expected message to contain [jwks_uri] but got: " + ex.getMessage());
-    }
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discoverFromWellKnown(url));
+    assertEquals(e.getMessage(), "Discovery document at [" + url + "] is missing the [jwks_uri] field");
+  }
+
+  @Test
+  public void discover_treats_an_empty_required_field_as_missing() {
+    // Use case: A key set URL or an issuer that is an empty string is rejected the same way as a missing one.
+    // An empty key set URL.
+    serveJSON("/a/.well-known/openid-configuration", """
+        {
+          "issuer": "{{baseURL}}/a",
+          "jwks_uri": ""
+        }""".replace("{{baseURL}}", baseURL));
+    OpenIDConnectException jwksURI = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL + "/a"));
+    assertEquals(jwksURI.getMessage(),
+        "Discovery document at [" + baseURL + "/a/.well-known/openid-configuration] is missing the [jwks_uri] field");
+
+    // An empty issuer.
+    serveJSON("/b/.well-known/openid-configuration", """
+        {
+          "issuer": "",
+          "jwks_uri": "{{baseURL}}/jwks"
+        }""".replace("{{baseURL}}", baseURL));
+    OpenIDConnectException issuer = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL + "/b"));
+    assertEquals(issuer.getMessage(),
+        "Discovery document at [" + baseURL + "/b/.well-known/openid-configuration] is missing the [issuer] field");
+  }
+
+  @Test
+  public void discover_rejects_null_arguments() {
+    // Use case: A null issuer, well-known URL or fetch limits is rejected before any request is made.
+    assertEquals(expectThrows(NullPointerException.class, () -> OpenIDConnect.discover(null)).getMessage(), "issuer");
+    assertEquals(expectThrows(NullPointerException.class, () -> OpenIDConnect.discover(baseURL, (FetchLimits) null)).getMessage(), "limits");
+    assertEquals(expectThrows(NullPointerException.class, () -> OpenIDConnect.discoverFromWellKnown(null)).getMessage(), "wellKnownURL");
+    assertEquals(expectThrows(NullPointerException.class, () -> OpenIDConnect.discoverFromWellKnown(baseURL, (FetchLimits) null)).getMessage(), "limits");
   }
 
   @Test
   public void discover_appends_well_known_path_and_strips_trailing_slash_from_issuer() {
-    // Use case: discover(issuer + "/") strips the trailing slash, appends /.well-known/openid-configuration,
-    // and returns a parsed config when the response issuer matches.
+    // Use case: Discovery from an issuer with a trailing slash fetches the well-known path under it and returns the
+    // parsed configuration.
     String body = """
         {
           "issuer": "{{baseURL}}",
@@ -78,7 +107,6 @@ public class OpenIDConnectDiscoverTest {
     serveJSON("/.well-known/openid-configuration", body);
 
     OpenIDConnectConfiguration cfg = OpenIDConnect.discover(baseURL + "/");
-    assertNotNull(cfg);
     assertEquals(cfg.issuer(), baseURL);
     assertEquals(cfg.jwksURI(), baseURL + "/jwks");
   }
@@ -104,38 +132,73 @@ public class OpenIDConnectDiscoverTest {
   }
 
   @Test
-  public void discover_enforces_response_byte_cap_via_FetchLimits() {
-    // Use case: FetchLimits.maxResponseBytes(64) causes a large response to throw OpenIDConnectException.
-    StringBuilder sb = new StringBuilder("""
-        {"issuer":"{{baseURL}}","jwks_uri":"{{baseURL}}/jwks","x_padding":\"""".replace("{{baseURL}}", baseURL));
-    while (sb.length() < 200) {
-      sb.append("AAAAAAAAAA");
-    }
-    sb.append("""
-        "}""");
-    serveJSON("/.well-known/openid-configuration", sb.toString());
+  public void discover_rejects_a_wrong_typed_registered_field() {
+    // Use case: A fetched document whose registered field has the wrong JSON type fails with the discovery exception
+    // and the public JSON exception as its cause.
+    serveJSON("/.well-known/openid-configuration", """
+        {
+          "issuer": "{{baseURL}}",
+          "jwks_uri": 42
+        }""".replace("{{baseURL}}", baseURL));
 
-    FetchLimits limits = FetchLimits.builder().maxResponseBytes(64).build();
-    try {
-      OpenIDConnect.discover(baseURL, limits);
-      fail("Expected OpenIDConnectException");
-    } catch (OpenIDConnectException ex) {
-      assertNotNull(ex.getMessage());
-    }
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
+    assertEquals(e.getCause().getClass(), JSONProcessingException.class);
+  }
+
+  @Test
+  public void discover_rejects_a_null_element_in_a_string_array() {
+    // Use case: A fetched document whose string array holds a null element fails with the discovery exception that
+    // names the field, with the public JSON exception as its cause.
+    serveJSON("/.well-known/openid-configuration", """
+        {
+          "issuer": "{{baseURL}}",
+          "jwks_uri": "{{baseURL}}/jwks",
+          "scopes_supported": ["openid", null]
+        }""".replace("{{baseURL}}", baseURL));
+
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
+    assertEquals(e.getMessage(), "Discovery document at [" + baseURL + "/.well-known/openid-configuration] is malformed: "
+        + "OpenID Connect metadata [scopes_supported] must be an array of strings");
+    assertEquals(e.getCause().getClass(), JSONProcessingException.class);
+  }
+
+  @Test
+  public void discover_enforces_response_byte_cap_via_FetchLimits() {
+    // Use case: A discovery response exactly as large as the response size limit is accepted, and one byte over the
+    // limit fails the discovery with the size failure at the root of the cause chain.
+    String body = """
+        {
+          "issuer": "{{baseURL}}",
+          "jwks_uri": "{{baseURL}}/jwks",
+          "x_padding": "{{padding}}"
+        }""".replace("{{baseURL}}", baseURL).replace("{{padding}}", "A".repeat(200));
+    serveJSON("/.well-known/openid-configuration", body);
+    int size = body.getBytes(StandardCharsets.UTF_8).length;
+
+    // A limit equal to the response size accepts it.
+    FetchLimits exact = FetchLimits.builder().maxResponseBytes(size).build();
+    assertEquals(OpenIDConnect.discover(baseURL, exact).issuer(), baseURL);
+
+    // A limit one byte smaller rejects it.
+    FetchLimits tooSmall = FetchLimits.builder().maxResponseBytes(size - 1).build();
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL, tooSmall));
+    assertEquals(e.getMessage(),
+        "Failed to fetch OIDC discovery document from [" + baseURL + "/.well-known/openid-configuration]");
+    assertEquals(e.getCause().getClass(), JSONProcessingException.class);
+    assertEquals(e.getCause().getCause().getClass(), ResponseTooLargeException.class);
+    assertEquals(((ResponseTooLargeException) e.getCause().getCause()).maximumResponseSize, size - 1);
   }
 
   @Test
   public void discover_normalizes_trailing_slash_on_both_sides_of_issuer_check() {
-    // Use case: trailing-slash normalization applies to both input and response, so
-    // (issuer without slash / response with slash) and (issuer with slash / response without slash) both succeed.
-    // Two contexts on the same server: root path and /x/ path.
-    // Context 1: response issuer has trailing slash; input issuer does not
+    // Use case: The issuer check ignores a trailing slash on either the requested issuer or the issuer in the response.
+    // The root document's issuer has a trailing slash that the request lacks.
     String bodyRootWithSlash = """
         {
           "issuer": "{{baseURL}}/",
           "jwks_uri": "{{baseURL}}/jwks"
         }""".replace("{{baseURL}}", baseURL);
-    // Context 2: response issuer has no trailing slash; input issuer has trailing slash
+    // The nested document's issuer lacks the trailing slash that the request has.
     String bodySubWithoutSlash = """
         {
           "issuer": "{{baseURL}}/x",
@@ -144,18 +207,19 @@ public class OpenIDConnectDiscoverTest {
     serveJSON("/.well-known/openid-configuration", bodyRootWithSlash);
     serveJSON("/x/.well-known/openid-configuration", bodySubWithoutSlash);
 
-    // input without slash, response issuer has trailing slash — both normalize to same value
+    // The request has no trailing slash and the document's issuer does.
     OpenIDConnectConfiguration cfg1 = OpenIDConnect.discover(baseURL);
-    assertNotNull(cfg1);
+    assertEquals(cfg1.issuer(), baseURL + "/");
 
-    // input with slash, response issuer has no trailing slash — both normalize to same value
+    // The request has a trailing slash and the document's issuer does not.
     OpenIDConnectConfiguration cfg2 = OpenIDConnect.discover(baseURL + "/x/");
-    assertNotNull(cfg2);
+    assertEquals(cfg2.issuer(), baseURL + "/x");
   }
 
   @Test
   public void discover_passes_response_through_typed_routing() {
-    // Use case: typed fields and unknown extension keys are both preserved in the parsed config.
+    // Use case: Typed fields and unknown extension members of a fetched document are both present on the parsed
+    // configuration.
     String body = """
         {
           "issuer": "{{baseURL}}",
@@ -166,32 +230,29 @@ public class OpenIDConnectDiscoverTest {
     serveJSON("/.well-known/openid-configuration", body);
 
     OpenIDConnectConfiguration cfg = OpenIDConnect.discover(baseURL);
-    assertNotNull(cfg.responseTypesSupported());
-    assertEquals(cfg.responseTypesSupported().size(), 2);
-    assertEquals(cfg.customMetadata().get("x_custom_extension"), "hello");
+    assertEquals(cfg.issuer(), baseURL);
+    assertEquals(cfg.jwksURI(), baseURL + "/jwks");
+    assertEquals(cfg.responseTypesSupported(), List.of("code", "token"));
+    assertEquals(cfg.customMetadata(), Map.of("x_custom_extension", "hello"));
   }
 
   @Test
   public void discover_rejects_cross_origin_redirect_by_default() {
-    // Use case: discovery endpoint redirects to a different origin → OpenIDConnectException with cross-origin message.
+    // Use case: A discovery endpoint that redirects to another origin fails the discovery under the default limits,
+    // naming both origins.
     server.createContext("/.well-known/openid-configuration", ex -> {
       ex.getResponseHeaders().add("Location", "http://evil.example/.well-known/openid-configuration");
       ex.sendResponseHeaders(302, -1);
       ex.close();
     });
 
-    try {
-      OpenIDConnect.discover(baseURL);
-      fail("Expected OpenIDConnectException");
-    } catch (OpenIDConnectException ex) {
-      assertTrue(ex.getMessage().contains("cross-origin") || ex.getMessage().contains("Refusing"),
-          "Expected cross-origin message but got: " + ex.getMessage());
-    }
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
+    assertEquals(e.getMessage(), "Refusing cross-origin redirect from [" + baseURL + "] to [http://evil.example:80]");
   }
 
   @Test
   public void discover_rejects_issuer_equality_mismatch() {
-    // Use case: response issuer differs from the expected issuer → OpenIDConnectException with attacker host in message.
+    // Use case: A document whose issuer differs from the requested issuer is rejected with a message naming both.
     String body = """
         {
           "issuer": "https://attacker.example",
@@ -199,36 +260,30 @@ public class OpenIDConnectDiscoverTest {
         }""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
 
-    try {
-      OpenIDConnect.discover(baseURL);
-      fail("Expected OpenIDConnectException");
-    } catch (OpenIDConnectException ex) {
-      assertTrue(ex.getMessage().contains("attacker.example"),
-          "Expected message to contain [attacker.example] but got: " + ex.getMessage());
-      assertTrue(ex.getMessage().contains(baseURL),
-          "Expected message to contain expected-issuer value, got: " + ex.getMessage());
-    }
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
+    assertEquals(e.getMessage(),
+        "Discovery document issuer [https://attacker.example] does not match the expected issuer [" + baseURL + "]");
   }
 
   @Test
   public void discover_throws_OpenIDConnectException_on_non_2xx() {
-    // Use case: server returns 500 → OpenIDConnectException.
+    // Use case: An error status from the discovery endpoint fails the discovery, and the cause carries the status.
     server.createContext("/.well-known/openid-configuration", ex -> {
       ex.sendResponseHeaders(500, 0);
       ex.close();
     });
 
-    try {
-      OpenIDConnect.discover(baseURL);
-      fail("Expected OpenIDConnectException");
-    } catch (OpenIDConnectException ex) {
-      assertNotNull(ex.getMessage());
-    }
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
+    assertEquals(e.getMessage(),
+        "Failed to make a request to [" + baseURL + "/.well-known/openid-configuration]: status code [500] returned");
+    assertEquals(e.getCause().getClass(), HTTPResponseException.class);
+    assertEquals(((HTTPResponseException) e.getCause()).statusCode(), 500);
   }
 
   @Test
   public void discover_throws_OpenIDConnectException_on_unparseable_body() {
-    // Use case: body is not valid JSON → OpenIDConnectException.
+    // Use case: A response body that is not JSON at all fails the discovery with the public JSON exception as the
+    // cause.
     server.createContext("/.well-known/openid-configuration", ex -> {
       byte[] bytes = "not-json".getBytes(StandardCharsets.UTF_8);
       ex.sendResponseHeaders(200, bytes.length);
@@ -236,33 +291,28 @@ public class OpenIDConnectDiscoverTest {
       ex.close();
     });
 
-    try {
-      OpenIDConnect.discover(baseURL);
-      fail("Expected OpenIDConnectException");
-    } catch (OpenIDConnectException ex) {
-      assertNotNull(ex.getMessage());
-    }
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
+    assertEquals(e.getCause().getClass(), JSONProcessingException.class);
+    assertEquals(e.getMessage(), "Discovery document at [" + baseURL + "/.well-known/openid-configuration] is malformed: "
+        + e.getCause().getMessage());
   }
 
   @Test
   public void discover_throws_when_issuer_field_is_missing() {
-    // Use case: missing issuer field in discovery response → OpenIDConnectException.
+    // Use case: A discovery document without an issuer is rejected when an issuer is expected.
     String body = """
         {"jwks_uri":"{{baseURL}}/jwks"}""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
 
-    try {
-      OpenIDConnect.discover(baseURL);
-      fail("Expected OpenIDConnectException");
-    } catch (OpenIDConnectException ex) {
-      assertTrue(ex.getMessage().contains("issuer"),
-          "Expected message to mention [issuer] but got: " + ex.getMessage());
-    }
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
+    assertEquals(e.getMessage(),
+        "Discovery document at [" + baseURL + "/.well-known/openid-configuration] is missing the [issuer] field");
   }
 
   @Test
   public void discover_with_customizer_invokes_customizer_on_connection() {
-    // Use case: Consumer<HttpURLConnection> customizer is called with the prepared connection.
+    // Use case: The connection customizer is called with the connection to the well-known URL, and the document is
+    // still fetched and returned.
     String body = """
         {
           "issuer": "{{baseURL}}",
@@ -271,9 +321,10 @@ public class OpenIDConnectDiscoverTest {
     serveJSON("/.well-known/openid-configuration", body);
 
     AtomicReference<HttpURLConnection> captured = new AtomicReference<>();
-    OpenIDConnect.discover(baseURL, conn -> captured.set(conn));
+    OpenIDConnectConfiguration cfg = OpenIDConnect.discover(baseURL, conn -> captured.set(conn));
 
-    assertNotNull(captured.get(), "Customizer should have been called with the connection");
+    assertEquals(captured.get().getURL().toString(), baseURL + "/.well-known/openid-configuration");
+    assertEquals(cfg.issuer(), baseURL);
   }
 
   @BeforeMethod

@@ -360,7 +360,7 @@ When `claim(name, value)` is called with a registered claim name, the value is c
 | `iss`, `sub`, `jti` | `String` | `String` | Direct assignment |
 | `iss`, `sub`, `jti` | `String` | Any other type | `IllegalArgumentException` |
 | `exp`, `nbf`, `iat` | `Instant` | `Instant` | Direct assignment |
-| `exp`, `nbf`, `iat` | `Instant` | `Number` (Long, Integer, BigInteger, BigDecimal, Double) | `Instant.ofEpochSecond(value.longValue())` |
+| `exp`, `nbf`, `iat` | `Instant` | `Number` (Long, Integer, BigInteger, BigDecimal, Double) | Truncated to whole seconds, then `Instant.ofEpochSecond(...)`. A value outside the `Instant` range, or a non-finite one, throws `IllegalArgumentException`; it is never narrowed with `longValue()` first. |
 | `exp`, `nbf`, `iat` | `Instant` | `ZonedDateTime` | `value.toInstant()` |
 | `exp`, `nbf`, `iat` | `Instant` | Any other type | `IllegalArgumentException` |
 | `aud` | `List<String>` | `String` | Stored as single-element `List`. Serialization defaults to `ALWAYS_ARRAY`; opt in to `STRING_WHEN_SINGLE` via `audienceSerialization(...)`. |
@@ -411,7 +411,7 @@ The map returned by `claims()` always carries `aud` as a `List<String>` (consist
 | `aud` | string OR array of strings | Any other shape (object, number, boolean, mixed-type array) throws `InvalidJWTException` |
 | Custom / unknown | any | Passed through as-is from the JSON processor into `customClaims` |
 
-`Header.fromMap()` applies the same rule to header parameters: `alg`, `typ`, `kid`, `cty`, `x5t`, `x5t#S256`, `x5u` must be strings if present; `x5c` must be an array of strings; `crit` must be an array of strings (see §3 "Critical Header Parameter" for full `crit` structural rules). Custom parameters pass through unchanged.
+`Header.fromMap()` applies the same rule to header parameters: `alg`, `typ`, `kid`, `cty`, `jku`, `x5t`, `x5t#S256`, `x5u` must be strings if present; `jwk` must be a JSON object; `x5c` must be an array of strings; `crit` must be an array of strings (see §3 "Critical Header Parameter" for full `crit` structural rules). Custom parameters pass through unchanged.
 
 ### NumericDate Fractional Seconds
 

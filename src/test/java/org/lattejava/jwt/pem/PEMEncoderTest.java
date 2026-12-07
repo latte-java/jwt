@@ -44,6 +44,8 @@ import static org.testng.Assert.*;
 public class PEMEncoderTest extends BaseTest {
   @Test(invocationCount = 1_000)
   public void ec() throws Exception {
+    // Use case: A generated EC key pair encodes to an X.509 public PEM and a PKCS#8 private PEM, and the private PEM
+    // decodes with the public key only when both keys were encoded into it.
     KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("EC");
     keyPairGenerator.initialize(256);
     KeyPair keyPair = keyPairGenerator.generateKeyPair();
@@ -73,6 +75,8 @@ public class PEMEncoderTest extends BaseTest {
 
   @Test
   public void ec_backAndForth() throws Exception {
+    // Use case: An OpenSSL EC private PEM decodes to both keys, and encoding them again reproduces the original
+    // private and public PEM text.
     // Start with openSSL PKCS#8 private key and X.509 public key
     String expectedPrivate = new String(Files.readAllBytes(Paths.get("src/test/resources/ec_private_prime256v1_p_256_openssl_pkcs8.pem"))).trim();
     String expectedPublic = new String(Files.readAllBytes(Paths.get("src/test/resources/ec_public_prime256v1_p_256_openssl.pem"))).trim();
@@ -88,9 +92,7 @@ public class PEMEncoderTest extends BaseTest {
     assertEquals(publicKey.getW().getAffineX(), new BigInteger("7676a6ec4ee9058b59c11c8e3038e02979ccd47fca46f20fa1b130d379d9038f", 16));
     assertEquals(publicKey.getW().getAffineY(), new BigInteger("8abdebcea6831f8ec07c1b4f95ceb7eb0d121cb3d23c54cfa572fba97a0de510", 16));
 
-    // Re-encode the public and private keys to PEM PKCS#8 format and ensure it equals the original
-    //   NOTE: some JCE providers don't include the public key from calling privateKey.getEncoded(), which is why we are
-    //   passing both in here. This is the only way to consistently ensure that the PEM encoding is the same as the original
+    // Re-encode both keys to PKCS#8, since some providers leave the public key out of the private key's encoding.
     String encodedPrivateKey = PEM.encode(pem.getPrivateKey(), pem.getPublicKey());
     assertEquals(encodedPrivateKey, expectedPrivate);
 
@@ -101,6 +103,10 @@ public class PEMEncoderTest extends BaseTest {
 
   @Test
   public void eddsa() throws Exception {
+    // Use case: An Ed25519 private PEM decodes to both keys and encodes back to the original text, and a generated
+    // pair encodes to PEM whose private half always yields the public key. The key algorithm name depends on the
+    // provider.
+    // Decode a private key from a file and re-encode both halves.
     String privateKeyPEM = new String(Files.readAllBytes(Paths.get("src/test/resources/ed_dsa_ed25519_private_key.pem"))).trim();
     String publicKeyPEM = new String(Files.readAllBytes(Paths.get("src/test/resources/ed_dsa_ed25519_public_key.pem"))).trim();
 
@@ -108,7 +114,7 @@ public class PEMEncoderTest extends BaseTest {
     String extractedPublicKeyPEM = PEM.encode(pem.publicKey);
     assertEquals(publicKeyPEM, extractedPublicKeyPEM);
 
-    // The key is already in the correct format, and we don't recombine them. So the result should be equal to the private key.
+    // The key is already in PKCS#8 format and is not recombined, so the result equals the private key.
     String pkcs8PEM = PEM.encode(pem.getPrivateKey(), pem.getPublicKey());
     assertEquals(privateKeyPEM, pkcs8PEM);
 
@@ -135,7 +141,7 @@ public class PEMEncoderTest extends BaseTest {
     assertEquals(pem2.getPublicKey().getFormat(), "X.509");
     assertEquals(pem2.getPublicKey().getAlgorithm(), FipsEnabled ? "Ed25519" : "EdDSA");
 
-    // Try again, but provide both keys to encode into the PEM. The PEM won't include the public key, but it can always be derived.
+    // Encode both keys. The PEM leaves the public key out, but it can always be derived.
     String encodedPrivateKey2 = PEM.encode(keyPair.getPrivate(), keyPair.getPublic());
     assertNotNull(encodedPrivateKey2);
     PEM pem3 = PEM.decode(encodedPrivateKey2);
@@ -151,6 +157,8 @@ public class PEMEncoderTest extends BaseTest {
 
   @Test(invocationCount = 100)
   public void rsa() throws Exception {
+    // Use case: A generated RSA key pair encodes to an X.509 public PEM and a PKCS#8 private PEM, and the private
+    // PEM decodes to both keys.
     KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
     keyPairGenerator.initialize(2048);
     KeyPair keyPair = keyPairGenerator.generateKeyPair();
@@ -167,8 +175,7 @@ public class PEMEncoderTest extends BaseTest {
     assertTrue(encodedPrivateKey.startsWith(PEM.PKCS_8_PRIVATE_KEY_PREFIX));
     assertTrue(encodedPrivateKey.endsWith(PEM.PKCS_8_PRIVATE_KEY_SUFFIX));
 
-    // Since the public RSA modulus and  public exponent are always included in the private key, they should
-    // be contained in the generated PEM
+    // The private key always carries the public modulus and exponent, so the PEM yields both keys.
     PEM pem = PEM.decode(encodedPrivateKey);
     assertNotNull(pem.getPrivateKey());
     assertNotNull(pem.getPublicKey());
@@ -176,7 +183,9 @@ public class PEMEncoderTest extends BaseTest {
 
   @Test
   public void rsa_backAndForth_pkcs_1() throws Exception {
-    // Start externally created PKCS#1 private key and X.509 public key
+    // Use case: A PKCS#1 RSA private PEM decodes to both keys, the private key encodes as the matching PKCS#8 PEM,
+    // and the public key encodes as the matching X.509 PEM.
+    // Start with an externally created PKCS#1 private key, its PKCS#8 form and its X.509 public key
     String expectedPrivate_pkcs_1 = new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_private_key_2048_pkcs_1_control.pem"))).trim();
     String expectedPrivate_pkcs_8 = new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_private_key_2048_pkcs_8_control.pem"))).trim();
     String expectedPublic = new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_public_key_2048_x509_control.pem")));
@@ -208,7 +217,9 @@ public class PEMEncoderTest extends BaseTest {
 
   @Test
   public void rsa_backAndForth_pkcs_8() throws Exception {
-    // Start externally created PKCS#1 private key and X.509 public key
+    // Use case: A PKCS#8 RSA private PEM decodes to both keys, and encoding them again reproduces the original
+    // private and public PEM text.
+    // Start with an externally created PKCS#8 private key and its X.509 public key
     String expectedPrivate = new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_private_key_2048_pkcs_8_control.pem"))).trim();
     String expectedPublic = new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_public_key_2048_x509_control.pem"))).trim();
 

@@ -26,31 +26,6 @@ import org.lattejava.jwt.json.JSONParserConfig;
  */
 @JSON(naming = NamingStrategy.SNAKE_CASE)
 public final class OpenIDConnectConfiguration {
-  private static final Set<String> REGISTERED = Set.of(
-      "acr_values_supported",
-      "authorization_endpoint",
-      "claims_supported",
-      "code_challenge_methods_supported",
-      "end_session_endpoint",
-      "grant_types_supported",
-      "id_token_signing_alg_values_supported",
-      "introspection_endpoint",
-      "issuer",
-      "jwks_uri",
-      "registration_endpoint",
-      "request_parameter_supported",
-      "request_uri_parameter_supported",
-      "require_request_uri_registration",
-      "response_modes_supported",
-      "response_types_supported",
-      "revocation_endpoint",
-      "scopes_supported",
-      "subject_types_supported",
-      "token_endpoint",
-      "token_endpoint_auth_methods_supported",
-      "token_endpoint_auth_signing_alg_values_supported",
-      "userinfo_endpoint"
-  );
   private final List<String> acrValuesSupported;
   private final String authorizationEndpoint;
   private final List<String> claimsSupported;
@@ -77,13 +52,13 @@ public final class OpenIDConnectConfiguration {
   private final String userinfoEndpoint;
 
   private OpenIDConnectConfiguration(Builder b) {
-    this.acrValuesSupported = immutableCopy(b.acrValuesSupported);
+    this.acrValuesSupported = immutableCopy("acr_values_supported", b.acrValuesSupported);
     this.authorizationEndpoint = b.authorizationEndpoint;
-    this.claimsSupported = immutableCopy(b.claimsSupported);
-    this.codeChallengeMethodsSupported = immutableCopy(b.codeChallengeMethodsSupported);
+    this.claimsSupported = immutableCopy("claims_supported", b.claimsSupported);
+    this.codeChallengeMethodsSupported = immutableCopy("code_challenge_methods_supported", b.codeChallengeMethodsSupported);
     this.endSessionEndpoint = b.endSessionEndpoint;
-    this.grantTypesSupported = immutableCopy(b.grantTypesSupported);
-    this.idTokenSigningAlgValuesSupported = immutableCopy(b.idTokenSigningAlgValuesSupported);
+    this.grantTypesSupported = immutableCopy("grant_types_supported", b.grantTypesSupported);
+    this.idTokenSigningAlgValuesSupported = immutableCopy("id_token_signing_alg_values_supported", b.idTokenSigningAlgValuesSupported);
     this.introspectionEndpoint = b.introspectionEndpoint;
     this.issuer = b.issuer;
     this.jwksURI = b.jwksURI;
@@ -92,14 +67,14 @@ public final class OpenIDConnectConfiguration {
     this.requestParameterSupported = b.requestParameterSupported;
     this.requestURIParameterSupported = b.requestURIParameterSupported;
     this.requireRequestURIRegistration = b.requireRequestURIRegistration;
-    this.responseModesSupported = immutableCopy(b.responseModesSupported);
-    this.responseTypesSupported = immutableCopy(b.responseTypesSupported);
+    this.responseModesSupported = immutableCopy("response_modes_supported", b.responseModesSupported);
+    this.responseTypesSupported = immutableCopy("response_types_supported", b.responseTypesSupported);
     this.revocationEndpoint = b.revocationEndpoint;
-    this.scopesSupported = immutableCopy(b.scopesSupported);
-    this.subjectTypesSupported = immutableCopy(b.subjectTypesSupported);
+    this.scopesSupported = immutableCopy("scopes_supported", b.scopesSupported);
+    this.subjectTypesSupported = immutableCopy("subject_types_supported", b.subjectTypesSupported);
     this.tokenEndpoint = b.tokenEndpoint;
-    this.tokenEndpointAuthMethodsSupported = immutableCopy(b.tokenEndpointAuthMethodsSupported);
-    this.tokenEndpointAuthSigningAlgValuesSupported = immutableCopy(b.tokenEndpointAuthSigningAlgValuesSupported);
+    this.tokenEndpointAuthMethodsSupported = immutableCopy("token_endpoint_auth_methods_supported", b.tokenEndpointAuthMethodsSupported);
+    this.tokenEndpointAuthSigningAlgValuesSupported = immutableCopy("token_endpoint_auth_signing_alg_values_supported", b.tokenEndpointAuthSigningAlgValuesSupported);
     this.userinfoEndpoint = b.userinfoEndpoint;
   }
 
@@ -122,15 +97,30 @@ public final class OpenIDConnectConfiguration {
    * this overload to apply the caps from its {@link FetchLimits}.
    *
    * @param config the caps to enforce; must not be {@code null}.
-   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, or carry a registered
-   *                                 member with the wrong JSON type.
+   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, carry a registered member with
+   *                                 the wrong JSON type, or carry a null element in a string array.
    */
   public static OpenIDConnectConfiguration fromJSON(byte[] json, JSONParserConfig config) {
-    return JSONBridge.parse(json, Objects.requireNonNull(config, "config"), new OpenIDConnectConfigurationJSON());
+    Objects.requireNonNull(config, "config");
+    try {
+      return JSONBridge.parse(json, config, new OpenIDConnectConfigurationJSON());
+    } catch (IllegalArgumentException e) {
+      // The builder rejected a value the typed parse accepted, so report it as the parse failure it is.
+      throw new JSONProcessingException(e.getMessage(), e);
+    }
   }
 
-  private static List<String> immutableCopy(List<String> list) {
-    return list == null ? null : List.copyOf(list);
+  private static List<String> immutableCopy(String name, List<String> list) {
+    if (list == null) {
+      return null;
+    }
+
+    // Immutable lists throw on contains(null), so look at each element instead.
+    if (list.stream().anyMatch(Objects::isNull)) {
+      throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be an array of strings");
+    }
+
+    return List.copyOf(list);
   }
 
   private static void putIfPresent(Map<String, Object> out, String key, Object value) {
@@ -389,12 +379,43 @@ public final class OpenIDConnectConfiguration {
       return this;
     }
 
+    /**
+     * Sets a metadata field by name. A registered field is type-checked and stored in its typed field, exactly as its
+     * typed builder method would store it: endpoint fields and {@code issuer} take a {@code String}, the
+     * {@code *_supported} lists take a {@code List} of strings, and the three flags take a {@code Boolean}. Any other
+     * name is stored as custom metadata. A {@code null} value clears a registered field.
+     *
+     * @throws IllegalArgumentException if a registered field has the wrong type.
+     */
     public Builder metadata(String name, Object value) {
       Objects.requireNonNull(name, "name");
-      if (REGISTERED.contains(name)) {
-        throw new IllegalArgumentException("Cannot add a typed discovery field [" + name + "] via metadata(); use the typed setter");
+      switch (name) {
+        case "acr_values_supported" -> acrValuesSupported = strings(name, value);
+        case "authorization_endpoint" -> authorizationEndpoint = string(name, value);
+        case "claims_supported" -> claimsSupported = strings(name, value);
+        case "code_challenge_methods_supported" -> codeChallengeMethodsSupported = strings(name, value);
+        case "end_session_endpoint" -> endSessionEndpoint = string(name, value);
+        case "grant_types_supported" -> grantTypesSupported = strings(name, value);
+        case "id_token_signing_alg_values_supported" -> idTokenSigningAlgValuesSupported = strings(name, value);
+        case "introspection_endpoint" -> introspectionEndpoint = string(name, value);
+        case "issuer" -> issuer = string(name, value);
+        case "jwks_uri" -> jwksURI = string(name, value);
+        case "registration_endpoint" -> registrationEndpoint = string(name, value);
+        case "request_parameter_supported" -> requestParameterSupported = bool(name, value);
+        case "request_uri_parameter_supported" -> requestURIParameterSupported = bool(name, value);
+        case "require_request_uri_registration" -> requireRequestURIRegistration = bool(name, value);
+        case "response_modes_supported" -> responseModesSupported = strings(name, value);
+        case "response_types_supported" -> responseTypesSupported = strings(name, value);
+        case "revocation_endpoint" -> revocationEndpoint = string(name, value);
+        case "scopes_supported" -> scopesSupported = strings(name, value);
+        case "subject_types_supported" -> subjectTypesSupported = strings(name, value);
+        case "token_endpoint" -> tokenEndpoint = string(name, value);
+        case "token_endpoint_auth_methods_supported" -> tokenEndpointAuthMethodsSupported = strings(name, value);
+        case "token_endpoint_auth_signing_alg_values_supported" -> tokenEndpointAuthSigningAlgValuesSupported = strings(name, value);
+        case "userinfo_endpoint" -> userinfoEndpoint = string(name, value);
+        default -> customMetadata.put(name, value);
       }
-      customMetadata.put(name, value);
+
       return this;
     }
 
@@ -501,6 +522,43 @@ public final class OpenIDConnectConfiguration {
     public Builder userinfoEndpoint(String v) {
       this.userinfoEndpoint = v;
       return this;
+    }
+
+    private static Boolean bool(String name, Object value) {
+      if (value == null || value instanceof Boolean) {
+        return (Boolean) value;
+      }
+
+      throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be a boolean");
+    }
+
+    private static String string(String name, Object value) {
+      if (value == null || value instanceof String) {
+        return (String) value;
+      }
+
+      throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be a string");
+    }
+
+    private static List<String> strings(String name, Object value) {
+      if (value == null) {
+        return null;
+      }
+
+      if (!(value instanceof List<?> list)) {
+        throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be an array of strings");
+      }
+
+      List<String> result = new ArrayList<>(list.size());
+      for (Object element : list) {
+        if (!(element instanceof String s)) {
+          throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be an array of strings");
+        }
+
+        result.add(s);
+      }
+
+      return result;
     }
   }
 }

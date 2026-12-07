@@ -15,7 +15,7 @@ import org.testng.annotations.*;
 import static org.testng.Assert.*;
 
 /**
- * Tests for {@link JOSEConverter} covering DER↔JOSE round-trip over all four curve lengths, the high-bit-set DER
+ * Tests for {@link JOSEConverter} covering DER↔JOSE round-trip over every curve length, the high-bit-set DER
  * padding edge case, leading-zero JOSE values, and rejection of malformed DER / wrong-length JOSE input.
  *
  * @author Daniel DeGroff
@@ -51,174 +51,157 @@ public class JOSEConverterTest {
 
   @Test
   public void derToJose_integerExceedsCurveLength_throws() {
-    // r is 33 bytes (0x00 pad + 32 bytes with high bit set) -> content after
-    // leading-zero strip is 32 bytes = OK. Build an r of actual 33 unsigned
-    // bytes to trigger the guard.
-    BigInteger big = BigInteger.ONE.shiftLeft(33 * 8).subtract(BigInteger.ONE); // 33 bytes of 0xFF
-    byte[] r = big.toByteArray(); // 34 bytes (leading 0x00 for sign)
-    byte[] rContent = Arrays.copyOfRange(r, 0, r.length);
-    int innerLen = rContent.length + 2 + 1 + 2; // roughly: r-TLV + s-TLV
-    // Simpler: encode r as DER INTEGER with 34 bytes content; s as INTEGER 0x01.
-    byte[] rTlv = new byte[2 + rContent.length];
-    rTlv[0] = 0x02;
-    rTlv[1] = (byte) rContent.length;
-    System.arraycopy(rContent, 0, rTlv, 2, rContent.length);
+    // Use case: A well-formed DER signature whose integer is longer than the curve allows is rejected.
+    // Encode r as an INTEGER one byte longer than the curve, and s as a small INTEGER.
+    byte[] rContent = BigInteger.ONE.shiftLeft(33 * 8).subtract(BigInteger.ONE).toByteArray();
+    byte[] rTlv = concat(new byte[]{0x02, (byte) rContent.length}, rContent);
     byte[] sTlv = new byte[]{0x02, 0x01, 0x01};
-    int seqLen = rTlv.length + sTlv.length;
-    byte[] der = new byte[2 + (seqLen >= 128 ? 1 : 0) + seqLen];
-    int p = 0;
-    der[p++] = 0x30;
-    if (seqLen >= 128) {
-      der[p++] = (byte) 0x81;
-    }
-    der[p++] = (byte) seqLen;
-    System.arraycopy(rTlv, 0, der, p, rTlv.length);
-    p += rTlv.length;
-    System.arraycopy(sTlv, 0, der, p, sTlv.length);
-    try {
-      JOSEConverter.derToJose(der, 32);
-      fail("Expected IllegalStateException");
-    } catch (IllegalStateException expected) {
-      assertTrue(expected.getMessage().contains("exceeds"));
-    }
+    byte[] der = concat(new byte[]{0x30, (byte) (rTlv.length + sTlv.length)}, concat(rTlv, sTlv));
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), "ECDSA integer exceeds curve length [32]");
+  }
+
+  @Test(dataProvider = "invalidCurveIntLengths")
+  public void derToJose_invalidCurveLength_throws(int curveIntLength, String message) {
+    // Use case: A curve integer length that is not positive is rejected before the signature is read.
+    byte[] der = new byte[]{0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02};
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, curveIntLength));
+    assertEquals(e.getMessage(), message);
+  }
+
+  @Test(dataProvider = "invalidLengths")
+  public void derToJose_invalidLengthEncoding_throws(byte[] der, String message) {
+    // Use case: A SEQUENCE or INTEGER length this parser does not accept, and bytes left over after the second
+    // integer, are each rejected with an error naming the fault.
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), message);
   }
 
   @Test
   public void derToJose_missingIntegerTag_throws() {
-    // SEQUENCE { <not-an-integer> }
+    // Use case: A SEQUENCE whose first element is not an INTEGER is rejected.
     byte[] der = new byte[]{0x30, 0x06, 0x05, 0x01, 0x01, 0x02, 0x01, 0x02};
-    try {
-      JOSEConverter.derToJose(der, 32);
-      fail("Expected IllegalStateException");
-    } catch (IllegalStateException expected) {
-    }
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), "Malformed ECDSA DER signature: missing INTEGER tag");
   }
 
   @Test
   public void derToJose_missingSequenceTag_throws() {
+    // Use case: A signature that does not open with a SEQUENCE is rejected.
     byte[] der = new byte[]{0x31, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02};
-    try {
-      JOSEConverter.derToJose(der, 32);
-      fail("Expected IllegalStateException");
-    } catch (IllegalStateException expected) {
-    }
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), "Malformed ECDSA DER signature: missing SEQUENCE tag");
   }
 
   @Test
   public void derToJose_negativeInteger_throws() {
-    // Use case: DER malleability -- INTEGER r with high bit set and no 0x00
-    // pad (content byte 0x80 interpreted in two's complement is negative).
-    // ECDSA r and s are unsigned by definition; the parser rejects.
+    // Use case: An INTEGER whose high bit is set with no padding byte is negative, which an ECDSA signature value
+    // never is, so the malleable encoding is rejected.
     byte[] der = new byte[]{0x30, 0x06, 0x02, 0x01, (byte) 0x80, 0x02, 0x01, 0x01};
-    try {
-      JOSEConverter.derToJose(der, 32);
-      fail("Expected IllegalStateException for negative INTEGER");
-    } catch (IllegalStateException expected) {
-      assertTrue(expected.getMessage().contains("negative"));
-    }
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), "Malformed ECDSA DER signature: negative INTEGER");
   }
 
   @Test
   public void derToJose_nonCanonicalLongFormSequenceLength_throws() {
-    // Use case: DER malleability -- SEQUENCE length 6 encoded with the long
-    // form byte (0x30 0x81 0x06 ...) when short form (0x30 0x06 ...) is
-    // canonical. The parser rejects non-canonical long-form.
+    // Use case: A SEQUENCE length written in the long form when the short form would hold it is a malleable encoding
+    // and is rejected.
     byte[] der = new byte[]{0x30, (byte) 0x81, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02};
-    try {
-      JOSEConverter.derToJose(der, 32);
-      fail("Expected IllegalStateException for non-canonical long-form SEQUENCE length");
-    } catch (IllegalStateException expected) {
-      assertTrue(expected.getMessage().contains("non-canonical") || expected.getMessage().contains("SEQUENCE length"));
-    }
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), "Malformed ECDSA DER signature: non-canonical long-form SEQUENCE length");
   }
 
   @Test
   public void derToJose_null_throws() {
-    try {
-      JOSEConverter.derToJose(null, 32);
-      fail("Expected IllegalStateException");
-    } catch (IllegalStateException expected) {
-    }
+    // Use case: A null DER signature is rejected.
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(null, 32));
+    assertEquals(e.getMessage(), "DER signature is null");
   }
 
   @Test
   public void derToJose_redundantLeadingZero_throws() {
-    // Use case: DER malleability -- INTEGER r encoded as 0x00 0x01 (two
-    // bytes) instead of the canonical 0x01 (one byte). The leading 0x00 is
-    // only legal when the next byte has its high bit set; here it does not,
-    // so the encoding is non-minimal and rejected.
+    // Use case: An INTEGER padded with a zero byte it does not need is a non-minimal, malleable encoding and is
+    // rejected.
     byte[] der = new byte[]{0x30, 0x07, 0x02, 0x02, 0x00, 0x01, 0x02, 0x01, 0x01};
-    try {
-      JOSEConverter.derToJose(der, 32);
-      fail("Expected IllegalStateException for non-minimal INTEGER encoding");
-    } catch (IllegalStateException expected) {
-      assertTrue(expected.getMessage().contains("non-minimal"));
-    }
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), "Malformed ECDSA DER signature: non-minimal INTEGER encoding");
   }
 
   @Test
   public void derToJose_sequenceLengthMismatch_throws() {
-    // Claimed length != actual
+    // Use case: A SEQUENCE that declares more content than the signature holds is rejected.
     byte[] der = new byte[]{0x30, 0x10, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02};
-    try {
-      JOSEConverter.derToJose(der, 32);
-      fail("Expected IllegalStateException");
-    } catch (IllegalStateException expected) {
-    }
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), "Malformed ECDSA DER signature: SEQUENCE length mismatch");
   }
 
   @Test
   public void derToJose_trailingBytesAfterSignature_throws() {
-    // Use case: DER malleability -- SEQUENCE body ends before the declared
-    // length, with extra bytes tacked on. Parser computes seqLen vs buffer
-    // length and rejects.
+    // Use case: Bytes appended after the declared end of the SEQUENCE are a malleable encoding and are rejected.
     byte[] der = new byte[]{0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02, 0x00};
-    try {
-      JOSEConverter.derToJose(der, 32);
-      fail("Expected IllegalStateException for trailing bytes");
-    } catch (IllegalStateException expected) {
-      assertTrue(expected.getMessage().contains("SEQUENCE length"));
-    }
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), "Malformed ECDSA DER signature: SEQUENCE length mismatch");
   }
 
   @Test
   public void derToJose_truncated_throws() {
-    // A valid-looking SEQUENCE header but truncated content
+    // Use case: A signature too short to hold a SEQUENCE of two integers is rejected.
     byte[] der = new byte[]{0x30, 0x06, 0x02, 0x02, 0x01, 0x02};
-    try {
-      JOSEConverter.derToJose(der, 32);
-      fail("Expected IllegalStateException");
-    } catch (IllegalStateException expected) {
-    }
+
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> JOSEConverter.derToJose(der, 32));
+    assertEquals(e.getMessage(), "Malformed ECDSA DER signature: missing SEQUENCE tag");
+  }
+
+  @DataProvider(name = "invalidCurveIntLengths")
+  public Object[][] invalidCurveIntLengths() {
+    return new Object[][]{
+        {0, "Invalid curve integer length [0]"},
+        {-1, "Invalid curve integer length [-1]"}
+    };
+  }
+
+  @DataProvider(name = "invalidLengths")
+  public Object[][] invalidLengths() {
+    return new Object[][]{
+        // SEQUENCE length spread over two length bytes.
+        {new byte[]{0x30, (byte) 0x82, 0x00, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02}, "Malformed ECDSA DER signature: invalid SEQUENCE length"},
+        // INTEGER with no content.
+        {new byte[]{0x30, 0x06, 0x02, 0x00, 0x02, 0x01, 0x01, 0x05}, "Malformed ECDSA DER signature: invalid INTEGER length"},
+        // INTEGER with a long-form length.
+        {new byte[]{0x30, 0x07, 0x02, (byte) 0x81, 0x01, 0x01, 0x02, 0x01, 0x02}, "Malformed ECDSA DER signature: invalid INTEGER length"},
+        // INTEGER that runs past the end of the signature.
+        {new byte[]{0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x05, 0x02}, "Malformed ECDSA DER signature: invalid INTEGER length"},
+        // A third element inside the SEQUENCE.
+        {new byte[]{0x30, 0x09, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02, 0x02, 0x01, 0x03}, "Malformed ECDSA DER signature: trailing bytes after S"}
+    };
   }
 
   @Test
   public void joseToDer_null_throws() {
-    try {
-      JOSEConverter.joseToDer(null, 32);
-      fail("Expected InvalidJWTSignatureException");
-    } catch (InvalidJWTSignatureException expected) {
-    }
+    // Use case: A null JOSE signature is rejected as an invalid signature.
+    expectThrows(InvalidJWTSignatureException.class, () -> JOSEConverter.joseToDer(null, 32));
   }
 
-  @Test(dataProvider = "curveIntLengths")
-  public void joseToDer_wrongLength_throws(int len) {
-    try {
-      JOSEConverter.joseToDer(new byte[2 * len - 1], len);
-      fail("Expected InvalidJWTSignatureException for JOSE length " + (2 * len - 1));
-    } catch (InvalidJWTSignatureException expected) {
-    }
-    try {
-      JOSEConverter.joseToDer(new byte[2 * len + 1], len);
-      fail("Expected InvalidJWTSignatureException for JOSE length " + (2 * len + 1));
-    } catch (InvalidJWTSignatureException expected) {
-    }
+  @Test(dataProvider = "wrongJoseLengths")
+  public void joseToDer_wrongLength_throws(int len, int joseLength) {
+    // Use case: A JOSE signature one byte shorter or longer than twice the curve length is rejected as an invalid
+    // signature.
+    expectThrows(InvalidJWTSignatureException.class, () -> JOSEConverter.joseToDer(new byte[joseLength], len));
   }
 
   @Test(dataProvider = "curveIntLengths")
   public void roundTrip_highBitSet(int len) {
-    // Force both r and s to have their high bit set so joseToDer must prepend
-    // a DER padding byte and derToJose must strip it.
+    // Use case: Signature values with their high bit set gain a DER padding byte on the way out and lose it on the
+    // way back, returning the original JOSE bytes.
     byte[] r = randomBytes(len);
     r[0] = (byte) 0xFF;
     byte[] s = randomBytes(len);
@@ -231,13 +214,9 @@ public class JOSEConverterTest {
 
   @Test(dataProvider = "curveIntLengths")
   public void roundTrip_leadingZeroInJose(int len) {
-    // JOSE value where r's most-significant byte is 0x00 (r < 2^((len-1)*8))
-    // -- the DER encoding will strip that byte. Round-trip must still yield
-    // the original padded form.
+    // Use case: Signature values with leading zero bytes, which DER strips, come back padded to the curve length.
     byte[] jose = new byte[2 * len];
-    // r = 0x01 in its lowest byte, all higher bytes zero.
     jose[len - 1] = 0x01;
-    // s = 0x7F in its lowest byte, all higher bytes zero.
     jose[2 * len - 1] = 0x7F;
     byte[] der = JOSEConverter.joseToDer(jose, len);
     byte[] roundTrip = JOSEConverter.derToJose(der, len);
@@ -246,6 +225,7 @@ public class JOSEConverterTest {
 
   @Test(dataProvider = "curveIntLengths")
   public void roundTrip_random(int len) {
+    // Use case: Random signature values survive a conversion to DER and back unchanged.
     for (int i = 0; i < 256; i++) {
       byte[] r = randomBytes(len);
       byte[] s = randomBytes(len);
@@ -256,10 +236,18 @@ public class JOSEConverterTest {
     }
   }
 
+  @DataProvider(name = "wrongJoseLengths")
+  public Object[][] wrongJoseLengths() {
+    return new Object[][]{
+        {32, 63}, {32, 65},
+        {48, 95}, {48, 97},
+        {66, 131}, {66, 133}
+    };
+  }
+
   @Test(dataProvider = "curveIntLengths")
   public void roundTrip_smallValues(int len) {
-    // r and s are small positive integers (e.g. r=1, s=2); derToJose must
-    // left-zero-pad to the curve length.
+    // Use case: Small signature values that fit in a single DER byte come back left-padded to the curve length.
     byte[] jose = new byte[2 * len];
     jose[len - 1] = 0x01;
     jose[2 * len - 1] = 0x02;

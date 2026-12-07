@@ -18,6 +18,7 @@ package org.lattejava.jwt;
 
 import java.nio.charset.*;
 import java.util.*;
+import java.util.function.*;
 
 import org.testng.annotations.*;
 
@@ -27,18 +28,23 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class HMACSecretsTest extends BaseTest {
-  @Test
-  public void hmacSecretLengths() {
-    String hmac256 = HMACSecrets.generateSHA256();
-    assertEquals(hmac256.length(), 43);
-    assertEquals(Base64.getUrlDecoder().decode(hmac256.getBytes(StandardCharsets.UTF_8)).length, 32);
+  /** Generator, the length of the encoded secret and the number of random bytes it must carry. */
+  @DataProvider(name = "generators")
+  public Object[][] generators() {
+    return new Object[][]{
+        {(Supplier<String>) HMACSecrets::generateSHA256, 43, 32},
+        {(Supplier<String>) HMACSecrets::generateSHA384, 64, 48},
+        {(Supplier<String>) HMACSecrets::generateSHA512, 86, 64}
+    };
+  }
 
-    String hmac384 = HMACSecrets.generateSHA384();
-    assertEquals(hmac384.length(), 64);
-    assertEquals(Base64.getUrlDecoder().decode(hmac384.getBytes(StandardCharsets.UTF_8)).length, 48);
-
-    String hmac512 = HMACSecrets.generateSHA512();
-    assertEquals(hmac512.length(), 86);
-    assertEquals(Base64.getUrlDecoder().decode(hmac512.getBytes(StandardCharsets.UTF_8)).length, 64);
+  @Test(dataProvider = "generators")
+  public void hmacSecretLengths(Supplier<String> generator, int encodedLength, int byteLength) {
+    // Use case: A generated secret is unpadded Base64URL text that decodes to as many random bytes as its algorithm's
+    // hash output, and two generated secrets differ.
+    String secret = generator.get();
+    assertEquals(secret.length(), encodedLength);
+    assertEquals(Base64.getUrlDecoder().decode(secret.getBytes(StandardCharsets.UTF_8)).length, byteLength);
+    assertNotEquals(generator.get(), secret);
   }
 }

@@ -84,8 +84,7 @@ public final class JWKThumbprint {
         m.put("x", key.x());
         return m;
       case "oct":
-        Object kVal = key.customParameters() == null ? null : key.customParameters().get("k");
-        m.put("k", kVal);
+        m.put("k", key.k());
         m.put("kty", ktyName);
         return m;
       default:

@@ -34,6 +34,8 @@ public class ECDSASignatureFuzzTest extends BaseJWTTest {
 
   @Test(invocationCount = 2_000)
   public void fuzz_ES256_P256() throws Exception {
+    // Use case: A random message signed with a generated key on the curve verifies, so the signature conversion holds
+    // for every integer shape the provider produces.
     ECSigner signer = ECSigner.newSHA256Signer(p256.getPrivate());
     ECVerifier verifier = ECVerifier.newVerifier(p256.getPublic());
     signThenVerify(signer, verifier);
@@ -41,6 +43,8 @@ public class ECDSASignatureFuzzTest extends BaseJWTTest {
 
   @Test(invocationCount = 2_000)
   public void fuzz_ES384_P384() throws Exception {
+    // Use case: A random message signed with a generated key on the curve verifies, so the signature conversion holds
+    // for every integer shape the provider produces.
     ECSigner signer = ECSigner.newSHA384Signer(p384.getPrivate());
     ECVerifier verifier = ECVerifier.newVerifier(p384.getPublic());
     signThenVerify(signer, verifier);
@@ -48,6 +52,8 @@ public class ECDSASignatureFuzzTest extends BaseJWTTest {
 
   @Test(invocationCount = 2_000)
   public void fuzz_ES512_OpensslKey() throws Exception {
+    // Use case: A random message signed with an OpenSSL-generated key verifies with the public key carried in the
+    // same PEM.
     ECSigner signer = ECSigner.newSHA512Signer(openssl521Pem);
     ECVerifier verifier = ECVerifier.newVerifier(openssl521Pem);
     signThenVerify(signer, verifier);
@@ -55,6 +61,8 @@ public class ECDSASignatureFuzzTest extends BaseJWTTest {
 
   @Test(invocationCount = 2_000)
   public void fuzz_ES512_P521() throws Exception {
+    // Use case: A random message signed with a generated key on the curve verifies, so the signature conversion holds
+    // for every integer shape the provider produces.
     ECSigner signer = ECSigner.newSHA512Signer(p521.getPrivate());
     ECVerifier verifier = ECVerifier.newVerifier(p521.getPublic());
     signThenVerify(signer, verifier);
@@ -65,10 +73,8 @@ public class ECDSASignatureFuzzTest extends BaseJWTTest {
     p256 = generate("secp256r1");
     p384 = generate("secp384r1");
     p521 = generate("secp521r1");
-    // OpenSSL-generated P-521 PEM that carries both the private key and an
-    // encoded public key (see PEMDecoder behavior). Using one file for both
-    // signer and verifier guarantees the public/private match and stresses
-    // the 66-byte curve-int path with a non-JCE-generated key.
+    // An OpenSSL-generated PEM that carries both the private key and its public key, so one file feeds the signer and
+    // the verifier and the widest curve is exercised with a key the JCE did not generate.
     openssl521Pem = readFile("ec_private_secp521r1_p_512_openssl_pkcs8.pem");
   }
 

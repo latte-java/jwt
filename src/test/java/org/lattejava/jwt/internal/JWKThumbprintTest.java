@@ -5,6 +5,10 @@
 
 package org.lattejava.jwt.internal;
 
+import java.nio.charset.*;
+import java.security.*;
+import java.util.*;
+
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.jwks.*;
 import org.testng.annotations.*;
@@ -60,16 +64,14 @@ public class JWKThumbprintTest {
 
   @Test
   public void ecP256_S256() {
-    // Use case: EC P-256 thumbprint is pinned (compute reference via the
-    // canonical "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":...,\"y\":...}").
-    // Pinned to the canonical RFC 7638 §3.2 EC member set {crv,kty,x,y} in lex order.
+    // Use case: An EC key's SHA-256 thumbprint is the pinned digest of its required members in canonical order.
     assertEquals(ecP256().thumbprintSHA256(),
         "cn-I_WNMClehiVp51i_0VpOENW1upEerA8sEam5hn-s");
   }
 
   @Test
   public void ecP384_S256_deterministic() {
-    // Use case: EC P-384 thumbprint is deterministic and stable.
+    // Use case: Computing the thumbprint of the same P-384 key twice gives the same value.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.EC)
                              .crv("P-384")
@@ -83,7 +85,7 @@ public class JWKThumbprintTest {
 
   @Test
   public void ecP521_S256_deterministic() {
-    // Use case: EC P-521 thumbprint is deterministic and stable.
+    // Use case: Computing the thumbprint of the same P-521 key twice gives the same value.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.EC)
                              .crv("P-521")
@@ -97,14 +99,12 @@ public class JWKThumbprintTest {
 
   @Test
   public void fieldOrderIndependence() {
-    // Use case: the thumbprint is computed by the internal CanonicalJSONWriter, so it depends only on the key's
-    // members and never on the order they were set in.
+    // Use case: Two keys with the same members set in a different order have the same thumbprint.
     JSONWebKey k1 = rfc7638Rsa();
     String t1 = k1.thumbprintSHA256();
     assertEquals(t1, "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs");
 
-    // Different field-construction order should not affect the thumbprint
-    // (the canonical writer sorts keys lex regardless of insertion order).
+    // Build the same key with its members set in another order.
     JSONWebKey k2 = JSONWebKey.builder()
                               .e("AQAB")
                               .n(k1.n())
@@ -116,22 +116,21 @@ public class JWKThumbprintTest {
 
   @Test
   public void rfc7638RSA_S256() {
-    // Use case: RFC 7638 §3.1 RSA SHA-256 thumbprint matches the documented bytes.
+    // Use case: The RFC 7638 RSA example key has the SHA-256 thumbprint the RFC documents.
     String thumbprint = rfc7638Rsa().thumbprintSHA256();
     assertEquals(thumbprint, "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs");
   }
 
   @Test
   public void rfc8037Ed25519_S256() {
-    // Use case: RFC 8037 §A.3 Ed25519 OKP SHA-256 thumbprint matches RFC.
+    // Use case: The RFC 8037 Ed25519 example key has the SHA-256 thumbprint the RFC documents.
     String thumbprint = rfc8037Ed25519().thumbprintSHA256();
     assertEquals(thumbprint, "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k");
   }
 
   @Test
   public void sha1Thumbprints() {
-    // Use case: SHA-1 thumbprints are pinned across RSA, EC, and OKP key types
-    // and differ from the corresponding SHA-256 thumbprint.
+    // Use case: The SHA-1 thumbprint of each key type matches its pinned value and differs from the SHA-256 one.
     JSONWebKey rsa = rfc7638Rsa();
     assertNotEquals(rsa.thumbprintSHA1(), rsa.thumbprintSHA256());
     assertEquals(rsa.thumbprintSHA1(), "nMGlFRw9Y5POaSOaIaRBc9P2nfA");
@@ -139,11 +138,42 @@ public class JWKThumbprintTest {
     assertEquals(rfc8037Ed25519().thumbprintSHA1(), "VmxEWEmFxGLRPOX30HXyts0yJOE");
   }
 
-  @Test(expectedExceptions = IllegalArgumentException.class)
+  @Test
+  public void compute_rejectsMissingArguments() {
+    // Use case: A null digest algorithm, a null key, and a digest algorithm no provider offers are each rejected.
+    IllegalArgumentException nullAlgorithm = expectThrows(IllegalArgumentException.class, () -> JWKThumbprint.compute(null, ecP256()));
+    assertEquals(nullAlgorithm.getMessage(), "Algorithm is null");
+
+    IllegalArgumentException nullKey = expectThrows(IllegalArgumentException.class, () -> JWKThumbprint.compute("SHA-256", null));
+    assertEquals(nullKey.getMessage(), "Key is null");
+
+    IllegalArgumentException unknown = expectThrows(IllegalArgumentException.class, () -> JWKThumbprint.compute("NOPE-1", ecP256()));
+    assertEquals(unknown.getMessage(), "No such algorithm [NOPE-1]");
+    assertTrue(unknown.getCause() instanceof NoSuchAlgorithmException);
+  }
+
+  @Test
+  public void oct_S256() throws Exception {
+    // Use case: A symmetric key's thumbprint is the digest of its key value and key type in canonical order.
+    JSONWebKey k = JSONWebKey.builder()
+                             .kty(KeyType.OCT)
+                             .k("GawgguFyGrWKav7AX4VKUg")
+                             .build();
+
+    byte[] canonical = """
+        {"k":"GawgguFyGrWKav7AX4VKUg","kty":"oct"}""".getBytes(StandardCharsets.UTF_8);
+    String expected = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(canonical));
+    assertEquals(k.thumbprintSHA256(), expected);
+  }
+
+  @Test
   public void unsupportedKty() {
-    // Use case: unsupported kty throws IllegalArgumentException.
-    // kty defaults to null when not set on the builder.
-    JSONWebKey k = JSONWebKey.builder().build();
-    k.thumbprintSHA256();
+    // Use case: A key with no key type, or one this library has no thumbprint members for, is rejected.
+    IllegalArgumentException missing = expectThrows(IllegalArgumentException.class, () -> JSONWebKey.builder().build().thumbprintSHA256());
+    assertEquals(missing.getMessage(), "JWK [kty] is null");
+
+    JSONWebKey custom = JSONWebKey.builder().kty(KeyType.of("custom")).build();
+    IllegalArgumentException unsupported = expectThrows(IllegalArgumentException.class, custom::thumbprintSHA256);
+    assertEquals(unsupported.getMessage(), "Unsupported key type [custom]");
   }
 }

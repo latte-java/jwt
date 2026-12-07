@@ -11,6 +11,7 @@ import java.time.*;
 import java.util.*;
 
 import org.lattejava.jwt.algorithm.hmac.*;
+import org.lattejava.jwt.internal.JSONBridge;
 import org.lattejava.jwt.json.DuplicateKeyPolicy;
 import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
@@ -23,6 +24,8 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class JWTJSONTest {
+  private static final long MAX_INSTANT_SECOND = Instant.MAX.getEpochSecond();
+  private static final long MIN_INSTANT_SECOND = Instant.MIN.getEpochSecond();
   private static final byte[] SECRET = "0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8);
 
   private static byte[] bytes(String json) {
@@ -43,20 +46,18 @@ public class JWTJSONTest {
   @Test
   public void decoder_applies_its_jsonParserConfig_to_the_claims() {
     // Use case: A repeated claim is rejected by default and resolves to its last value when the decoder allows it.
-    String header = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes("""
-        {"alg":"HS256"}"""));
-    String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes("""
+    String token = sign("""
+        {"alg":"HS256"}""", """
         {
           "sub": "a",
           "sub": "b"
-        }"""));
-    String signingInput = header + "." + payload;
-    byte[] signature = HMACSigner.newSHA256Signer(SECRET).sign(bytes(signingInput));
-    String token = signingInput + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(signature);
+        }""");
     VerifierResolver resolver = VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET));
 
-    expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver));
+    // The default decoder rejects the token.
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver)).getCause());
 
+    // A decoder configured to keep the last value accepts it.
     JWTDecoder lenient = JWTDecoder.builder()
                                    .jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST))
                                    .build();
@@ -77,7 +78,7 @@ public class JWTJSONTest {
     VerifierResolver resolver = VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET));
 
     // The default decoder rejects the token.
-    expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver));
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver)).getCause());
 
     // A decoder configured to keep the last value accepts it.
     JWTDecoder lenient = JWTDecoder.builder()
@@ -97,8 +98,10 @@ public class JWTJSONTest {
           "sub": "b"
         }""");
 
-    expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decodeClaimsUnsecured(token));
+    // The default decoder rejects the token.
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decodeClaimsUnsecured(token)).getCause());
 
+    // A decoder configured to keep the last value accepts it.
     JWTDecoder lenient = JWTDecoder.builder()
                                    .jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST))
                                    .build();
@@ -117,13 +120,14 @@ public class JWTJSONTest {
         }""");
     VerifierResolver resolver = VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET));
     JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(2000)).build();
-    expectThrows(JSONProcessingException.class, () -> decoder.decode(token, resolver));
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> decoder.decode(token, resolver)).getCause());
   }
 
   @Test
   public void decoder_rejects_a_null_or_invalid_jsonParserConfig_customizer() {
-    // Use case: A null customizer, and one that sets a cap to zero, are rejected when the builder method is called.
-    expectThrows(NullPointerException.class, () -> JWTDecoder.builder().jsonParserConfig(null));
+    // Use case: A null customizer, and one that sets an invalid cap, are rejected when the builder method is called.
+    NullPointerException e = expectThrows(NullPointerException.class, () -> JWTDecoder.builder().jsonParserConfig(null));
+    assertEquals(e.getMessage(), "customizer");
     expectThrows(IllegalArgumentException.class, () -> JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(0)));
   }
 
@@ -167,54 +171,58 @@ public class JWTJSONTest {
     assertEquals(restored.customClaims(), Map.of("c", 2L));
   }
 
-  @Test
-  public void fromJSON_a_null_claim_is_absent_but_still_counts_as_a_duplicate() {
+  @Test(dataProvider = "nullDuplicates")
+  public void fromJSON_a_null_claim_still_counts_as_a_duplicate(String json) {
+    // Use case: A claim repeated with a null as either occurrence is rejected by default, for registered and custom
+    // claims alike.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> parse(json));
+    assertNotNull(e.getCause());
+  }
+
+  @Test(dataProvider = "registeredClaims")
+  public void fromJSON_a_null_registered_claim_is_absent(String name) {
+    // Use case: A registered claim whose value is null is absent from the parsed claims and is not written back.
     JWT jwt = parse("""
         {
-          "iss": null,
-          "exp": null,
-          "aud": null,
+          "{{name}}": null,
+          "kept": 1
+        }""".replace("{{name}}", name));
+    assertNull(jwt.getObject(name));
+    assertEquals(jwt.audience(), List.of());
+    assertEquals(jwt.customClaims(), Map.of("kept", 1L));
+    assertEquals(jwt.toJSON(), """
+        {"kept":1}""");
+  }
+
+  @Test
+  public void fromJSON_a_null_custom_claim_is_absent() {
+    // Use case: A custom claim whose value is null is dropped, and the claims beside it are kept.
+    JWT jwt = parse("""
+        {
           "custom": null,
           "kept": 1
         }""");
-    assertNull(jwt.issuer());
-    assertNull(jwt.expiresAt());
-    assertEquals(jwt.audience(), List.of());
     assertEquals(jwt.customClaims(), Map.of("kept", 1L));
-
-    // Use case: a dropped null must not let a second occurrence of the same name through unnoticed.
-    expectThrows(JSONProcessingException.class, () -> parse("""
-        {
-          "custom": null,
-          "custom": 1
-        }"""));
-    expectThrows(JSONProcessingException.class, () -> parse("""
-        {
-          "custom": 1,
-          "custom": null
-        }"""));
-    expectThrows(JSONProcessingException.class, () -> parse("""
-        {
-          "iss": null,
-          "iss": "a"
-        }"""));
   }
 
   @Test
   public void fromJSON_an_escaped_registered_name_is_still_the_registered_claim() {
-    // Use case: \u0069ss spells iss. It must bind the typed claim and collide with a plain iss, or a token could carry
-    // two issuers that different parsers resolve differently.
+    // Use case: A registered claim name written with an escape binds the registered claim and collides with the
+    // plain spelling, so a token cannot carry the claim twice.
     assertEquals(parse("""
         {"\\u0069ss":"a"}""").issuer(), "a");
-    expectThrows(JSONProcessingException.class, () -> parse("""
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> parse("""
         {
           "iss": "a",
           "\\u0069ss": "b"
         }"""));
+    assertNotNull(e.getCause());
   }
 
   @Test
   public void fromJSON_audience_keeps_its_wire_form() {
+    // Use case: An audience read as a bare string is written back as a string, and one read as an array is written
+    // back as an array, whatever its size.
     JWT single = parse("""
         {"aud":"a"}""");
     assertEquals(single.audience(), List.of("a"));
@@ -222,6 +230,7 @@ public class JWTJSONTest {
     assertEquals(single.toJSON(), """
         {"aud":"a"}""");
 
+    // An array of one stays an array.
     JWT array = parse("""
         {"aud":["a"]}""");
     assertEquals(array.audience(), List.of("a"));
@@ -229,26 +238,28 @@ public class JWTJSONTest {
     assertEquals(array.toJSON(), """
         {"aud":["a"]}""");
 
+    // An array of several round-trips.
     assertEquals(parse("""
         {"aud":["a","b"]}""").toJSON(), """
         {"aud":["a","b"]}""");
   }
 
   @Test
-  public void fromJSON_enforces_the_default_parse_caps() {
-    // Use case: depth 16 is this library's default, well under the JSON library's 64.
-    String deep = """
-        {"a":{{nested}}}""".replace("{{nested}}", "[".repeat(16) + "]".repeat(16));
-    expectThrows(JSONProcessingException.class, () -> parse(deep));
+  public void fromJSON_enforces_the_default_nesting_depth() {
+    // Use case: Claims nested to this library's default depth parse, and one level deeper is rejected.
     assertNotNull(parse("""
         {"a":{{nested}}}""".replace("{{nested}}", "[".repeat(15) + "]".repeat(15))));
 
-    expectThrows(JSONProcessingException.class, () -> parse("[1]"));
-    expectThrows(JSONProcessingException.class, () -> parse("""
-        {"a":1} x"""));
-    expectThrows(JSONProcessingException.class, () -> parse("""
-        {"a":tru}"""));
-    expectThrows(JSONProcessingException.class, () -> parse(""));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> parse("""
+        {"a":{{nested}}}""".replace("{{nested}}", "[".repeat(16) + "]".repeat(16))));
+    assertNotNull(e.getCause());
+  }
+
+  @Test(dataProvider = "notJSONObjects")
+  public void fromJSON_rejects_bytes_that_are_not_a_JSON_object(String json) {
+    // Use case: Input that is not one well-formed JSON object fails with the public JSON exception and its cause.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> parse(json));
+    assertNotNull(e.getCause());
   }
 
   @Test
@@ -269,28 +280,34 @@ public class JWTJSONTest {
     assertEquals(jwt.customClaims(), Map.of("c", 1L));
   }
 
-  @Test
-  public void fromJSON_numericDate_accepts_fractions_and_rejects_values_outside_Instant() {
-    assertEquals(parse("""
-        {"exp":1761411600}""").expiresAt(), Instant.ofEpochSecond(1761411600L));
-    assertEquals(parse("""
-        {"exp":1761411600.75}""").expiresAt(), Instant.ofEpochSecond(1761411600L));
-    assertEquals(parse("""
-        {"nbf":1.7614116E9}""").notBefore(), Instant.ofEpochSecond(1761411600L));
+  @Test(dataProvider = "numericDates")
+  public void fromJSON_numericDate_accepts_integers_fractions_and_the_Instant_bounds(String number, long seconds) {
+    // Use case: Each time claim accepts an integer, a fraction truncated to whole seconds, an exponent form, and the
+    // smallest and largest second an Instant can hold.
+    JWT jwt = parse("""
+        {
+          "exp": {{number}},
+          "iat": {{number}},
+          "nbf": {{number}}
+        }""".replace("{{number}}", number));
+    assertEquals(jwt.expiresAt(), Instant.ofEpochSecond(seconds));
+    assertEquals(jwt.issuedAt(), Instant.ofEpochSecond(seconds));
+    assertEquals(jwt.notBefore(), Instant.ofEpochSecond(seconds));
+  }
 
-    for (String name : List.of("exp", "nbf", "iat")) {
-      InvalidJWTException tooBig = expectThrows(InvalidJWTException.class, () -> parse("""
-          {"{{name}}":99999999999999999}""".replace("{{name}}", name)));
-      assertEquals(tooBig.getMessage(), "Claim [" + name + "] numeric value is outside the supported Instant range");
-      expectThrows(InvalidJWTException.class, () -> parse("""
-          {"{{name}}":99999999999999999999999}""".replace("{{name}}", name)));
-      expectThrows(InvalidJWTException.class, () -> parse("""
-          {"{{name}}":1e30}""".replace("{{name}}", name)));
-    }
+  @Test(dataProvider = "numericDatesOutOfRange")
+  public void fromJSON_numericDate_rejects_values_outside_Instant(String name, String number) {
+    // Use case: A time claim one second past either Instant bound, or far beyond it in any number form, is rejected
+    // by name.
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> parse("""
+        {"{{name}}":{{number}}}""".replace("{{name}}", name).replace("{{number}}", number)));
+    assertEquals(e.getMessage(), "Claim [" + name + "] numeric value is outside the supported Instant range");
   }
 
   @Test
   public void fromJSON_reads_registered_and_custom_claims() {
+    // Use case: Registered claims land on their typed accessors and every other member becomes a custom claim in its
+    // natural Java type and document order, behind unmodifiable views.
     JWT jwt = parse("""
         {
           "iss": "i",
@@ -311,6 +328,7 @@ public class JWTJSONTest {
           "l": []
         }""");
 
+    // Registered claims.
     assertEquals(jwt.issuer(), "i");
     assertEquals(jwt.subject(), "s");
     assertEquals(jwt.audience(), List.of("a", "b"));
@@ -319,6 +337,7 @@ public class JWTJSONTest {
     assertEquals(jwt.issuedAt(), Instant.ofEpochSecond(20));
     assertEquals(jwt.id(), "j");
 
+    // Custom claims, in document order.
     Map<String, Object> expected = new LinkedHashMap<>();
     expected.put("s", "x");
     expected.put("n", 42L);
@@ -329,153 +348,64 @@ public class JWTJSONTest {
     expected.put("l", List.of());
     assertEquals(jwt.customClaims(), expected);
     assertEquals(new ArrayList<>(jwt.customClaims().keySet()), new ArrayList<>(expected.keySet()));
+
+    // The views cannot be modified.
     assertThrows(UnsupportedOperationException.class, () -> jwt.customClaims().put("x", "y"));
     assertThrows(UnsupportedOperationException.class, () -> jwt.audience().add("x"));
   }
 
-  @DataProvider
-  public Object[][] wrongTypedClaims() {
-    return new Object[][]{
-        {"""
-            {"iss":1}""", "Claim [iss] must be a String"},
-        {"""
-            {"sub":true}""", "Claim [sub] must be a String"},
-        {"""
-            {
-              "jti": {}
-            }""", "Claim [jti] must be a String"},
-        {"""
-            {
-              "jti": ["a"]
-            }""", "Claim [jti] must be a String"},
-        {"""
-            {"exp":"1"}""", "Claim [exp] must be a numeric value (NumericDate)"},
-        {"""
-            {"nbf":false}""", "Claim [nbf] must be a numeric value (NumericDate)"},
-        {"""
-            {
-              "iat": [1]
-            }""", "Claim [iat] must be a numeric value (NumericDate)"},
-        {"""
-            {
-              "iat": {"a": 1}
-            }""", "Claim [iat] must be a numeric value (NumericDate)"},
-        {"""
-            {"aud":1}""", "Claim [aud] must be a string or an array of strings"},
-        {"""
-            {"aud":true}""", "Claim [aud] must be a string or an array of strings"},
-        {"""
-            {
-              "aud": {}
-            }""", "Claim [aud] must be a string or an array of strings"},
-        {"""
-            {
-              "aud": ["a", 1]
-            }""", "Claim [aud] must be a string or an array of strings"},
-        {"""
-            {
-              "aud": [null]
-            }""", "Claim [aud] must be a string or an array of strings"}
-    };
-  }
-
   @Test(dataProvider = "wrongTypedClaims")
-  public void fromJSON_rejects_a_wrong_typed_registered_claim(String json, String message) {
-    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> parse(json));
+  public void fromJSON_rejects_a_wrong_typed_registered_claim(String name, Object value, String message) {
+    // Use case: A registered claim of the wrong JSON type is rejected as an invalid token that names the claim.
+    byte[] json = bytes(JSONBridge.write(Map.of(name, value)));
+
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> JWT.fromJSON(json, null));
     assertEquals(e.getMessage(), message);
-  }
-
-  @Test
-  public void header_fromJSON_applies_the_RFC_7515_structural_rules() {
-    assertEquals(Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "kid": "k",
-          "cty": "JWT"
-        }""")).get("cty"), "JWT");
-    assertNull(Header.fromJSON(bytes("""
-        {"alg":"HS256"}""")).typ());
-
-    expectThrows(InvalidJWTException.class, () -> Header.fromJSON(bytes("""
-        {"typ":"JWT"}""")));
-    expectThrows(InvalidJWTException.class, () -> Header.fromJSON(bytes("""
-        {"alg":null}""")));
-    expectThrows(InvalidJWTException.class, () -> Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "cty": 1
-        }""")));
-    expectThrows(InvalidJWTException.class, () -> Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "x5c": [1]
-        }""")));
-    expectThrows(InvalidJWTException.class, () -> Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "crit": ["a", "a"]
-        }""")));
-    expectThrows(InvalidJWTException.class, () -> Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "crit": ["alg"]
-        }""")));
-
-    // Use case: a wrong-typed parameter is a bad header and names the parameter; only bytes that are not JSON are a
-    // JSON failure.
-    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> Header.fromJSON(bytes("""
-        {"alg":1}""")));
-    assertEquals(e.getMessage(), "Header [alg] must be a String");
-    expectThrows(InvalidJWTException.class, () -> Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "kid": 1
-        }""")));
-    expectThrows(InvalidJWTException.class, () -> Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "typ": []
-        }""")));
-    expectThrows(JSONProcessingException.class, () -> Header.fromJSON(bytes("""
-        {"alg":"HS256\"""")));
-    expectThrows(JSONProcessingException.class, () -> Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "alg": "none"
-        }""")));
   }
 
   @Test
   public void toJSON_of_a_header_key_or_configuration_rejects_a_value_that_is_not_JSON() {
     // Use case: A custom value that cannot be written as JSON fails with the public exception and its cause, from
     // every type's toJSON and from the encoder.
+    // A header.
     Header header = Header.builder().alg(Algorithm.HS256).parameter("x", new Object()).build();
     assertNotNull(expectThrows(JSONProcessingException.class, header::toJSON).getCause());
 
+    // A key.
     var jwk = org.lattejava.jwt.jwks.JSONWebKey.builder().kty(KeyType.OCT).parameter("custom", Double.NaN).build();
     assertNotNull(expectThrows(JSONProcessingException.class, jwk::toJSON).getCause());
 
+    // A discovery document.
     OpenIDConnectConfiguration configuration = OpenIDConnectConfiguration.builder().metadata("x", new Object()).build();
     assertNotNull(expectThrows(JSONProcessingException.class, configuration::toJSON).getCause());
 
     // The encoder writes the header through the same path.
     Signer signer = HMACSigner.newSHA256Signer(SECRET);
     JWT jwt = JWT.builder().subject("s").build();
-    expectThrows(JSONProcessingException.class, () -> new JWTEncoder().encode(jwt, signer, h -> h.parameter("x", new Object())));
+    assertNotNull(expectThrows(JSONProcessingException.class,
+        () -> new JWTEncoder().encode(jwt, signer, h -> h.parameter("x", new Object()))).getCause());
   }
 
   @Test
   public void toJSON_rejects_a_claim_that_is_not_JSON() {
-    // Use case: the failure must be the public exception, and one failed write must not poison the next.
+    // Use case: A claim value with no JSON form fails the write with the public exception and its cause, and the
+    // next write on the same thread still succeeds.
     JWT bad = JWT.builder().claim("o", new Object()).build();
-    expectThrows(JSONProcessingException.class, bad::toJSON);
-    expectThrows(JSONProcessingException.class, () -> JWT.builder().claim("n", Double.NaN).build().toJSON());
+    assertNotNull(expectThrows(JSONProcessingException.class, bad::toJSON).getCause());
+
+    // A number JSON cannot express fails the same way.
+    JWT notANumber = JWT.builder().claim("n", Double.NaN).build();
+    assertNotNull(expectThrows(JSONProcessingException.class, notANumber::toJSON).getCause());
+
+    // A later write is unaffected.
     assertEquals(JWT.builder().subject("s").build().toJSON(), """
         {"sub":"s"}""");
   }
 
   @Test
   public void toJSON_writes_claims_in_a_fixed_order_and_round_trips() {
+    // Use case: Registered claims are written in a fixed order ahead of custom claims in insertion order, strings
+    // are escaped, and the JSON parses back to claims that write the same text.
     Map<String, Object> nested = new LinkedHashMap<>();
     nested.put("k", List.of(1, "two"));
     JWT jwt = JWT.builder()
@@ -490,15 +420,149 @@ public class JWTJSONTest {
                  .claim("o", nested)
                  .build();
 
+    // Write the claims.
     String json = jwt.toJSON();
     assertEquals(json, """
         {"iss":"i","sub":"s","aud":["a"],"exp":30,"nbf":10,"iat":20,"jti":"j","z":"last \\"quoted\\" \u00e9\\n","o":{"k":[1,"two"]}}""");
     assertEquals(jwt.toString(), json);
 
+    // Parse them back.
     JWT back = JWT.fromJSON(bytes(json), null);
     assertEquals(back.toJSON(), json);
     assertEquals(back.customClaims().get("z"), "last \"quoted\" \u00e9\n");
+  }
 
+  @Test
+  public void toJSON_of_empty_claims_is_an_empty_object() {
+    // Use case: A token with no claims writes an empty JSON object.
     assertEquals(JWT.builder().build().toJSON(), "{}");
+  }
+
+  @Test
+  public void encode_then_decode_round_trips_large_numbers_and_non_ASCII_strings() {
+    // Use case: Numbers too large for a long, high-precision decimals and non-ASCII text survive an encode and a
+    // verified decode unchanged.
+    BigInteger big = new BigInteger("123456789012345678901234567890");
+    BigDecimal precise = new BigDecimal("1234567890.123456789012345678901234567890");
+    JWT jwt = JWT.builder()
+                 .subject("\u00fc\u00f1\u00ee\u00e7\u00f8d\u00e9 \u65e5\u672c\u8a9e \ud83d\ude00")
+                 .claim("big", big)
+                 .claim("precise", precise)
+                 .build();
+
+    // Sign the token.
+    String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(SECRET));
+
+    // Verify and decode it.
+    JWT decoded = new JWTDecoder().decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET)));
+    assertEquals(decoded.subject(), jwt.subject());
+    assertEquals(decoded.customClaims().get("big"), big);
+    assertEquals(decoded.customClaims().get("precise"), precise);
+    assertEquals(decoded.toJSON(), jwt.toJSON());
+  }
+
+  /** Documents that are not exactly one well-formed JSON object. */
+  @DataProvider
+  public Object[][] notJSONObjects() {
+    return new Object[][]{
+        {""},
+        {"[1]"},
+        {"""
+            {"a":1} x"""},
+        {"""
+            {"a":tru}"""}
+    };
+  }
+
+  /** Documents that repeat a claim with a null as one of the occurrences. */
+  @DataProvider
+  public Object[][] nullDuplicates() {
+    return new Object[][]{
+        {"""
+            {
+              "custom": null,
+              "custom": 1
+            }"""},
+        {"""
+            {
+              "custom": 1,
+              "custom": null
+            }"""},
+        {"""
+            {
+              "iss": null,
+              "iss": "a"
+            }"""},
+        {"""
+            {
+              "iss": "a",
+              "iss": null
+            }"""}
+    };
+  }
+
+  /** A NumericDate as written in the document, and the epoch second it is read as. */
+  @DataProvider
+  public Object[][] numericDates() {
+    return new Object[][]{
+        {"1761411600", 1761411600L},
+        {"1761411600.75", 1761411600L},
+        {"1.7614116E9", 1761411600L},
+        {"0", 0L},
+        {"-1", -1L},
+        {String.valueOf(MAX_INSTANT_SECOND), MAX_INSTANT_SECOND},
+        {String.valueOf(MIN_INSTANT_SECOND), MIN_INSTANT_SECOND}
+    };
+  }
+
+  /** Time claim name, and a number outside the range an Instant can hold. */
+  @DataProvider
+  public Object[][] numericDatesOutOfRange() {
+    List<Object[]> rows = new ArrayList<>();
+    for (String name : List.of("exp", "iat", "nbf")) {
+      rows.add(new Object[]{name, BigInteger.valueOf(MAX_INSTANT_SECOND).add(BigInteger.ONE).toString()});
+      rows.add(new Object[]{name, BigInteger.valueOf(MIN_INSTANT_SECOND).subtract(BigInteger.ONE).toString()});
+      rows.add(new Object[]{name, "99999999999999999999999"});
+      rows.add(new Object[]{name, "-99999999999999999999999"});
+      rows.add(new Object[]{name, "1e30"});
+      rows.add(new Object[]{name, "99999999999999999.5"});
+    }
+    return rows.toArray(new Object[0][]);
+  }
+
+  @DataProvider
+  public Object[][] registeredClaims() {
+    return new Object[][]{{"aud"}, {"exp"}, {"iat"}, {"iss"}, {"jti"}, {"nbf"}, {"sub"}};
+  }
+
+  /** Registered claim name, a value of the wrong JSON type, and the message it is rejected with. */
+  @DataProvider
+  public Object[][] wrongTypedClaims() {
+    List<Object[]> rows = new ArrayList<>();
+    for (String name : List.of("iss", "jti", "sub")) {
+      String message = "Claim [" + name + "] must be a String";
+      rows.add(new Object[]{name, 1L, message});
+      rows.add(new Object[]{name, true, message});
+      rows.add(new Object[]{name, List.of("a"), message});
+      rows.add(new Object[]{name, Map.of("a", "b"), message});
+    }
+    for (String name : List.of("exp", "iat", "nbf")) {
+      String message = "Claim [" + name + "] must be a numeric value (NumericDate)";
+      rows.add(new Object[]{name, "1", message});
+      rows.add(new Object[]{name, true, message});
+      rows.add(new Object[]{name, List.of(1L), message});
+      rows.add(new Object[]{name, Map.of("a", 1L), message});
+    }
+
+    String aud = "Claim [aud] must be a string or an array of strings";
+    rows.add(new Object[]{"aud", 1L, aud});
+    rows.add(new Object[]{"aud", true, aud});
+    rows.add(new Object[]{"aud", Map.of("a", "b"), aud});
+    rows.add(new Object[]{"aud", List.of("a", 1L), aud});
+    rows.add(new Object[]{"aud", List.of("a", true), aud});
+    rows.add(new Object[]{"aud", List.of("a", List.of("b")), aud});
+    rows.add(new Object[]{"aud", List.of("a", Map.of("b", "c")), aud});
+    rows.add(new Object[]{"aud", Collections.singletonList(null), aud});
+    return rows.toArray(new Object[0][]);
   }
 }

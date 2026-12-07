@@ -249,17 +249,21 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
   // --- Package-private static methods (test-visible) ---
 
   /**
-   * Exponential backoff, computed in long ms to avoid integer overflow at high consecutive-failure counts. Returns
-   * {@code min(refreshInterval, minRefreshInterval * 2^(consecutiveFailures-1))}.
+   * Exponential backoff. Returns {@code min(refreshInterval, minRefreshInterval * 2^(consecutiveFailures-1))}, and
+   * stays at {@code refreshInterval} for any higher failure count.
    */
   static Duration backoff(int consecutiveFailures, Duration minRefreshInterval, Duration refreshInterval) {
     if (consecutiveFailures <= 0) return Duration.ZERO;
     long minMs = minRefreshInterval.toMillis();
     long capMs = refreshInterval.toMillis();
-    int shift = Math.min(consecutiveFailures - 1, 62);
-    long ms = Math.min(capMs, minMs * (1L << shift));
-    if (ms < 0 || ms > capMs) ms = capMs;
-    return Duration.ofMillis(ms);
+
+    // Double one step at a time and stop at the cap, so the product never gets large enough to overflow.
+    long ms = minMs;
+    for (int i = 1; i < consecutiveFailures && ms < capMs; i++) {
+      ms = ms > capMs / 2 ? capMs : ms * 2;
+    }
+
+    return Duration.ofMillis(Math.min(ms, capMs));
   }
 
   /**

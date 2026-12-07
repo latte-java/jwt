@@ -13,6 +13,7 @@ import java.security.cert.*;
 import java.security.spec.*;
 import java.time.*;
 import java.time.temporal.*;
+import java.util.function.*;
 
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.pem.*;
@@ -54,12 +55,25 @@ public class X509BuilderTest extends BaseJWTTest {
     } else if (name.equals("Ed448")) {
       return KeyPairGenerator.getInstance("Ed448").generateKeyPair();
     }
-    throw new IllegalArgumentException("Unsupported algorithm: " + name);
+    throw new IllegalArgumentException("Unsupported algorithm [" + name + "]");
+  }
+
+  /** A builder with every required value set, self-signed with the given key pair. */
+  private static X509.Builder complete(KeyPair kp, Algorithm algorithm) {
+    Instant now = Instant.parse("2024-01-01T00:00:00Z");
+    return X509.builder()
+               .serialNumber(BigInteger.ONE)
+               .issuer("CN=A")
+               .subject("CN=B")
+               .validity(now, now.plus(30, ChronoUnit.DAYS))
+               .publicKey(kp.getPublic())
+               .signingKey(kp.getPrivate())
+               .signatureAlgorithm(algorithm);
   }
 
   @Test
   public void invalidValidity_rejected() throws Exception {
-    // Use case: validity with notBefore > notAfter is rejected at build time.
+    // Use case: A validity period that ends before it starts is rejected when the certificate is built.
     KeyPair kp = generateKeyPair(Algorithm.RS256);
     Instant t = Instant.parse("2024-01-01T00:00:00Z");
     X509.Builder b = X509.builder()
@@ -70,12 +84,34 @@ public class X509BuilderTest extends BaseJWTTest {
                          .publicKey(kp.getPublic())
                          .signingKey(kp.getPrivate())
                          .signatureAlgorithm(Algorithm.RS256);
-    assertThrows(IllegalStateException.class, b::build);
+    IllegalStateException e = expectThrows(IllegalStateException.class, b::build);
+    assertEquals(e.getMessage(), "Expected notBefore [2024-01-02T00:00:00Z] not after notAfter [2024-01-01T00:00:00Z]");
+  }
+
+  @Test(dataProvider = "malformedDistinguishedNames")
+  public void malformedDistinguishedName_rejected(String dn, String message) throws Exception {
+    // Use case: A distinguished name with a malformed segment or an unsupported attribute is rejected when the
+    // certificate is built, with a message naming the offending part.
+    KeyPair kp = generateKeyPair(Algorithm.ES256);
+    X509.Builder b = complete(kp, Algorithm.ES256).subject(dn);
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, b::build);
+    assertEquals(e.getMessage(), message);
+  }
+
+  /** A distinguished name that cannot be encoded and the message it is rejected with. */
+  @DataProvider(name = "malformedDistinguishedNames")
+  public Object[][] malformedDistinguishedNames() {
+    return new Object[][]{
+        {"no-equals-sign", "Malformed RDN segment [no-equals-sign]"},
+        {"=value", "Malformed RDN segment [=value]"},
+        {"CN=A,broken", "Malformed RDN segment [broken]"},
+        {"UID=A", "Unsupported DN attribute [UID]"}
+    };
   }
 
   @Test
   public void missingPublicKey_rejected() throws Exception {
-    // Use case: missing public key is rejected.
+    // Use case: A builder with no public key is rejected when the certificate is built.
     KeyPair kp = generateKeyPair(Algorithm.RS256);
     Instant now = Instant.parse("2024-01-01T00:00:00Z");
     X509.Builder b = X509.builder()
@@ -85,12 +121,13 @@ public class X509BuilderTest extends BaseJWTTest {
                          .validity(now, now.plus(30, ChronoUnit.DAYS))
                          .signingKey(kp.getPrivate())
                          .signatureAlgorithm(Algorithm.RS256);
-    assertThrows(IllegalStateException.class, b::build);
+    IllegalStateException e = expectThrows(IllegalStateException.class, b::build);
+    assertEquals(e.getMessage(), "X509.Builder requires [publicKey]");
   }
 
   @Test
   public void missingSerial_rejected() throws Exception {
-    // Use case: missing serial number is rejected.
+    // Use case: A builder with no serial number is rejected when the certificate is built.
     KeyPair kp = generateKeyPair(Algorithm.RS256);
     Instant now = Instant.parse("2024-01-01T00:00:00Z");
     X509.Builder b = X509.builder()
@@ -100,12 +137,13 @@ public class X509BuilderTest extends BaseJWTTest {
                          .publicKey(kp.getPublic())
                          .signingKey(kp.getPrivate())
                          .signatureAlgorithm(Algorithm.RS256);
-    assertThrows(IllegalStateException.class, b::build);
+    IllegalStateException e = expectThrows(IllegalStateException.class, b::build);
+    assertEquals(e.getMessage(), "X509.Builder requires [serialNumber]");
   }
 
   @Test
   public void missingSubject_rejected() throws Exception {
-    // Use case: missing subject is rejected.
+    // Use case: A builder with no subject is rejected when the certificate is built.
     KeyPair kp = generateKeyPair(Algorithm.RS256);
     Instant now = Instant.parse("2024-01-01T00:00:00Z");
     X509.Builder b = X509.builder()
@@ -115,12 +153,55 @@ public class X509BuilderTest extends BaseJWTTest {
                          .publicKey(kp.getPublic())
                          .signingKey(kp.getPrivate())
                          .signatureAlgorithm(Algorithm.RS256);
-    assertThrows(IllegalStateException.class, b::build);
+    IllegalStateException e = expectThrows(IllegalStateException.class, b::build);
+    assertEquals(e.getMessage(), "X509.Builder requires [subject]");
+  }
+
+  @Test(dataProvider = "otherRequiredFields")
+  public void missingRequiredField_rejected(String field, Consumer<X509.Builder> clear) throws Exception {
+    // Use case: A builder missing any other required value is rejected when the certificate is built, with a message
+    // naming the value.
+    X509.Builder b = complete(generateKeyPair(Algorithm.ES256), Algorithm.ES256);
+    clear.accept(b);
+    IllegalStateException e = expectThrows(IllegalStateException.class, b::build);
+    assertEquals(e.getMessage(), "X509.Builder requires [" + field + "]");
+  }
+
+  /** The name a missing value is reported under, and a change that removes the value from a complete builder. */
+  @DataProvider(name = "otherRequiredFields")
+  public Object[][] otherRequiredFields() {
+    Instant now = Instant.parse("2024-01-01T00:00:00Z");
+    Consumer<X509.Builder> issuer = b -> b.issuer(null);
+    Consumer<X509.Builder> signingKey = b -> b.signingKey(null);
+    Consumer<X509.Builder> notAfter = b -> b.validity(now, null);
+    Consumer<X509.Builder> notBefore = b -> b.validity(null, now);
+    return new Object[][]{
+        {"issuer", issuer},
+        {"signingKey", signingKey},
+        {"validity", notAfter},
+        {"validity", notBefore}
+    };
+  }
+
+  @Test
+  public void missingSignatureAlgorithm_rejected() throws Exception {
+    // Use case: A builder with no signature algorithm is rejected when the certificate is built.
+    KeyPair kp = generateKeyPair(Algorithm.ES256);
+    Instant now = Instant.parse("2024-01-01T00:00:00Z");
+    X509.Builder b = X509.builder()
+                         .serialNumber(BigInteger.ONE)
+                         .issuer("CN=A")
+                         .subject("CN=B")
+                         .validity(now, now.plus(30, ChronoUnit.DAYS))
+                         .publicKey(kp.getPublic())
+                         .signingKey(kp.getPrivate());
+    IllegalStateException e = expectThrows(IllegalStateException.class, b::build);
+    assertEquals(e.getMessage(), "X509.Builder requires [signatureAlgorithm]");
   }
 
   @Test
   public void pem_roundTrip() throws Exception {
-    // Use case: a built certificate round-trips through PEM encoding and decoding.
+    // Use case: A built certificate encoded to PEM and decoded again equals the original.
     KeyPair kp = generateKeyPair(Algorithm.ES256);
     Instant now = Instant.parse("2024-01-01T00:00:00Z");
     X509Certificate cert = X509.builder()
@@ -134,19 +215,18 @@ public class X509BuilderTest extends BaseJWTTest {
                                .build();
     String pem = new org.lattejava.jwt.internal.pem.PEMEncoder().encode(cert);
 
-    assertTrue(pem.contains("-----BEGIN CERTIFICATE-----"));
-    assertTrue(pem.contains("-----END CERTIFICATE-----"));
+    assertTrue(pem.startsWith("-----BEGIN CERTIFICATE-----"));
+    assertTrue(pem.endsWith("-----END CERTIFICATE-----"));
 
     PEM decoded = new org.lattejava.jwt.internal.pem.PEMDecoder().decode(pem);
-    assertNotNull(decoded.certificate);
+    assertEquals(decoded.certificate, cert);
     assertEquals(((X509Certificate) decoded.certificate).getSerialNumber(), BigInteger.valueOf(99));
   }
 
   @Test(dataProvider = "signatureAlgorithms")
   public void roundTrip_perAlgorithm(Algorithm algorithm) throws Exception {
-    // Use case: For each supported signature algorithm, X509.builder() produces a
-    // certificate that round-trips through CertificateFactory and preserves subject,
-    // issuer, validity, serial, and public key.
+    // Use case: A certificate built with each supported signature algorithm parses back with every value it was given
+    // and verifies against its own public key.
     KeyPair kp = generateKeyPair(algorithm);
     Instant notBefore = Instant.parse("2024-01-01T00:00:00Z");
     Instant notAfter = notBefore.plus(365, ChronoUnit.DAYS);
@@ -164,7 +244,7 @@ public class X509BuilderTest extends BaseJWTTest {
 
     assertNotNull(cert);
 
-    // Round-trip via CertificateFactory using the encoded form.
+    // Parse the encoded certificate back.
     CertificateFactory cf = CertificateFactory.getInstance("X.509");
     X509Certificate parsed = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(cert.getEncoded()));
 
@@ -175,7 +255,7 @@ public class X509BuilderTest extends BaseJWTTest {
     assertEquals(parsed.getNotAfter().toInstant(), notAfter);
     assertEquals(parsed.getPublicKey(), kp.getPublic());
 
-    // Self-signed: verify the cert against its own public key.
+    // Verify the self-signed certificate against its own public key.
     parsed.verify(kp.getPublic());
   }
 
@@ -189,11 +269,20 @@ public class X509BuilderTest extends BaseJWTTest {
     };
   }
 
-  // ---- Helpers ----
+  @Test
+  public void unsupportedSignatureAlgorithm_rejected() {
+    // Use case: An algorithm that cannot sign a certificate is rejected when it is set, and a null one is rejected too.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> X509.builder().signatureAlgorithm(Algorithm.HS256));
+    assertEquals(e.getMessage(), "Unsupported signature algorithm for X.509 [HS256]");
+
+    NullPointerException npe = expectThrows(NullPointerException.class, () -> X509.builder().signatureAlgorithm(null));
+    assertEquals(npe.getMessage(), "algorithm");
+  }
 
   @Test
   public void validity_acrossBoundary() throws Exception {
-    // Use case: validity beyond the 2050 boundary uses GeneralizedTime for notAfter (RFC 5280 §4.1.2.5).
+    // Use case: A validity period that starts before and ends after the year where the time encoding changes keeps
+    // both instants.
     KeyPair kp = generateKeyPair(Algorithm.ES256);
     Instant notBefore = Instant.parse("2049-12-31T00:00:00Z"); // UTCTime
     Instant notAfter = Instant.parse("2050-06-01T00:00:00Z"); // GeneralizedTime
@@ -210,5 +299,17 @@ public class X509BuilderTest extends BaseJWTTest {
 
     assertEquals(cert.getNotBefore().toInstant(), notBefore);
     assertEquals(cert.getNotAfter().toInstant(), notAfter);
+  }
+
+  @Test
+  public void validity_ofASingleInstant_accepted() throws Exception {
+    // Use case: A validity period that starts and ends at the same instant is accepted.
+    KeyPair kp = generateKeyPair(Algorithm.ES256);
+    Instant instant = Instant.parse("2024-01-01T00:00:00Z");
+
+    X509Certificate cert = complete(kp, Algorithm.ES256).validity(instant, instant).build();
+
+    assertEquals(cert.getNotBefore().toInstant(), instant);
+    assertEquals(cert.getNotAfter().toInstant(), instant);
   }
 }
