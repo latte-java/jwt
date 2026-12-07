@@ -57,6 +57,18 @@ public class DerInputStreamTest {
   }
 
   @Test
+  public void copy_doesNotMoveCursor() throws Exception {
+    // Use case: toByteArray, equals, and hashCode read a copy of the bytes, so they do not disturb a parse in progress
+    DerInputStream stream = new DerInputStream(HexFormat.of().parseHex("020105020106"));
+    assertEquals(stream.readDerValue().getBigInteger().intValue(), 5);
+    assertEquals(stream.toByteArray(), HexFormat.of().parseHex("020105020106"));
+    assertEquals(stream.hashCode(), new DerInputStream(HexFormat.of().parseHex("020105020106")).hashCode());
+    assertEquals(stream, new DerInputStream(HexFormat.of().parseHex("020105020106")));
+    assertEquals(stream.readDerValue().getBigInteger().intValue(), 6);
+    assertEquals(stream.data.available(), 0);
+  }
+
+  @Test
   public void ec_private_key_notEncapsulated() throws Exception {
     // These keys are not yet encapsulated in a PKCS#8 PEM
     List<String> files = Arrays.asList(
@@ -102,11 +114,11 @@ public class DerInputStreamTest {
 
       // Curve OID
       if (i == 0) {
-        assertEquals(sequence[2].getOID().decode(), ObjectIdentifier.ECDSA_P256);
+        assertEquals(new DerInputStream(sequence[2]).getOID().decode(), ObjectIdentifier.ECDSA_P256);
       } else if (i == 1) {
-        assertEquals(sequence[2].getOID().decode(), ObjectIdentifier.ECDSA_P384);
+        assertEquals(new DerInputStream(sequence[2]).getOID().decode(), ObjectIdentifier.ECDSA_P384);
       } else {
-        assertEquals(sequence[2].getOID().decode(), ObjectIdentifier.ECDSA_P521);
+        assertEquals(new DerInputStream(sequence[2]).getOID().decode(), ObjectIdentifier.ECDSA_P521);
       }
     }
   }
@@ -220,6 +232,42 @@ public class DerInputStreamTest {
     assertEquals(sequence[1].tag.value, Tag.BitString);
     assertEquals(sequence[1].getBitString().length(), 1064);
     assertEquals(sequence[1].getBitString(), "00000100000000000000010010001010101101001101011001100111111110110000010010000111111001100000001111101000100100110001110100010010010001110110010001111101101011101001101111111100000110110011011111111100101001100110010010010100001001111100011101000001101111101011101100010010001011010010001011111110100111010010001100101101010000000010111001100101101100100110100000010011001010101001110010011101111100101001110111010110011001000101100100100111110111000001100100010100100000011000001111101011001101110001101011010001111100010110011100110010000000011110100001011011001100011000011111011100010001001010111100010001011111011110000111000110110110010111000111110010010110001100110100001111101110000100010101010110011100001010000001110111111001001101110000010111100001011100011110111101100110011110001101110010100011101100100000001001000000011001001111000001011010000010011111010001111101000101101010000011011001101011001111000010011100111000000000010001101001110000111101010100001101100110100101011000101100011001111110100011110111110000000111100110110001101110111110001100");
+  }
+
+  @DataProvider(name = "malformed")
+  public Object[][] malformed() {
+    return new Object[][]{
+        {"empty input", ""},
+        {"tag only", "30"},
+        {"long-form length with no length bytes", "3082"},
+        {"long-form length cut short", "308201"},
+        {"length longer than the data", "30050201"},
+        {"indefinite length", "30800000"},
+        {"five length bytes", "30850000000001"},
+        {"negative four-byte length", "308480000000"},
+        {"long form for a short length", "308103020105"},
+        {"inner tag only", "300102"},
+        {"inner length longer than the data", "3003020501"},
+        {"inner long-form length cut short", "3003048201"},
+        {"inner length of 2 GB", "300604847FFFFFFF"},
+        {"inner length of 1 GB", "3006048440000000"},
+        {"high-tag-number form", "30041F810000"},
+    };
+  }
+
+  @Test(dataProvider = "malformed")
+  public void malformed_rejected(String description, String hex) {
+    // Use case: every length is checked against the bytes that remain before anything is allocated, so truncated or
+    // oversized lengths fail with DerDecodingException instead of padding with 0xFF or allocating gigabytes
+    byte[] bytes = HexFormat.of().parseHex(hex);
+    assertThrows(description, DerDecodingException.class, () -> new DerInputStream(bytes).getSequence());
+  }
+
+  @Test
+  public void readDerValue_empty_rejected() {
+    // Use case: reading a value from an empty stream fails instead of producing a value with tag -1
+    assertThrows(DerDecodingException.class, () -> new DerInputStream(new byte[0]).readDerValue());
+    assertThrows(DerDecodingException.class, () -> new DerInputStream(new byte[0]).getOID());
   }
 
   @Test

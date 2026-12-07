@@ -18,8 +18,10 @@ jobs:
         run: |
           curl -fsSL https://lattejava.org/javaenv/install | bash
           curl -fsSL https://lattejava.org/cli/install | bash
-          ~/.local/bin/javaenv install 21
-          ~/.local/bin/javaenv install 25
+          # Pinned: Adoptium's current builds are respins (21.0.13.1+2, 25.0.5.1+2), and javaenv resolves a bare major
+          # version to the build without the respin number, which has no binary and returns 404.
+          ~/.local/bin/javaenv install 21.0.13.1+2
+          ~/.local/bin/javaenv install 25.0.5.1+2
           cat <<EOF > ~/.config/latte/config.properties
           latteRepositoryS3AccessKeyID=fake
           latteRepositoryS3SecretAccessKey=fakse

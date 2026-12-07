@@ -22,6 +22,7 @@ import java.security.*;
 import java.security.cert.*;
 import java.security.cert.Certificate;
 import java.security.interfaces.*;
+import java.security.spec.*;
 import java.util.*;
 
 import org.lattejava.jwt.*;
@@ -87,24 +88,20 @@ class JSONWebKeyConverter {
     if (privateKey instanceof ECPrivateKey ecPrivateKey) {
       String crv = getCurveOID(privateKey);
       b.crv(crv);
-      if (crv != null) {
-        switch (crv) {
-          case "P-256":
-            b.alg(Algorithm.ES256);
-            break;
-          case "P-384":
-            b.alg(Algorithm.ES384);
-            break;
-          case "P-521":
-            b.alg(Algorithm.ES512);
-            break;
-        }
-      }
+      b.alg(algorithmForCurve(crv));
 
       int byteLength = getCoordinateLength(ecPrivateKey);
       b.d(base64EncodeUint(ecPrivateKey.getS(), byteLength));
-      b.x(base64EncodeUint(ecPrivateKey.getParams().getGenerator().getAffineX(), byteLength));
-      b.y(base64EncodeUint(ecPrivateKey.getParams().getGenerator().getAffineY(), byteLength));
+      // RFC 7518 §6.2.2: an EC private JWK also carries the public point, which the JCA cannot read from a private key
+      ECPoint publicPoint;
+      try {
+        publicPoint = ECPublicPoint.derive(ecPrivateKey);
+      } catch (IllegalArgumentException e) {
+        throw new JSONWebKeyException("Failed to derive the EC public key for curve [" + crv + "]", e);
+      }
+
+      b.x(base64EncodeUint(publicPoint.getAffineX(), byteLength));
+      b.y(base64EncodeUint(publicPoint.getAffineY(), byteLength));
     } else if (privateKey instanceof EdECPrivateKey edPrivateKey) {
       String crv = getCurveOID(edPrivateKey);
       b.crv(crv);
@@ -139,16 +136,10 @@ class JSONWebKeyConverter {
       b.n(base64EncodeUint(rsaPublicKey.getModulus()));
     } else if (kty == KeyType.EC) {
       ECPublicKey ecPublicKey = (ECPublicKey) publicKey;
-      b.crv(getCurveOID(ecPublicKey));
-
-      int length = KeyUtils.getKeyLength(publicKey);
-      if (length == 256) {
-        b.alg(Algorithm.ES256);
-      } else if (length == 384) {
-        b.alg(Algorithm.ES384);
-      } else if (length == 521) {
-        b.alg(Algorithm.ES512);
-      }
+      // The curve, not the key length, selects the algorithm: secp256k1 is also a 256-bit curve but is ES256K.
+      String crv = getCurveOID(ecPublicKey);
+      b.crv(crv);
+      b.alg(algorithmForCurve(crv));
 
       int byteLength = getCoordinateLength(ecPublicKey);
       b.x(base64EncodeUint(ecPublicKey.getW().getAffineX(), byteLength));
@@ -178,12 +169,18 @@ class JSONWebKeyConverter {
    */
   JSONWebKey build(Certificate certificate) {
     Objects.requireNonNull(certificate);
-    JSONWebKey base = build(certificate.getPublicKey());
+    // A provider that serves the certificate but does not support the subject key's algorithm returns null here
+    PublicKey publicKey = certificate.getPublicKey();
+    if (publicKey == null) {
+      throw new JSONWebKeyException("Unable to read the certificate's public key, the provider may not support its algorithm");
+    }
+
+    JSONWebKey base = build(publicKey);
     if (!(certificate instanceof X509Certificate x509Certificate)) {
       return base;
     }
 
-    Algorithm alg = base.alg() != null ? base.alg() : determineKeyAlgorithm(x509Certificate);
+    Algorithm alg = base.alg() != null ? base.alg() : determineKeyAlgorithm(x509Certificate, base.kty());
 
     try {
       String encodedCertificate = new String(Base64.getEncoder().encode(certificate.getEncoded()));
@@ -208,20 +205,40 @@ class JSONWebKeyConverter {
     }
   }
 
-  private Algorithm determineKeyAlgorithm(X509Certificate x509Certificate) {
+  private Algorithm algorithmForCurve(String crv) {
+    if (crv == null) {
+      return null;
+    }
+
+    return switch (crv) {
+      case "P-256" -> Algorithm.ES256;
+      case "P-384" -> Algorithm.ES384;
+      case "P-521" -> Algorithm.ES512;
+      case "secp256k1" -> Algorithm.ES256K;
+      default -> null;
+    };
+  }
+
+  private Algorithm determineKeyAlgorithm(X509Certificate x509Certificate, KeyType kty) {
+    // The certificate's signature algorithm belongs to the issuer's key. It is only a hint for an RSA subject key, whose
+    // JWA algorithm cannot be read from the key itself, and it is used only when it names an RSA algorithm.
+    if (kty != KeyType.RSA) {
+      return null;
+    }
+
     String sigAlgName = x509Certificate.getSigAlgName();
     Algorithm result = Algorithm.fromName(sigAlgName);
     if (result != null) {
-      return result;
+      return isRSAFamily(result) ? result : null;
     }
 
     if ("RSASSA-PSS".equals(sigAlgName)) {
       byte[] encodedBytes = x509Certificate.getSigAlgParams();
       try {
-        String oid = new DerInputStream(new DerInputStream(encodedBytes)
-            .getSequence()[1].toByteArray())
-            .getSequence()[1]
-            .getOID().toString();
+        // RSASSA-PSS-params: the [1] maskGenAlgorithm holds SEQUENCE { mgf1 OID, SEQUENCE { hash OID } }
+        DerValue maskGenAlgorithm = new DerInputStream(encodedBytes).getSequence()[1];
+        DerValue maskGenHash = new DerInputStream(maskGenAlgorithm).getSequence()[1];
+        String oid = new DerInputStream(maskGenHash).getOID().toString();
 
         result = switch (oid) {
           case ObjectIdentifier.SHA256 -> Algorithm.PS256;
@@ -255,6 +272,13 @@ class JSONWebKeyConverter {
       case "EC" -> KeyType.EC;
       case "EdDSA", "Ed25519", "Ed448" -> KeyType.OKP;
       default -> null;
+    };
+  }
+
+  private boolean isRSAFamily(Algorithm algorithm) {
+    return switch (algorithm.name()) {
+      case "PS256", "PS384", "PS512", "RS256", "RS384", "RS512" -> true;
+      default -> false;
     };
   }
 }

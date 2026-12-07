@@ -91,23 +91,15 @@ public class KeyUtils {
    */
   public static ObjectIdentifier getCurveOID(Key key) throws IOException {
     DerValue[] sequence = new DerInputStream(key.getEncoded()).getSequence();
-    if (key instanceof PrivateKey) {
-      if (key instanceof EdECPrivateKey) {
-        return sequence[1].getOID();
-      }
-
-      // Read and discard the algorithm OID to advance the stream to the curve OID
-      sequence[1].getOID();
-      return sequence[1].getOID();
-    } else {
-      if (key instanceof EdECPublicKey) {
-        return sequence[0].getOID();
-      }
-
-      // Read and discard the algorithm OID to advance the stream to the curve OID
-      sequence[0].getOID();
-      return sequence[0].getOID();
+    // PKCS#8 puts the AlgorithmIdentifier after the version; SubjectPublicKeyInfo starts with it
+    DerInputStream algorithmIdentifier = new DerInputStream(sequence[key instanceof PrivateKey ? 1 : 0]);
+    ObjectIdentifier algorithmOID = algorithmIdentifier.getOID();
+    if (key instanceof EdECKey) {
+      return algorithmOID;
     }
+
+    // EC keys carry the curve OID as the AlgorithmIdentifier parameters
+    return algorithmIdentifier.getOID();
   }
 
   /**

@@ -1088,6 +1088,54 @@ public class JWKSTest extends BaseTest {
   }
 
   @Test
+  public void refresh_backToBack_eachFetches() throws Exception {
+    // Use case: a refresh() that starts as soon as the previous one returns runs its own fetch. The in-flight slot is
+    // cleared before the previous refresh completes, so the next caller is never handed that finished refresh. The window
+    // is a few instructions wide, so many instances refresh at once to make the scheduler land in it.
+    startHttpServer(server -> server
+        .listenOn(PORT)
+        .handleURI("/jwks.json")
+        .andReturn(new ExpectedResponse()
+            .with(r -> r.response = RSA_JWKS_BODY)
+            .with(r -> r.status = 200)
+            .with(r -> r.contentType = "application/json")));
+
+    int refreshes = 100;
+    int threadCount = Runtime.getRuntime().availableProcessors() * 2;
+    AtomicInteger skipped = new AtomicInteger();
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    List<Thread> threads = new ArrayList<>();
+    for (int i = 0; i < threadCount; i++) {
+      Thread thread = new Thread(() -> {
+        // Each instance counts its own fetches, the customizer runs once per JWKS request
+        AtomicInteger fetches = new AtomicInteger();
+        try (JWKS jwks = JWKS.fromJWKS("http://localhost:" + PORT + "/jwks.json")
+                             .httpConnectionCustomizer(connection -> fetches.incrementAndGet())
+                             .refreshTimeout(Duration.ofSeconds(30))
+                             .scheduledRefresh(false)
+                             .build()) {
+          for (int r = 0; r < refreshes; r++) {
+            jwks.refresh();
+          }
+
+          skipped.addAndGet(1 + refreshes - fetches.get());
+        } catch (Throwable t) {
+          failure.compareAndSet(null, t);
+        }
+      });
+      thread.start();
+      threads.add(thread);
+    }
+
+    for (Thread thread : threads) {
+      thread.join();
+    }
+
+    assertNull(failure.get());
+    assertEquals(skipped.get(), 0, "refresh() calls that returned without fetching");
+  }
+
+  @Test
   public void refresh_succeeds_updatesSnapshot() throws Exception {
     startHttpServer(server -> server
         .listenOn(PORT)

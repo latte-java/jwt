@@ -459,7 +459,8 @@ public final class JSONWebKey {
    * systems that still emit SHA-1 thumbprints; prefer {@link #thumbprintSHA256()} for new use.
    *
    * @return the base64URL-no-pad SHA-1 thumbprint
-   * @throws IllegalArgumentException if {@link #kty()} is null or unsupported
+   * @throws IllegalArgumentException if {@link #kty()} is null or unsupported, or a member the key type's thumbprint
+   *                                  requires is missing
    */
   public String thumbprintSHA1() {
     return JWKThumbprint.compute("SHA-1", this);
@@ -474,7 +475,8 @@ public final class JSONWebKey {
    * user-configured {@code JSONProcessor} so the bytes are stable across deployments.</p>
    *
    * @return the base64URL-no-pad SHA-256 thumbprint
-   * @throws IllegalArgumentException if {@link #kty()} is null or unsupported
+   * @throws IllegalArgumentException if {@link #kty()} is null or unsupported, or a member the key type's thumbprint
+   *                                  requires is missing
    */
   public String thumbprintSHA256() {
     return JWKThumbprint.compute("SHA-256", this);

@@ -211,4 +211,32 @@ public class X509BuilderTest extends BaseJWTTest {
     assertEquals(cert.getNotBefore().toInstant(), notBefore);
     assertEquals(cert.getNotAfter().toInstant(), notAfter);
   }
+
+  @Test
+  public void validity_before1950() throws Exception {
+    // Use case: a date before 1950 is outside what UTCTime can represent, so it is written as GeneralizedTime and reads
+    // back as the same instant instead of one a century later.
+    KeyPair kp = generateKeyPair(Algorithm.ES256);
+    Instant notBefore = Instant.parse("1949-06-01T00:00:00Z"); // GeneralizedTime
+    Instant notAfter = Instant.parse("1950-01-01T00:00:00Z"); // UTCTime
+
+    X509Certificate cert = X509.builder()
+                               .serialNumber(BigInteger.ONE)
+                               .issuer("CN=Boundary")
+                               .subject("CN=Boundary")
+                               .validity(notBefore, notAfter)
+                               .publicKey(kp.getPublic())
+                               .signingKey(kp.getPrivate())
+                               .signatureAlgorithm(Algorithm.ES256)
+                               .build();
+
+    // The JDK parser
+    assertEquals(cert.getNotBefore().toInstant(), notBefore);
+    assertEquals(cert.getNotAfter().toInstant(), notAfter);
+
+    // Our own parser
+    PEMDecoder.TBSFields tbs = new PEMDecoder().decodeTBSCertificateFields(cert.getEncoded());
+    assertEquals(tbs.notBefore(), notBefore);
+    assertEquals(tbs.notAfter(), notAfter);
+  }
 }
