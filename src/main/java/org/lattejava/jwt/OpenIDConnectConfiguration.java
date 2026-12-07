@@ -26,31 +26,6 @@ import org.lattejava.jwt.json.JSONParserConfig;
  */
 @JSON(naming = NamingStrategy.SNAKE_CASE)
 public final class OpenIDConnectConfiguration {
-  private static final Set<String> REGISTERED = Set.of(
-      "acr_values_supported",
-      "authorization_endpoint",
-      "claims_supported",
-      "code_challenge_methods_supported",
-      "end_session_endpoint",
-      "grant_types_supported",
-      "id_token_signing_alg_values_supported",
-      "introspection_endpoint",
-      "issuer",
-      "jwks_uri",
-      "registration_endpoint",
-      "request_parameter_supported",
-      "request_uri_parameter_supported",
-      "require_request_uri_registration",
-      "response_modes_supported",
-      "response_types_supported",
-      "revocation_endpoint",
-      "scopes_supported",
-      "subject_types_supported",
-      "token_endpoint",
-      "token_endpoint_auth_methods_supported",
-      "token_endpoint_auth_signing_alg_values_supported",
-      "userinfo_endpoint"
-  );
   private final List<String> acrValuesSupported;
   private final String authorizationEndpoint;
   private final List<String> claimsSupported;
@@ -404,12 +379,43 @@ public final class OpenIDConnectConfiguration {
       return this;
     }
 
+    /**
+     * Sets a metadata field by name. A registered field is type-checked and stored in its typed field, exactly as its
+     * typed builder method would store it: endpoint fields and {@code issuer} take a {@code String}, the
+     * {@code *_supported} lists take a {@code List} of strings, and the three flags take a {@code Boolean}. Any other
+     * name is stored as custom metadata. A {@code null} value clears a registered field.
+     *
+     * @throws IllegalArgumentException if a registered field has the wrong type.
+     */
     public Builder metadata(String name, Object value) {
       Objects.requireNonNull(name, "name");
-      if (REGISTERED.contains(name)) {
-        throw new IllegalArgumentException("Cannot add a typed discovery field [" + name + "] via metadata(); use the typed setter");
+      switch (name) {
+        case "acr_values_supported" -> acrValuesSupported = strings(name, value);
+        case "authorization_endpoint" -> authorizationEndpoint = string(name, value);
+        case "claims_supported" -> claimsSupported = strings(name, value);
+        case "code_challenge_methods_supported" -> codeChallengeMethodsSupported = strings(name, value);
+        case "end_session_endpoint" -> endSessionEndpoint = string(name, value);
+        case "grant_types_supported" -> grantTypesSupported = strings(name, value);
+        case "id_token_signing_alg_values_supported" -> idTokenSigningAlgValuesSupported = strings(name, value);
+        case "introspection_endpoint" -> introspectionEndpoint = string(name, value);
+        case "issuer" -> issuer = string(name, value);
+        case "jwks_uri" -> jwksURI = string(name, value);
+        case "registration_endpoint" -> registrationEndpoint = string(name, value);
+        case "request_parameter_supported" -> requestParameterSupported = bool(name, value);
+        case "request_uri_parameter_supported" -> requestURIParameterSupported = bool(name, value);
+        case "require_request_uri_registration" -> requireRequestURIRegistration = bool(name, value);
+        case "response_modes_supported" -> responseModesSupported = strings(name, value);
+        case "response_types_supported" -> responseTypesSupported = strings(name, value);
+        case "revocation_endpoint" -> revocationEndpoint = string(name, value);
+        case "scopes_supported" -> scopesSupported = strings(name, value);
+        case "subject_types_supported" -> subjectTypesSupported = strings(name, value);
+        case "token_endpoint" -> tokenEndpoint = string(name, value);
+        case "token_endpoint_auth_methods_supported" -> tokenEndpointAuthMethodsSupported = strings(name, value);
+        case "token_endpoint_auth_signing_alg_values_supported" -> tokenEndpointAuthSigningAlgValuesSupported = strings(name, value);
+        case "userinfo_endpoint" -> userinfoEndpoint = string(name, value);
+        default -> customMetadata.put(name, value);
       }
-      customMetadata.put(name, value);
+
       return this;
     }
 
@@ -516,6 +522,43 @@ public final class OpenIDConnectConfiguration {
     public Builder userinfoEndpoint(String v) {
       this.userinfoEndpoint = v;
       return this;
+    }
+
+    private static Boolean bool(String name, Object value) {
+      if (value == null || value instanceof Boolean) {
+        return (Boolean) value;
+      }
+
+      throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be a boolean");
+    }
+
+    private static String string(String name, Object value) {
+      if (value == null || value instanceof String) {
+        return (String) value;
+      }
+
+      throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be a string");
+    }
+
+    private static List<String> strings(String name, Object value) {
+      if (value == null) {
+        return null;
+      }
+
+      if (!(value instanceof List<?> list)) {
+        throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be an array of strings");
+      }
+
+      List<String> result = new ArrayList<>(list.size());
+      for (Object element : list) {
+        if (!(element instanceof String s)) {
+          throw new IllegalArgumentException("OpenID Connect metadata [" + name + "] must be an array of strings");
+        }
+
+        result.add(s);
+      }
+
+      return result;
     }
   }
 }

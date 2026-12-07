@@ -26,7 +26,7 @@ import static org.testng.Assert.*;
  *       {@code "x5t#S256"} (RFC 7517 §4.9).</li>
  *   <li>{@code fromMap} understands {@code key_ops} (array of strings) and
  *       {@code x5u} as typed parameters.</li>
- *   <li>{@code Builder.parameter(name, value)} rejects registered parameter names.</li>
+ *   <li>{@code Builder.parameter(name, value)} routes a registered parameter name to its typed field.</li>
  *   <li>JWKS-style mixed-type lists round-trip through {@code fromMap}.</li>
  * </ul>
  *
@@ -127,11 +127,44 @@ public class JSONWebKeyTest {
   // ---------- toPublicJSONWebKey ----------
 
   @Test(dataProvider = "registeredParamNames")
-  public void builder_parameter_rejects_registered_parameter_name(String name) {
-    // Use case: A registered parameter name is refused as a custom parameter, so it can only be set through its
-    // typed builder method.
-    JSONWebKeyException e = expectThrows(JSONWebKeyException.class, () -> JSONWebKey.builder().parameter(name, "value"));
-    assertEquals(e.getMessage(), "JWK [" + name + "] is a registered parameter; set it via the typed builder method");
+  public void builder_parameter_clears_a_registered_parameter_set_to_null(String name) {
+    // Use case: Setting a registered parameter by name to null clears a value set earlier.
+    Object value = ARRAY_PARAMETER_NAMES.contains(name) ? List.of("a", "b") : "value";
+
+    JSONWebKey key = JSONWebKey.builder().parameter(name, value).parameter(name, null).build();
+    assertNull(key.get(name));
+    assertEquals(key, JSONWebKey.builder().build());
+  }
+
+  @Test(dataProvider = "wrongTypedParameters")
+  public void builder_parameter_rejects_a_wrong_typed_registered_parameter(String name, Object value, String message) {
+    // Use case: Setting a registered parameter by name with a value of the wrong type is rejected by name.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> JSONWebKey.builder().parameter(name, value));
+    assertEquals(e.getMessage(), message);
+  }
+
+  @Test(dataProvider = "registeredParamNames")
+  public void builder_parameter_sets_a_registered_parameter(String name) {
+    // Use case: Setting a registered parameter by name stores it in its typed field, where the typed accessor and the
+    // serialized form both see it, and not among the custom parameters.
+    Object value = ARRAY_PARAMETER_NAMES.contains(name) ? List.of("a", "b") : "value";
+
+    JSONWebKey key = JSONWebKey.builder().parameter(name, value).build();
+    assertNotNull(key.get(name));
+    assertEquals(key.customParameters(), Map.of());
+    assertEquals(key.toSerializableMap(), Map.of(name, value));
+  }
+
+  @Test
+  public void builder_parameter_sets_typed_algorithm_and_key_type() {
+    // Use case: The algorithm and key type set by name are accepted as their typed values or as their names, and read
+    // back as the typed values either way.
+    JSONWebKey typed = JSONWebKey.builder().parameter("alg", Algorithm.ES256).parameter("kty", KeyType.EC).build();
+    JSONWebKey named = JSONWebKey.builder().parameter("alg", "ES256").parameter("kty", "EC").build();
+
+    assertSame(typed.alg(), Algorithm.ES256);
+    assertSame(typed.kty(), KeyType.EC);
+    assertEquals(named, typed);
   }
 
   @Test

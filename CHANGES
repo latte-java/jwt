@@ -29,8 +29,11 @@ Changes in 1.0.0
  * Added Header.Builder.customParameters(Map), JSONWebKey.Builder.customParameters(Map) and
    OpenIDConnectConfiguration.Builder.customMetadata(Map), which add every entry of a map.
  * Breaking: the JWK k parameter, the secret of a symmetric oct key, is a typed parameter with JSONWebKey.k() and
-   JSONWebKey.Builder.k(String). It is no longer a custom parameter, so Builder.parameter("k", ...) is rejected.
+   JSONWebKey.Builder.k(String). It is no longer a custom parameter, so read it with k() and not customParameters().
    toPublicJSONWebKey() drops it and toString() redacts it; both used to expose it.
+ * JSONWebKey.Builder.parameter and OpenIDConnectConfiguration.Builder.metadata accept a registered name. The value is
+   type-checked and stored in its typed field, and null clears it, as JWT.Builder.claim and Header.Builder.parameter
+   already did. Both used to reject a registered name.
  * JSONWebKey and OpenIDConnectConfiguration reject a null element in a string array. JSONWebKey.fromJSON used to
    return it, and a discovery document carrying one failed with a NullPointerException.
  * Header rejects a jku that is not a string and a jwk that is not a JSON object.

@@ -489,7 +489,7 @@ String json = jwk.toJSON();
 
 ### Add a custom property to a JWK
 
-`JSONWebKey` is immutable; custom (non-registered) parameters are added through the builder using `parameter(name, value)`. Registered parameters (`kty`, `crv`, `alg`, `x`, `y`, `d`, `n`, `e`, etc.) must use their typed setters.
+`JSONWebKey` is immutable; custom (non-registered) parameters are added through the builder using `parameter(name, value)`. Registered parameters (`kty`, `crv`, `alg`, `x`, `y`, `d`, `n`, `e`, etc.) have typed setters, and `parameter(name, value)` routes a registered name to the same typed field after checking its type.
 
 ```java
 JSONWebKey jwk = JSONWebKey.builder()

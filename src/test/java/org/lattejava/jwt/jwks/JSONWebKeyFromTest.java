@@ -93,15 +93,6 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
     assertEquals(second.kty(), KeyType.RSA);
   }
 
-  @Test(dataProvider = "registeredParameterNames")
-  public void builder_parameter_rejects_registered_names(String name) {
-    // Use case: A registered parameter name is refused as a custom parameter, so it can only be set through its
-    // typed builder method.
-    JSONWebKeyException e = expectThrows(JSONWebKeyException.class,
-        () -> JSONWebKey.builder().parameter(name, "Nunya, Business"));
-    assertEquals(e.getMessage(), "JWK [" + name + "] is a registered parameter; set it via the typed builder method");
-  }
-
   @Test(dataProvider = "certificates")
   public void certificate(String pemFile, String jsonFile) throws Exception {
     // Use case: A key built from a certificate carries the certificate's public key, its algorithm where the
@@ -237,15 +228,6 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
                                       .parameter("boom", "goes the dynamite")
                                       .build();
     assertJSONEquals(withExtras, "src/test/resources/jwk/extra_properties.json");
-  }
-
-  /** Registered parameter names, which the builder only accepts through typed methods. */
-  @DataProvider(name = "registeredParameterNames")
-  public Object[][] registeredParameterNames() {
-    return new Object[][]{
-        {"alg"}, {"crv"}, {"d"}, {"dp"}, {"dq"}, {"e"}, {"key_ops"}, {"kid"}, {"kty"}, {"n"}, {"p"}, {"q"}, {"qi"}, {"use"},
-        {"x"}, {"x5c"}, {"x5t"}, {"x5t#S256"}, {"x5u"}, {"y"}
-    };
   }
 
   /** PEM file of an RSA public key in each supported encoding, then the file holding the key expected from it. */

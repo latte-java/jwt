@@ -92,13 +92,61 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
     assertEquals(second.scopesSupported(), List.of("openid", "profile"));
   }
 
+  /** A value of the right type for the registered field. */
+  private static Object valueFor(String name) {
+    if (ARRAY_FIELDS.contains(name)) {
+      return List.of("a", "b");
+    }
+
+    return BOOLEAN_FIELDS.contains(name) ? (Object) Boolean.TRUE : "value";
+  }
+
   @Test(dataProvider = "registeredFields")
-  public void metadata_rejects_typed_field_keys(String name) {
-    // Use case: A typed discovery field is refused as custom metadata, so it can only be set through its typed
-    // builder method.
+  public void metadata_clears_a_registered_field_set_to_null(String name) {
+    // Use case: Setting a registered field by name to null clears a value set earlier.
+    OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.builder()
+                                                               .metadata(name, valueFor(name))
+                                                               .metadata(name, null)
+                                                               .build();
+    assertEquals(cfg, OpenIDConnectConfiguration.builder().build());
+  }
+
+  @Test(dataProvider = "wrongTypedMetadata")
+  public void metadata_rejects_a_wrong_typed_registered_field(String name, Object value, String kind) {
+    // Use case: Setting a registered field by name with a value of the wrong type is rejected by name.
     IllegalArgumentException e = expectThrows(IllegalArgumentException.class,
-        () -> OpenIDConnectConfiguration.builder().metadata(name, "x"));
-    assertEquals(e.getMessage(), "Cannot add a typed discovery field [" + name + "] via metadata(); use the typed setter");
+        () -> OpenIDConnectConfiguration.builder().metadata(name, value));
+    assertEquals(e.getMessage(), "OpenID Connect metadata [" + name + "] must be " + kind);
+  }
+
+  @Test(dataProvider = "registeredFields")
+  public void metadata_sets_a_registered_field(String name) {
+    // Use case: Setting a registered field by name stores it in its typed field, where the serialized form sees it,
+    // and not among the custom metadata.
+    OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.builder().metadata(name, valueFor(name)).build();
+    assertEquals(cfg.customMetadata(), Map.of());
+    assertEquals(cfg.toSerializableMap(), Map.of(name, valueFor(name)));
+  }
+
+  /** Registered field name, a value of the wrong type, and the type the message asks for. */
+  @DataProvider(name = "wrongTypedMetadata")
+  public Object[][] wrongTypedMetadata() {
+    List<Object[]> rows = new ArrayList<>();
+    for (String name : ARRAY_FIELDS) {
+      rows.add(new Object[]{name, "a", "an array of strings"});
+      rows.add(new Object[]{name, List.of("a", 42L), "an array of strings"});
+      rows.add(new Object[]{name, Collections.singletonList(null), "an array of strings"});
+    }
+    for (String name : BOOLEAN_FIELDS) {
+      rows.add(new Object[]{name, "true", "a boolean"});
+      rows.add(new Object[]{name, 1L, "a boolean"});
+    }
+    for (String name : STRING_FIELDS) {
+      rows.add(new Object[]{name, 42L, "a string"});
+      rows.add(new Object[]{name, true, "a string"});
+      rows.add(new Object[]{name, List.of("a"), "a string"});
+    }
+    return rows.toArray(new Object[0][]);
   }
 
   @Test
