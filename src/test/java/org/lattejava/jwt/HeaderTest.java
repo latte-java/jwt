@@ -47,7 +47,8 @@ public class HeaderTest {
           "alg": "none"
         }""".getBytes(StandardCharsets.UTF_8);
 
-    expectThrows(JSONProcessingException.class, () -> Header.fromJSON(json));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> Header.fromJSON(json));
+    assertNotNull(e.getCause());
   }
 
   @Test
@@ -58,7 +59,8 @@ public class HeaderTest {
         {"alg":"HS256","x":{{nested}}}""".replace("{{nested}}", "[".repeat(40) + "]".repeat(40)));
 
     // The default configuration rejects it.
-    expectThrows(JSONProcessingException.class, () -> Header.fromJSON(deep));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> Header.fromJSON(deep));
+    assertNotNull(e.getCause());
 
     // A configuration that allows the depth accepts it.
     assertNotNull(Header.fromJSON(deep, JSONParserConfig.builder().maxNestingDepth(64).build()));
@@ -76,7 +78,7 @@ public class HeaderTest {
     JSONParserConfig lenient = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build();
 
     assertSame(Header.fromJSON(json, lenient).alg(), Algorithm.RS256);
-    assertThrows(NullPointerException.class, () -> Header.fromJSON(json, null));
+    expectThrows(NullPointerException.class, () -> Header.fromJSON(json, null));
   }
 
   @Test
@@ -136,7 +138,8 @@ public class HeaderTest {
 
   @Test
   public void builder_parameter_typ_non_string_throws_iae() {
-    // Use case: Setting the type or the key ID through the generic setter with a value that is not a string is rejected.
+    // Use case: Setting the type or the key ID through the generic setter with a value that is not a string is
+    // rejected.
     IllegalArgumentException typ = expectThrows(IllegalArgumentException.class, () -> Header.builder().parameter("typ", 42));
     assertEquals(typ.getMessage(), "Header [typ] must be a String");
 
@@ -171,34 +174,33 @@ public class HeaderTest {
     assertEquals(h.kid(), "k1");
   }
 
+  /** A malformed critical parameter list, and the message it is rejected with. */
   @DataProvider(name = "critMalformed")
   public Object[][] critMalformed() {
-    return new Object[][]{
+    String notAnArray = "Header [crit] must be a JSON array of strings";
+    String notStrings = "Header [crit] elements must be strings";
+    String empty = "Header [crit] elements must be non-empty strings";
+    List<Object[]> rows = new ArrayList<>(List.of(
         // Not an array
-        {"not-an-array"},
-        {42},
-        {new LinkedHashMap<>()},
+        new Object[]{"not-an-array", notAnArray},
+        new Object[]{42, notAnArray},
+        new Object[]{new LinkedHashMap<>(), notAnArray},
         // Non-string element
-        {Arrays.asList("ok", 42)},
-        {Collections.singletonList((Object) null)},
+        new Object[]{Arrays.asList("ok", 42), notStrings},
+        new Object[]{Collections.singletonList((Object) null), notStrings},
         // Empty-string element
-        {Arrays.asList("ok", "")},
-        {Collections.singletonList("")},
+        new Object[]{Arrays.asList("ok", ""), empty},
+        new Object[]{Collections.singletonList(""), empty},
         // Duplicate entry
-        {Arrays.asList("ext.foo", "ext.foo")},
-        // Registered RFC 7515 header parameter names
-        {Collections.singletonList("alg")},
-        {Collections.singletonList("typ")},
-        {Collections.singletonList("kid")},
-        {Collections.singletonList("x5c")},
-        {Collections.singletonList("crit")},
-        {Collections.singletonList("jku")},
-        {Collections.singletonList("jwk")},
-        {Collections.singletonList("x5u")},
-        {Collections.singletonList("x5t")},
-        {Collections.singletonList("x5t#S256")},
-        {Collections.singletonList("cty")},
-    };
+        new Object[]{Arrays.asList("ext.foo", "ext.foo"), "Header [crit] contains duplicate entry [ext.foo]"}
+    ));
+
+    // Registered RFC 7515 header parameter names
+    for (String name : List.of("alg", "typ", "kid", "x5c", "crit", "jku", "jwk", "x5u", "x5t", "x5t#S256", "cty")) {
+      rows.add(new Object[]{Collections.singletonList(name),
+          "Header [crit] must not list the registered RFC 7515 parameter [" + name + "]"});
+    }
+    return rows.toArray(new Object[0][]);
   }
 
   /** Policy, then the key ID and the custom parameter value a header repeating both resolves to. */
@@ -294,13 +296,14 @@ public class HeaderTest {
   }
 
   @Test(dataProvider = "critMalformed")
-  public void fromMap_crit_malformed_rejected(Object critValue) {
+  public void fromMap_crit_malformed_rejected(Object critValue, String message) {
     // Use case: A critical parameter list with the wrong shape, an empty or repeated entry, or a registered name is
-    // rejected.
+    // rejected as an invalid header that says what is wrong with it.
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("alg", "HS256");
     map.put("crit", critValue);
-    expectThrows(InvalidJWTException.class, () -> Header.fromMap(map));
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> Header.fromMap(map));
+    assertEquals(e.getMessage(), message);
   }
 
   @Test

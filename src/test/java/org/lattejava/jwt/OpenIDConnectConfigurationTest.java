@@ -9,6 +9,8 @@ import java.nio.charset.*;
 import java.util.*;
 
 import org.lattejava.jwt.internal.JSONBridge;
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
+import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -72,18 +74,22 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
 
   @Test
   public void builder_is_reusable_independent_collections() {
-    // Use case: mutating a list passed to a setter after build() must not affect the built instance.
-    java.util.List<String> scopes = new java.util.ArrayList<>(List.of("openid"));
+    // Use case: Changing a list passed to the builder, or a field on the builder, after a build does not change the
+    // configuration already built, and the next build sees the change.
+    List<String> scopes = new ArrayList<>(List.of("openid"));
     OpenIDConnectConfiguration.Builder b = OpenIDConnectConfiguration.builder()
                                                                      .issuer("a")
                                                                      .scopesSupported(scopes);
     OpenIDConnectConfiguration first = b.build();
-    scopes.add("profile");  // mutate the original list AFTER build()
+
+    // Change the list and the builder after the first build.
+    scopes.add("profile");
     OpenIDConnectConfiguration second = b.issuer("b").build();
+
     assertEquals(first.issuer(), "a");
     assertEquals(second.issuer(), "b");
-    assertEquals(first.scopesSupported(), List.of("openid"));  // unaffected by post-build mutation
-    assertEquals(second.scopesSupported(), List.of("openid", "profile"));  // sees current builder state
+    assertEquals(first.scopesSupported(), List.of("openid"));
+    assertEquals(second.scopesSupported(), List.of("openid", "profile"));
   }
 
   @Test(dataProvider = "registeredFields")
@@ -96,8 +102,17 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
   }
 
   @Test
+  public void metadata_rejects_a_null_name() {
+    // Use case: Custom metadata with a null name is rejected when it is set.
+    NullPointerException e = expectThrows(NullPointerException.class,
+        () -> OpenIDConnectConfiguration.builder().metadata(null, "x"));
+    assertEquals(e.getMessage(), "name");
+  }
+
+  @Test
   public void equals_and_hashCode() {
-    // Use case: two configurations with the same typed fields are equal and share the same hash code
+    // Use case: Configurations with the same fields are equal and share a hash code, and one that differs is not
+    // equal.
     OpenIDConnectConfiguration a = OpenIDConnectConfiguration.builder().issuer("x").build();
     OpenIDConnectConfiguration b = OpenIDConnectConfiguration.builder().issuer("x").build();
     OpenIDConnectConfiguration c = OpenIDConnectConfiguration.builder().issuer("y").build();
@@ -195,18 +210,36 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
   @Test
   public void fromJSON_rejects_a_duplicate_member() {
     // Use case: A discovery document that repeats a member is rejected under the default parse configuration.
-    assertThrows(JSONProcessingException.class,
+    JSONProcessingException e = expectThrows(JSONProcessingException.class,
         () -> OpenIDConnectConfiguration.fromJSON(
             """
                 {
                   "issuer": "https://a.example",
                   "issuer": "https://b.example"
                 }""".getBytes(StandardCharsets.UTF_8)));
+    assertNotNull(e.getCause());
+  }
+
+  @Test
+  public void fromJSON_honors_a_caller_supplied_policy() {
+    // Use case: A caller-supplied configuration that keeps the last value resolves a repeated member to its last
+    // occurrence, and a null configuration is rejected.
+    byte[] json = """
+        {
+          "issuer": "https://a.example",
+          "issuer": "https://b.example"
+        }""".getBytes(StandardCharsets.UTF_8);
+    JSONParserConfig lenient = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build();
+
+    assertEquals(OpenIDConnectConfiguration.fromJSON(json, lenient).issuer(), "https://b.example");
+
+    NullPointerException e = expectThrows(NullPointerException.class, () -> OpenIDConnectConfiguration.fromJSON(json, null));
+    assertEquals(e.getMessage(), "config");
   }
 
   @Test
   public void list_accessors_return_unmodifiable_views() {
-    // Use case: callers cannot mutate list-typed fields through the accessor
+    // Use case: A list field cannot be modified through its accessor.
     OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.builder()
                                                                .scopesSupported(List.of("openid", "profile"))
                                                                .build();
@@ -250,26 +283,23 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
                                                                .issuer("x")
                                                                .metadata("vendor_extension", 42)
                                                                .build();
-    Map<String, Object> map = cfg.toSerializableMap();
-    assertEquals(map.get("issuer"), "x");
-    assertEquals(map.get("vendor_extension"), 42);
+    assertEquals(cfg.toSerializableMap(), Map.of("issuer", "x", "vendor_extension", 42));
   }
 
   @Test
   public void toSerializableMap_omits_null_typed_fields() {
-    // Use case: null-valued typed fields are omitted from the serializable map
+    // Use case: The serializable map holds only the fields that are set.
     OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.builder().issuer("x").build();
-    Map<String, Object> map = cfg.toSerializableMap();
-    assertTrue(map.containsKey("issuer"));
-    assertFalse(map.containsKey("token_endpoint"));
-    assertFalse(map.containsKey("jwks_uri"));
+    assertEquals(cfg.toSerializableMap(), Map.of("issuer", "x"));
   }
 
   @Test
   public void toString_equals_toJSON() {
-    // Use case: toString() is a stable alias for toJSON()
+    // Use case: The string form of a configuration is its JSON.
     OpenIDConnectConfiguration cfg = OpenIDConnectConfiguration.builder().issuer("x").build();
     assertEquals(cfg.toString(), cfg.toJSON());
+    assertEquals(cfg.toString(), """
+        {"issuer":"x"}""");
   }
 
   @Test
@@ -308,7 +338,7 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
     assertEquals(cfg.jwksURI(), "https://example.com/.well-known/jwks.json");
     assertEquals(cfg.scopesSupported(), List.of("openid", "profile"));
     assertEquals(cfg.requestParameterSupported(), Boolean.TRUE);
-    assertEquals(cfg.customMetadata().get("acme_custom_field"), "vendor-extension");
+    assertEquals(cfg.customMetadata(), Map.of("acme_custom_field", "vendor-extension"));
 
     // Write it back and parse again.
     OpenIDConnectConfiguration roundTrip = OpenIDConnectConfiguration.fromJSON(cfg.toJSON().getBytes(StandardCharsets.UTF_8));
@@ -317,7 +347,7 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
 
   @Test
   public void typed_accessors_round_trip_through_builder() {
-    // Use case: every typed accessor returns the value set on the builder
+    // Use case: Every typed accessor returns the value set on the builder.
     OpenIDConnectConfiguration cfg = complete();
     assertEquals(cfg.acrValuesSupported(), List.of("0"));
     assertEquals(cfg.authorizationEndpoint(), "https://example.com/auth");

@@ -56,13 +56,11 @@ public class OpenIDConnectProviderTest extends BaseTest {
     SHAKE256.resetProviderCacheForTesting();
   }
 
-  // [bc-registered] When a SHAKE256-capable provider (BC-FIPS, or in JDK 25+
-  // also the SUN provider) is registered, it is selected by the probe and
-  // cached for the VM lifetime.
   @Test
   public void bcRegistered_providerIsCached() {
-    // Insert BC-FIPS at position 1 so it wins ahead of any built-in SUN
-    // SHAKE256 service (JDK 25+ ships SHAKE256 in SUN).
+    // Use case: A registered provider that implements the digest correctly is selected by its position, produces the
+    // expected hash and stays cached for later calls.
+    // Put the provider first so it wins over any built-in implementation.
     if (Security.getProvider("BCFIPS") != null) {
       Security.removeProvider("BCFIPS");
     }
@@ -80,8 +78,7 @@ public class OpenIDConnectProviderTest extends BaseTest {
     assertEquals(cached, bc.getName(),
         "BC-FIPS at position 1 must be selected over any other SHAKE256 provider");
 
-    // Second call uses the cached provider — observable by the cached name
-    // being unchanged.
+    // A second call keeps the same cached provider.
     OpenIDConnect.c_hash("dNZX1hEZ9wBCzNL40Upu646bdzQA", Algorithm.Ed448);
     assertEquals(SHAKE256.cachedProviderNameForTesting(), bc.getName());
   }
@@ -93,16 +90,17 @@ public class OpenIDConnectProviderTest extends BaseTest {
     SHAKE256.resetProviderCacheForTesting();
   }
 
-  // [both] Bundled and BC-registered configurations produce byte-identical
-  // output (deterministic SHAKE256).
   @Test
   public void both_byteIdenticalAcrossConfigurations() {
+    // Use case: The bundled digest and a registered provider's digest produce the same hash for the same input.
     String input = "openid-connect-test-input-shake256";
 
+    // Hash with every capable provider removed.
     removeAllShake256Providers();
     SHAKE256.resetProviderCacheForTesting();
     String bundled = OpenIDConnect.at_hash(input, Algorithm.Ed448);
 
+    // Hash again with a capable provider registered.
     Security.insertProviderAt(new BouncyCastleFipsProvider(), 1);
     SHAKE256.resetProviderCacheForTesting();
     String viaProvider = OpenIDConnect.at_hash(input, Algorithm.Ed448);
@@ -111,44 +109,27 @@ public class OpenIDConnectProviderTest extends BaseTest {
         "BC-FIPS and bundled SHAKE256 must produce identical output");
   }
 
-  // Use case: with SHAKE256 entirely absent (probe truly cannot construct
-  // a MessageDigest), the bundled implementation is used and no provider
-  // is cached. We simulate this by wrapping SHAKE256.digest semantics:
-  // the runtime calls SHAKE256.digest directly, and we assert via
-  // hasCachedProviderForTesting that bundled was the path taken in the
-  // simulated-no-provider scenario, validated through an alternative entry:
-  // when only the BrokenShakeProvider is at position 1, BC/SUN are skipped
-  // by priority, the broken probe fails, and bundled runs with no cache.
-  // (Covered by brokenProvider_fallsBackToBundled below.)
-
-  // [broken-provider] A provider whose SHAKE256 service returns wrong bytes
-  // is detected via the probe self-test and the library falls back to bundled.
   @Test
   public void brokenProvider_fallsBackToBundled() {
+    // Use case: A provider whose digest returns wrong bytes fails the self-test, so the bundled digest produces the
+    // expected hash and the provider is not cached.
     Provider broken = new BrokenShakeProvider();
-    // Remove every other SHAKE256-capable provider (BC-FIPS in FIPS runs, SUN
-    // in JDK 25+) so the broken provider is the only candidate; this makes the
-    // fallback path unambiguous. Removed providers are restored by
-    // {@code @AfterMethod}.
+
+    // Leave the broken provider as the only candidate.
     removeAllShake256Providers();
     Security.insertProviderAt(broken, 1);
 
     SHAKE256.resetProviderCacheForTesting();
 
     String hash = OpenIDConnect.at_hash("dNZX1hEZ9wBCzNL40Upu646bdzQA", Algorithm.Ed448);
-    // Must NOT be the all-zero echo from the broken provider; must be the
-    // canonical RFC vector.
     assertEquals(hash,
         "ACuRpk9jl5IEa3yqpBCNNOCpBEI7qjud6mc80cs6vWX2fcqpsk8RozYBKTUuSS6SqJhw302xFZeM");
     assertNull(SHAKE256.cachedProviderNameForTesting(), "broken provider must NOT be cached");
   }
 
-  // [no-provider] When no SHAKE256 provider is registered (or none can be
-  // removed because the JDK ships one natively, e.g. JDK 25's SUN provider),
-  // Ed448 at_hash still produces the canonical RFC value. Output is
-  // deterministic across the bundled and any JCE path.
   @Test
   public void noProvider_atHashEd448_usesBundled() {
+    // Use case: With every capable provider removed, the access token hash still has the expected value.
     removeAllShake256Providers();
     SHAKE256.resetProviderCacheForTesting();
 
@@ -157,9 +138,9 @@ public class OpenIDConnectProviderTest extends BaseTest {
         "ACuRpk9jl5IEa3yqpBCNNOCpBEI7qjud6mc80cs6vWX2fcqpsk8RozYBKTUuSS6SqJhw302xFZeM");
   }
 
-  // [no-provider] c_hash for Ed448 — same as at_hash for the same input string.
   @Test
   public void noProvider_cHashEd448_usesBundled() {
+    // Use case: With every capable provider removed, the authorization code hash still has the expected value.
     removeAllShake256Providers();
     SHAKE256.resetProviderCacheForTesting();
     String hash = OpenIDConnect.c_hash("dNZX1hEZ9wBCzNL40Upu646bdzQA", Algorithm.Ed448);
@@ -167,17 +148,16 @@ public class OpenIDConnectProviderTest extends BaseTest {
         "ACuRpk9jl5IEa3yqpBCNNOCpBEI7qjud6mc80cs6vWX2fcqpsk8RozYBKTUuSS6SqJhw302xFZeM");
   }
 
-  // Thread safety: 16 concurrent first-call invocations all return identical
-  // output and converge to a single cached provider (or null, if none is
-  // available — the relevant invariant is "a single decision").
   @Test
   public void threadSafety_singleDecisionUnderConcurrency() throws Exception {
+    // Use case: Concurrent first calls all return the same digest and leave one stable provider decision cached.
     SHAKE256.resetProviderCacheForTesting();
     final byte[] input = "thread-safety-input".getBytes(java.nio.charset.StandardCharsets.UTF_8);
     final int threads = 16;
     final CountDownLatch start = new CountDownLatch(1);
     ExecutorService pool = Executors.newFixedThreadPool(threads);
     try {
+      // Start every thread on the same first call.
       Future<byte[]>[] futures = new Future[threads];
       for (int i = 0; i < threads; i++) {
         futures[i] = pool.submit(() -> {
@@ -186,6 +166,8 @@ public class OpenIDConnectProviderTest extends BaseTest {
         });
       }
       start.countDown();
+
+      // Every thread returns the same bytes.
       byte[] reference = futures[0].get(10, TimeUnit.SECONDS);
       for (int i = 1; i < threads; i++) {
         byte[] r = futures[i].get(10, TimeUnit.SECONDS);
@@ -194,9 +176,7 @@ public class OpenIDConnectProviderTest extends BaseTest {
     } finally {
       pool.shutdownNow();
     }
-    // After the storm, the cache reflects exactly one decision (we cannot
-    // assert a particular provider here because the test environment may or
-    // may not have BC-FIPS registered).
+    // The cached decision is a provider or none, depending on what the environment registers.
     String name = SHAKE256.cachedProviderNameForTesting();
     assertTrue(name == null || !name.isEmpty(),
         "cache must be a single, stable decision");
