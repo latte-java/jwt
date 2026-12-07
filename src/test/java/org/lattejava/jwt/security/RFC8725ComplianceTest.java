@@ -8,7 +8,6 @@ package org.lattejava.jwt.security;
 import java.lang.reflect.*;
 import java.math.*;
 import java.nio.charset.*;
-import java.nio.file.*;
 import java.security.*;
 import java.security.interfaces.*;
 import java.security.spec.*;
@@ -49,48 +48,60 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8017 §3 - RSA public exponent e must satisfy 2 < e < n and be odd
   // FIPS 186-5 §A.1.1 - and e < 2^256
   @Test(dataProvider = "rsaPublicExponents")
-  public void rfc8017_section_3_rsaPublicExponentBounds(BigInteger exponent, boolean accepted) throws Exception {
+  public void rfc8017_section_3_rsaPublicExponentBounds(BigInteger exponent, String message) throws Exception {
     // Use case: An RSA key whose public exponent is broken or oversized is rejected, and one with a sound exponent is
-    // accepted.
+    // accepted. Depends on the provider, which may refuse a broken exponent before this library sees the key.
     RSAPublicKey key;
     try {
       key = syntheticRsa(2048, exponent);
     } catch (InvalidKeySpecException | IllegalArgumentException e) {
-      // The provider rejected the exponent before we could build the key (Sun raises InvalidKeySpecException, BC FIPS
-      // IllegalArgumentException). Rejection at that boundary is the desired outcome too.
-      assertFalse(accepted, "The provider rejected exponent [" + exponent + "], which must be accepted");
+      // The provider refused to build the key, which is a rejection too.
+      assertNotNull(message, "The provider rejected exponent [" + exponent + "], which must be accepted");
       return;
     }
 
-    if (accepted) {
+    if (message == null) {
       assertNotNull(RSAVerifier.newVerifier(Algorithm.RS256, key));
     } else {
-      expectException(InvalidKeyTypeException.class, () -> RSAVerifier.newVerifier(Algorithm.RS256, key));
+      InvalidKeyTypeException e = expectThrows(InvalidKeyTypeException.class, () -> RSAVerifier.newVerifier(Algorithm.RS256, key));
+      assertEquals(e.getMessage(), message);
     }
   }
 
   @DataProvider(name = "rsaPublicExponents")
   public Object[][] rsaPublicExponents() {
     return new Object[][]{
-        // (exponent, accepted)
-        {BigInteger.ZERO, false},                          // maps everything to 1
-        {BigInteger.ONE, false},                           // RSA becomes the identity function
-        {BigInteger.TWO, false},                           // even
-        {BigInteger.ONE.shiftLeft(256).setBit(0), false},  // above the FIPS 186-5 ceiling
-        {BigInteger.valueOf(65537), true}                  // the standard exponent
+        // (exponent, rejection message or null when accepted)
+        // Maps everything to 1.
+        {BigInteger.ZERO, "RSA public exponent [0] is less than the minimum acceptable value [3]"},
+        // RSA becomes the identity function.
+        {BigInteger.ONE, "RSA public exponent [1] is less than the minimum acceptable value [3]"},
+        // Below the minimum, and even.
+        {BigInteger.TWO, "RSA public exponent [2] is less than the minimum acceptable value [3]"},
+        // Even.
+        {BigInteger.valueOf(4), "RSA public exponent [4] is even; must be odd per PKCS#1"},
+        // The smallest and the largest accepted exponents.
+        {BigInteger.valueOf(3), null},
+        {BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE), null},
+        // Above the FIPS 186-5 ceiling.
+        {BigInteger.ONE.shiftLeft(256).setBit(0), "RSA public exponent bit length [257] exceeds the maximum of [256] bits"},
+        // The standard exponent.
+        {BigInteger.valueOf(65537), null}
     };
   }
 
   // RFC 8725 §2.1 - HMAC-with-RSA-public-key (cross-algorithm) attack rejected
   @Test
-  public void rfc8725_section_2_1_hmacWithRsaPublicKeyAttackRejected() throws Exception {
+  public void rfc8725_section_2_1_hmacWithRsaPublicKeyAttackRejected() {
+    // Use case: A token forged by using an RSA public key as an HMAC secret is rejected for a missing verifier when
+    // decoded with the RSA verifier.
     JWT jwt = JWT.builder().subject("abc").build();
-    String rsaPub = new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_public_key_2048.pem")));
+    String rsaPub = readFile("rsa_public_key_2048.pem");
     String forged = new JWTEncoder().encode(jwt, HMACSigner.newSHA512Signer(rsaPub));
 
     Verifier rsaVerifier = RSAVerifier.newVerifier(Algorithm.RS256, rsaPub);
-    expectException(MissingVerifierException.class, () ->
-        new JWTDecoder().decode(forged, VerifierResolver.of(rsaVerifier)));
+    MissingVerifierException e = expectThrows(MissingVerifierException.class, () -> new JWTDecoder().decode(forged, VerifierResolver.of(rsaVerifier)));
+    assertEquals(e.getMessage(), "No verifier provided to verify signature signed using [HS512]");
   }
 
   // RFC 8725 §2.1 - "none" alg attack rejected
@@ -106,30 +117,30 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
         {"sub":"abc"}""");
     String token = header + "." + payload + ".";
     Verifier hmac = HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32);
-    expectException(MissingVerifierException.class, () ->
-        new JWTDecoder().decode(token, VerifierResolver.of(hmac)));
+    MissingVerifierException e = expectThrows(MissingVerifierException.class, () -> new JWTDecoder().decode(token, VerifierResolver.of(hmac)));
+    assertEquals(e.getMessage(), "No verifier provided to verify signature signed using [none]");
   }
 
   // RFC 8725 §2.1 - signature stripping rejected (MissingSignatureException)
   @Test
   public void rfc8725_section_2_1_signatureStrippingRejected() {
+    // Use case: A signed token with its signature segment and separator cut off is rejected for a missing signature.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(HMAC_SECRET_32));
     String stripped = token.substring(0, token.lastIndexOf('.'));
 
     Verifier hmac = HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32);
-    expectException(MissingSignatureException.class, () ->
-        new JWTDecoder().decode(stripped, VerifierResolver.of(hmac)));
+    MissingSignatureException e = expectThrows(MissingSignatureException.class, () -> new JWTDecoder().decode(stripped, VerifierResolver.of(hmac)));
+    assertEquals(e.getMessage(), "Encoded JWT is missing a signature; expected three dot-separated segments");
   }
 
   // RFC 8725 §2.2 - HS256 with 31-byte secret rejected (InvalidKeyLengthException) -- weak symmetric key
   @Test
   public void rfc8725_section_2_2_weakSymmetricKeyRejected() {
-    // Use case: with the algorithm-bound verifier API, a 31-byte secret for HS256 is rejected
-    // at construction time -- the verifier cannot be built with a sub-minimum key.
+    // Use case: A secret one byte shorter than the algorithm's minimum is rejected when the verifier is built.
     byte[] tooShort = new byte[31];
-    expectException(InvalidKeyLengthException.class, () ->
-        HMACVerifier.newVerifier(Algorithm.HS256, tooShort));
+    InvalidKeyLengthException e = expectThrows(InvalidKeyLengthException.class, () -> HMACVerifier.newVerifier(Algorithm.HS256, tooShort));
+    assertEquals(e.getMessage(), "Secret length [31] bytes is less than required [32] bytes for algorithm [HS256]");
   }
 
   // RFC 8725 §2.6 - Multiplicity of JSON encodings (base64URL strictness)
@@ -138,8 +149,9 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
     // Use case: A token whose header segment carries a character outside the Base64URL alphabet is rejected.
     String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9+." + b64("""
         {"sub":"abc"}""") + ".sig";
-    expectException(InvalidJWTException.class, () ->
-        new JWTDecoder().decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> new JWTDecoder().decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+    assertEquals(e.getMessage(), "JWT [header] segment is not valid base64URL");
+    assertNotNull(e.getCause());
   }
 
   // RFC 8725 §2.6 - duplicate JSON keys are rejected by default, in the header and in the claims
@@ -153,67 +165,68 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
           "a": 1,
           "a": 2
         }""".getBytes(StandardCharsets.UTF_8);
-    expectException(JSONProcessingException.class, () -> JWT.fromJSON(dup, null));
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> JWT.fromJSON(dup, null)).getCause());
 
     // A registered claim.
-    expectException(JSONProcessingException.class, () -> JWT.fromJSON("""
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> JWT.fromJSON("""
         {
           "exp": 1,
           "exp": 2
-        }""".getBytes(StandardCharsets.UTF_8), null));
+        }""".getBytes(StandardCharsets.UTF_8), null)).getCause());
 
     // A null occurrence.
-    expectException(JSONProcessingException.class, () -> JWT.fromJSON("""
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> JWT.fromJSON("""
         {
           "a": null,
           "a": 2
-        }""".getBytes(StandardCharsets.UTF_8), null));
+        }""".getBytes(StandardCharsets.UTF_8), null)).getCause());
 
     // A header parameter.
-    expectException(JSONProcessingException.class, () -> Header.fromJSON("""
+    assertNotNull(expectThrows(JSONProcessingException.class, () -> Header.fromJSON("""
         {
           "alg": "HS256",
           "alg": "none"
-        }""".getBytes(StandardCharsets.UTF_8)));
+        }""".getBytes(StandardCharsets.UTF_8))).getCause());
   }
 
   // RFC 8725 §2.8 - Cross-JWT confusion -- expectedType + expectedAlgorithms enforce mutual exclusivity
   @Test
   public void rfc8725_section_2_8_crossJwtConfusionViaTypAndAlg() {
+    // Use case: A decoder configured for one token type rejects a validly signed token of another type, naming both
+    // types.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt,
         HMACSigner.newSHA256Signer(HMAC_SECRET_32),
         b -> b.typ("at+jwt"));
 
-    // Decoder configured for ID tokens (typ=id+jwt) rejects an at+jwt token.
+    // A decoder that expects a different type rejects the token.
     JWTDecoder idTokenDecoder = JWTDecoder.builder()
                                           .expectedType("id+jwt")
                                           .expectedAlgorithms(new HashSet<>(Collections.singletonList(Algorithm.HS256)))
                                           .build();
-    expectException(InvalidJWTException.class, () ->
-        idTokenDecoder.decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> idTokenDecoder.decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+    assertEquals(e.getMessage(), "Header [typ] [at+jwt] does not match expectedType [id+jwt]");
   }
 
   // RFC 8725 §3.10 - Do not trust received claims: signature verified BEFORE payload parsing.
-  // (Defense-in-depth: a tampered/garbage payload fails signature verification before the
-  // payload is ever surfaced through a JWT object.)
   @Test
   public void rfc8725_section_3_10_signatureVerifiedBeforePayloadParse() {
+    // Use case: A token whose payload was swapped for JSON that is not an object fails signature verification, so
+    // the unauthenticated payload is never parsed.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(HMAC_SECRET_32));
     String[] parts = token.split("\\.");
-    // Replace payload with valid base64URL that decodes to a non-object JSON
-    // value, leaving the original signature in place. Signature verification
-    // must fail before payload parsing is attempted.
-    String tampered = parts[0] + "." + b64("\"not-an-object\"") + "." + parts[2];
-    expectException(InvalidJWTSignatureException.class, () ->
-        new JWTDecoder().decode(tampered, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+
+    // Swap the payload and keep the original signature.
+    String tampered = parts[0] + "." + b64("""
+        "not-an-object\"""") + "." + parts[2];
+    expectThrows(InvalidJWTSignatureException.class, () -> new JWTDecoder().decode(tampered, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
   }
 
   // RFC 8725 §3.10 - Caller-supplied Consumer<JWT> validator runs AFTER signature/time validation.
-  // This test confirms the documented hook exists with the expected signature.
   @Test
   public void rfc8725_section_3_10_validatorHookSignatureExists() throws Exception {
+    // Use case: The decoder exposes a decode method that takes a caller-supplied claims validator.
     Method m = JWTDecoder.class.getMethod("decode", String.class, VerifierResolver.class, Consumer.class);
     assertNotNull(m, "JWTDecoder.decode(String, VerifierResolver, Consumer<JWT>) must exist");
   }
@@ -221,6 +234,7 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8725 §3.11 - expectedType accepts matching typ
   @Test
   public void rfc8725_section_3_11_expectedTypeAcceptsMatchingTyp() {
+    // Use case: A decoder that expects a token type decodes a token whose header declares that type.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt,
         HMACSigner.newSHA256Signer(HMAC_SECRET_32),
@@ -234,42 +248,49 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8725 §3.11 - expectedType rejects mismatched typ
   @Test
   public void rfc8725_section_3_11_expectedTypeRejectsMismatchedTyp() {
+    // Use case: A decoder that expects a token type rejects a token whose header declares a different one, naming
+    // both types.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt,
         HMACSigner.newSHA256Signer(HMAC_SECRET_32),
         b -> b.typ("dpop+jwt"));
 
     JWTDecoder decoder = JWTDecoder.builder().expectedType("at+jwt").build();
-    expectException(InvalidJWTException.class, () ->
-        decoder.decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> decoder.decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+    assertEquals(e.getMessage(), "Header [typ] [dpop+jwt] does not match expectedType [at+jwt]");
   }
 
   // RFC 8725 §3.12 - verifier per algorithm family (binding enforced via canVerify)
   @Test
-  public void rfc8725_section_3_12_verifierPerAlgorithmFamilyBoundViaCanVerify() throws Exception {
+  public void rfc8725_section_3_12_verifierPerAlgorithmFamilyBoundViaCanVerify() {
+    // Use case: An HMAC-signed token is rejected for a missing verifier when the only verifier offered belongs to
+    // the RSA family.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(HMAC_SECRET_32));
 
-    Verifier rsaVerifier = RSAVerifier.newVerifier(Algorithm.RS256,
-        new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_public_key_2048.pem"))));
-    expectException(MissingVerifierException.class, () ->
-        new JWTDecoder().decode(token, VerifierResolver.of(rsaVerifier)));
+    Verifier rsaVerifier = RSAVerifier.newVerifier(Algorithm.RS256, readFile("rsa_public_key_2048.pem"));
+    MissingVerifierException e = expectThrows(MissingVerifierException.class, () -> new JWTDecoder().decode(token, VerifierResolver.of(rsaVerifier)));
+    assertEquals(e.getMessage(), "No verifier provided to verify signature signed using [HS256]");
   }
 
   // RFC 8725 §3.1 - algorithm verification: header alg must match verifier's canVerify
   @Test
-  public void rfc8725_section_3_1_algorithmVerificationViaCanVerify() throws Exception {
+  public void rfc8725_section_3_1_algorithmVerificationViaCanVerify() {
+    // Use case: A token is rejected for a missing verifier when the resolved verifier does not support the algorithm
+    // in the token's header.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt, ECSigner.newSHA256Signer(readFile("ec_private_key_p_256.pem")));
-    Verifier rsaVerifier = RSAVerifier.newVerifier(Algorithm.RS256,
-        new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_public_key_2048.pem"))));
-    expectException(MissingVerifierException.class, () ->
-        new JWTDecoder().decode(token, VerifierResolver.of(rsaVerifier)));
+
+    Verifier rsaVerifier = RSAVerifier.newVerifier(Algorithm.RS256, readFile("rsa_public_key_2048.pem"));
+    MissingVerifierException e = expectThrows(MissingVerifierException.class, () -> new JWTDecoder().decode(token, VerifierResolver.of(rsaVerifier)));
+    assertEquals(e.getMessage(), "No verifier provided to verify signature signed using [ES256]");
   }
 
   // RFC 8725 §3.1 - expectedAlgorithms whitelist rejects out-of-set alg before verifier selection
   @Test
   public void rfc8725_section_3_1_expectedAlgorithmsWhitelistRejectsOutOfSet() {
+    // Use case: A decoder restricted to a set of algorithms rejects a token signed with an algorithm outside the
+    // set, even when a working verifier for it is offered.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(HMAC_SECRET_32));
 
@@ -277,13 +298,14 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
                                    .expectedAlgorithms(new HashSet<>(Collections.singletonList(Algorithm.RS256)))
                                    .build();
     Verifier hmac = HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32);
-    expectException(InvalidJWTException.class, () ->
-        decoder.decode(token, VerifierResolver.of(hmac)));
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> decoder.decode(token, VerifierResolver.of(hmac)));
+    assertEquals(e.getMessage(), "Header [alg] [HS256] is not in the expectedAlgorithms whitelist");
   }
 
   // RFC 8725 §3.2 - Use appropriate algorithms (no Algorithm.NONE constant)
   @Test
   public void rfc8725_section_3_2_noNoneAlgorithmConstant() throws Exception {
+    // Use case: No public algorithm constant names the unsecured algorithm, in any letter case.
     for (java.lang.reflect.Field f : Algorithm.class.getFields()) {
       if (Modifier.isStatic(f.getModifiers()) && f.getType() == Algorithm.class) {
         Algorithm a = (Algorithm) f.get(null);
@@ -302,8 +324,7 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
     char last = token.charAt(token.length() - 1);
     String tampered = token.substring(0, token.length() - 1) + (last == 'A' ? 'B' : 'A');
 
-    expectException(InvalidJWTSignatureException.class, () ->
-        new JWTDecoder().decode(tampered, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+    expectThrows(InvalidJWTSignatureException.class, () -> new JWTDecoder().decode(tampered, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
   }
 
   // RFC 8725 §3.4 - Validate cryptographic inputs (maxInputBytes / maxNestingDepth)
@@ -316,46 +337,49 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
     String payload = b64("""
         {"sub":"{{sub}}"}""".replace("{{sub}}", "a".repeat(200)));
     String token = header + "." + payload + ".sig";
-    expectException(InvalidJWTException.class, () ->
-        decoder.decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> decoder.decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32))));
+    assertEquals(e.getMessage(), "Encoded JWT exceeds maxInputBytes [100]");
   }
 
   // RFC 8725 §3.5 - RSA 1024-bit key rejected (InvalidKeyLengthException) -- insufficient entropy
   @Test
   public void rfc8725_section_3_5_rsa1024BitKeyRejected() {
+    // Use case: An RSA key well below the minimum modulus size is rejected when the verifier is built.
     String pem = readFile("rsa_public_key_1024.pem");
-    expectException(InvalidKeyLengthException.class, () -> RSAVerifier.newVerifier(Algorithm.RS256, pem));
+    InvalidKeyLengthException e = expectThrows(InvalidKeyLengthException.class, () -> RSAVerifier.newVerifier(Algorithm.RS256, pem));
+    assertEquals(e.getMessage(), "Key length [1024] bits is less than required 2048 bits");
   }
 
   // RFC 8725 §3.5 - 2046-bit modulus is below the documented minimum (2047)
   @Test
   public void rfc8725_section_3_5_rsa2046BitModulusRejected() throws Exception {
-    // Use case: modulus one bit below the 2047-bit floor the library accepts
-    // for real-world key-generator jitter. This is the true reject boundary.
+    // Use case: An RSA modulus one bit below the smallest size the library tolerates is rejected.
     RSAPublicKey key = syntheticRsa(2046, BigInteger.valueOf(65537));
-    expectException(InvalidKeyLengthException.class, () -> RSAVerifier.newVerifier(Algorithm.RS256, key));
+    InvalidKeyLengthException e = expectThrows(InvalidKeyLengthException.class, () -> RSAVerifier.newVerifier(Algorithm.RS256, key));
+    assertEquals(e.getMessage(), "Key length [2046] bits is less than required 2048 bits");
   }
 
   // RFC 8725 §3.5 - 2047-bit modulus is accepted (documented deviation; see SECURITY.md)
   @Test
   public void rfc8725_section_3_5_rsa2047BitModulusAccepted() throws Exception {
-    // Use case: RSA key generators occasionally emit a 2047-bit modulus (top
-    // bit clear). The library accepts this as a deliberate interop allowance.
+    // Use case: An RSA modulus one bit short of the nominal minimum is accepted, since key generators occasionally
+    // emit one.
     RSAPublicKey key = syntheticRsa(2047, BigInteger.valueOf(65537));
-    RSAVerifier.newVerifier(Algorithm.RS256, key); // no exception
+    assertNotNull(RSAVerifier.newVerifier(Algorithm.RS256, key));
   }
 
   // RFC 8725 §3.5 - 2048-bit modulus is accepted (the nominal RFC 8725 floor)
   @Test
   public void rfc8725_section_3_5_rsa2048BitModulusAccepted() throws Exception {
-    // Use case: the nominal RFC 8725 §3.5 minimum modulus is accepted.
+    // Use case: An RSA modulus of exactly the nominal minimum size is accepted.
     RSAPublicKey key = syntheticRsa(2048, BigInteger.valueOf(65537));
-    RSAVerifier.newVerifier(Algorithm.RS256, key); // no exception
+    assertNotNull(RSAVerifier.newVerifier(Algorithm.RS256, key));
   }
 
   // RFC 8725 §3.7 - UTF-8 used for all JSON and base64URL decoding (round-trip non-ASCII)
   @Test
   public void rfc8725_section_3_7_utf8UsedThroughout() {
+    // Use case: A claim holding non-ASCII text survives an encode and a verified decode unchanged.
     JWT jwt = JWT.builder().subject("résumé—\u00e9").build();
     String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(HMAC_SECRET_32));
     JWT decoded = new JWTDecoder().decode(token,
@@ -364,34 +388,33 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   }
 
   // RFC 8725 §3.8 - Validate issuer and subject (Caller responsibility)
-  // Verifies that the documented Consumer<JWT> validator hook exists and
-  // propagates exceptions thrown from the validator.
   @Test
   public void rfc8725_section_3_8_validatorHookPropagatesIssuerCheck() {
+    // Use case: An exception thrown by the caller's claims validator for an unwanted issuer reaches the caller of
+    // decode unchanged.
     JWT jwt = JWT.builder().subject("abc").issuer("evil-issuer").build();
     String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(HMAC_SECRET_32));
 
     Consumer<JWT> issuerCheck = decoded -> {
       if (!"good-issuer".equals(decoded.issuer())) {
-        throw new InvalidJWTException("issuer not allowed: " + decoded.issuer());
+        throw new InvalidJWTException("issuer not allowed: [" + decoded.issuer() + "]");
       }
     };
-    expectException(InvalidJWTException.class, () ->
-        new JWTDecoder().decode(token,
-            VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32)),
-            issuerCheck));
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> new JWTDecoder().decode(token, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32)), issuerCheck));
+    assertEquals(e.getMessage(), "issuer not allowed: [evil-issuer]");
   }
 
-  // RFC 8725 §3.9 - Use and validate audience (Caller responsibility);
-  // jwt.audience() always returns a List<String> and hasAudience(String) is provided.
+  // RFC 8725 §3.9 - Use and validate audience (Caller responsibility)
   @Test
   public void rfc8725_section_3_9_audienceListAndHasAudienceHelper() {
+    // Use case: A decoded token returns its audiences as a list and reports membership for each audience it carries
+    // and for none it does not.
     JWT jwt = JWT.builder().subject("abc")
                  .audience(java.util.Arrays.asList("svc-a", "svc-b")).build();
     String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(HMAC_SECRET_32));
     JWT decoded = new JWTDecoder().decode(token,
         VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32)));
-    assertNotNull(decoded.audience());
+    assertEquals(decoded.audience(), List.of("svc-a", "svc-b"));
     assertTrue(decoded.hasAudience("svc-a"));
     assertTrue(decoded.hasAudience("svc-b"));
     assertFalse(decoded.hasAudience("svc-c"));

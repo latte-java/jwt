@@ -44,6 +44,8 @@ public class BouncyCastleProviderTest {
 
   @Test(enabled = false)
   public void jca() {
+    // Use case: Disabled playground. Prints which provider serves each MAC, signature and digest algorithm once the
+    // FIPS provider is installed; it asserts nothing.
     Security.insertProviderAt(new BouncyCastleFipsProvider(), 1);
 
     for (Algorithm algorithm : Algorithm.standardValues()) {
@@ -85,6 +87,8 @@ public class BouncyCastleProviderTest {
 
   @Test(enabled = false)
   public void sslContext() throws Exception {
+    // Use case: Disabled playground. Prints the default TLS context once the FIPS provider is installed; it asserts
+    // nothing.
     Security.insertProviderAt(new BouncyCastleFipsProvider(), 1);
     var context = SSLContext.getDefault();
     System.out.println(context);

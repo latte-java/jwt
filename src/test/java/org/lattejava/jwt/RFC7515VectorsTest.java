@@ -104,10 +104,10 @@ public class RFC7515VectorsTest extends BaseJWTTest {
 
   @Test
   public void rfc7515_appendixA1_hs256_verifies() {
-    // Use case: RFC 7515 Appendix A.1 -- HS256 published vector verifies.
+    // Use case: The published HMAC example token verifies with the published key and decodes to the published
+    // claims.
     Verifier v = HMACVerifier.newVerifier(Algorithm.HS256, HS256_KEY);
     JWT jwt = vectorClockDecoder().decode(HS256_JWS, VerifierResolver.of(v));
-    assertNotNull(jwt);
     assertEquals(jwt.issuer(), "joe");
     assertEquals(jwt.expiresAt().getEpochSecond(), 1300819380L);
     assertEquals(jwt.getBoolean("http://example.com/is_root"), Boolean.TRUE);
@@ -115,37 +115,38 @@ public class RFC7515VectorsTest extends BaseJWTTest {
 
   @Test
   public void rfc7515_appendixA2_rs256_verifies() {
-    // Use case: RFC 7515 Appendix A.2 -- RS256 published vector verifies with the
-    // published RSA public key.
+    // Use case: The published RSA example token verifies with the published public key and decodes to the published
+    // claims.
     Verifier v = RSAVerifier.newVerifier(Algorithm.RS256, rsaPublic(RS256_N, RS256_E));
     JWT jwt = vectorClockDecoder().decode(RS256_JWS, VerifierResolver.of(v));
-    assertNotNull(jwt);
     assertEquals(jwt.issuer(), "joe");
+    assertEquals(jwt.expiresAt().getEpochSecond(), 1300819380L);
+    assertEquals(jwt.getBoolean("http://example.com/is_root"), Boolean.TRUE);
   }
 
   @Test
   public void rfc7515_appendixA3_es256_verifies() {
-    // Use case: RFC 7515 Appendix A.3 -- ES256 published vector verifies.
-    // Signing is randomized so we only verify; that is what RFC 7515 requires.
+    // Use case: The published elliptic curve example token verifies with the published public key and decodes to the
+    // published claims.
     Verifier v = ECVerifier.newVerifier(ecPublic("secp256r1", ES256_X, ES256_Y));
     JWT jwt = vectorClockDecoder().decode(ES256_JWS, VerifierResolver.of(v));
-    assertNotNull(jwt);
     assertEquals(jwt.issuer(), "joe");
+    assertEquals(jwt.expiresAt().getEpochSecond(), 1300819380L);
+    assertEquals(jwt.getBoolean("http://example.com/is_root"), Boolean.TRUE);
   }
 
   @Test
   public void rfc7515_appendixA4_es512_verifies() {
-    // Use case: RFC 7515 Appendix A.4 -- ES512 published vector verifies.
-    // Note A.4 uses a non-JSON payload "Payload"; we decodeUnsecured-with-verify
-    // is not applicable. Decode would fail because the payload is not a JSON
-    // object. We exercise the verifier directly using the signing input bytes.
+    // Use case: The published signature over a payload that is not JSON verifies with the published public key when
+    // the verifier is given the signing input directly.
     Verifier v = ECVerifier.newVerifier(ecPublic("secp521r1", ES512_X, ES512_Y));
+    assertTrue(v.canVerify(Algorithm.ES512));
+
+    // Split the token into its signing input and signature, since the decoder only accepts a JSON payload.
     String[] parts = ES512_JWS.split("\\.");
     assertEquals(parts.length, 3);
     String signingInput = parts[0] + "." + parts[1];
     byte[] signature = b64u(parts[2]);
-    // canVerify must accept ES512.
-    assert v.canVerify(Algorithm.ES512);
     v.verify(signingInput.getBytes(java.nio.charset.StandardCharsets.UTF_8), signature);
   }
 }

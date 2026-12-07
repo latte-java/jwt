@@ -37,103 +37,71 @@ public class ES256KRuntimeBehaviorTest extends BaseTest {
     return sb.toString();
   }
 
+  /** Generates a secp256k1 key pair, or returns null when no installed provider offers the curve. */
+  private static KeyPair secp256k1KeyPair() {
+    try {
+      KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
+      g.initialize(new ECGenParameterSpec("secp256k1"));
+      return g.generateKeyPair();
+    } catch (NoSuchAlgorithmException | InvalidAlgorithmParameterException e) {
+      return null;
+    }
+  }
+
   @Test
   public void es256KConstantDefined() {
-    // Use case: ES256K constant defined and accessible.
+    // Use case: The secp256k1 algorithm constant exists and carries its registered name.
     assertNotNull(Algorithm.ES256K);
     assertEquals(Algorithm.ES256K.name(), "ES256K");
   }
 
   @Test
-  public void es256KSign_withProvider_succeeds() throws Exception {
-    // Use case: ES256K signing requires a JCE provider for secp256k1.
-    // On FIPS mode (BC-FIPS, which supports secp256k1) signing succeeds.
-    // On stock JDK 17+ without BouncyCastle, secp256k1 is not in SunEC
-    // and we either:
-    //   (a) cannot even generate a key pair -> test is skipped, or
-    //   (b) generate a key via BC if registered, then sign succeeds.
-    KeyPair kp;
-    try {
-      KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
-      g.initialize(new ECGenParameterSpec("secp256k1"));
-      kp = g.generateKeyPair();
-    } catch (NoSuchAlgorithmException | java.security.InvalidAlgorithmParameterException e) {
+  public void es256KSign_withProvider_succeeds() {
+    // Use case: With a provider that offers secp256k1, a signature from the secp256k1 signer verifies with the
+    // matching public key. Depends on the provider and is skipped when the curve is unavailable.
+    KeyPair kp = secp256k1KeyPair();
+    if (kp == null) {
       throw new SkipException("secp256k1 KeyPairGenerator unavailable in this JCA profile");
     }
 
+    // Build the signer and the verifier from the generated key pair.
     ECSigner signer = ECSigner.newSecp256k1Signer(kp.getPrivate());
     ECVerifier verifier = ECVerifier.newVerifier(kp.getPublic());
-
     assertEquals(signer.algorithm().name(), "ES256K");
+
+    // Sign, tolerating a provider that generates the keys but cannot sign with them.
     byte[] message = "hello-es256k".getBytes(java.nio.charset.StandardCharsets.UTF_8);
     byte[] sig;
     try {
       sig = signer.sign(message);
     } catch (JWTSigningException e) {
-      // No provider supports SHA256withECDSA on a secp256k1 key; this is the
-      // documented failure mode in stock JDK 17+ without BC.
       Throwable root = e.getCause();
       if (root instanceof NoSuchAlgorithmException || root instanceof NoSuchProviderException) {
-        // Documented failure mode satisfied.
         return;
       }
       throw e;
     }
+
+    // Verify with the matching public key.
     assertNotNull(sig);
     verifier.verify(message, sig);
   }
 
   @Test
   public void es256KSign_withoutProvider_documentedFailure() throws Exception {
-    // Use case: ES256K sign on JDK without secp256k1 throws NoSuchAlgorithmException
-    // wrapped as JWTSigningException. Documented failure mode -- only assertable
-    // when secp256k1 is genuinely unavailable in the active JCA.
-    boolean secp256k1Available;
-    try {
-      KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
-      g.initialize(new ECGenParameterSpec("secp256k1"));
-      g.generateKeyPair();
-      secp256k1Available = true;
-    } catch (NoSuchAlgorithmException | java.security.InvalidAlgorithmParameterException e) {
-      secp256k1Available = false;
+    // Use case: Without a provider that offers secp256k1, the secp256k1 signer cannot be built from a key on another
+    // curve. Depends on the provider and is skipped when the curve is available.
+    if (secp256k1KeyPair() != null) {
+      throw new SkipException("secp256k1 is available via " + describeProviders() + "; no-provider path not exercisable");
     }
 
-    if (secp256k1Available) {
-      // BC or BC-FIPS is registered; we cannot exercise the no-provider
-      // path here. The documented failure mode is asserted in the
-      // companion test with a JCA reset (out of scope at this level --
-      // re-registering providers is invasive).
-      throw new SkipException(
-          "secp256k1 is available via " + describeProviders() + "; no-provider path not exercisable");
-    }
+    // Generate a key on a curve every provider offers.
+    KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
+    g.initialize(new ECGenParameterSpec("secp256r1"));
+    KeyPair kp = g.generateKeyPair();
 
-    // No secp256k1 available -- attempting to sign should throw
-    // JWTSigningException wrapping NoSuchAlgorithmException.
-    try {
-      // Build a key from any available curve to avoid keypair-gen failure;
-      // the ES256K signer will fail in Signature.getInstance / initSign.
-      KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
-      g.initialize(new ECGenParameterSpec("secp256r1"));
-      KeyPair kp = g.generateKeyPair();
-      // Inject the P-256 key into an ES256K signer; sign should fail because
-      // no provider supports the secp256k1 curve. The actual JCA error path
-      // depends on the provider but should surface as JWTSigningException.
-      ECSigner signer;
-      try {
-        signer = ECSigner.newSecp256k1Signer(kp.getPrivate());
-      } catch (RuntimeException constructionError) {
-        // Curve mismatch caught at construction is an acceptable signal
-        // that the library is correctly distinguishing curves.
-        return;
-      }
-      try {
-        signer.sign("data".getBytes());
-        fail("Expected JWTSigningException when secp256k1 is unavailable");
-      } catch (JWTSigningException expected) {
-        // Documented failure mode.
-      }
-    } catch (NoSuchAlgorithmException | java.security.InvalidAlgorithmParameterException e) {
-      // Even P-256 unavailable -- nothing more to assert.
-    }
+    // The signer rejects the key at construction because its curve belongs to a different algorithm.
+    InvalidKeyTypeException e = expectThrows(InvalidKeyTypeException.class, () -> ECSigner.newSecp256k1Signer(kp.getPrivate()));
+    assertEquals(e.getMessage(), "EC key uses curve for algorithm [ES256] but requested algorithm [ES256K]");
   }
 }
