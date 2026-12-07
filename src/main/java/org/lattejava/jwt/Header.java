@@ -133,6 +133,8 @@ public final class Header {
   public static Header fromMap(Map<String, Object> map) {
     Objects.requireNonNull(map, "map");
     Builder b = new Builder();
+    // The builder defaults typ for headers being authored. A parsed header has only what the map carries.
+    b.typ = null;
 
     Object algRaw = map.get("alg");
     if (algRaw == null) {
