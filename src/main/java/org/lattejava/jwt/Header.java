@@ -117,8 +117,9 @@ public final class Header {
 
   /**
    * Build a {@link Header} from a parsed JSON object map. Enforces the RFC 7515 structural rules on registered
-   * parameters: {@code alg} is required and must be a string; {@code typ}, {@code kid}, {@code cty}, {@code x5t},
-   * {@code x5t#S256}, and {@code x5u} must be strings; {@code x5c} must be an array of strings; {@code crit} must be an
+   * parameters: {@code alg} is required and must be a string; {@code typ}, {@code kid}, {@code cty}, {@code jku},
+   * {@code x5t}, {@code x5t#S256}, and {@code x5u} must be strings; {@code jwk} must be a JSON object; {@code x5c} must
+   * be an array of strings; {@code crit} must be an
    * array of distinct, non-empty strings that do not name any RFC 7515 registered parameter.
    *
    * <p><strong>Aliasing note.</strong> Collection values supplied via the
@@ -200,9 +201,14 @@ public final class Header {
     }
 
     switch (name) {
-      case "cty", "x5t", "x5t#S256", "x5u" -> {
+      case "cty", "jku", "x5t", "x5t#S256", "x5u" -> {
         if (!(value instanceof String)) {
           throw new InvalidJWTException("Header [" + name + "] must be a String");
+        }
+      }
+      case "jwk" -> {
+        if (!(value instanceof Map<?, ?>)) {
+          throw new InvalidJWTException("Header [jwk] must be a JSON object");
         }
       }
       case "x5c" -> {

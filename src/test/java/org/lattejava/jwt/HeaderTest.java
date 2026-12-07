@@ -21,7 +21,7 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class HeaderTest {
-  private static final List<String> STRING_PARAMETER_NAMES = List.of("alg", "cty", "kid", "typ", "x5t", "x5t#S256", "x5u");
+  private static final List<String> STRING_PARAMETER_NAMES = List.of("alg", "cty", "jku", "kid", "typ", "x5t", "x5t#S256", "x5u");
 
   private static byte[] bytes(String json) {
     return json.getBytes(StandardCharsets.UTF_8);
@@ -232,6 +232,12 @@ public class HeaderTest {
       rows.add(new Object[]{name, Map.of("a", "b"), message});
     }
 
+    String jwk = "Header [jwk] must be a JSON object";
+    rows.add(new Object[]{"jwk", "a", jwk});
+    rows.add(new Object[]{"jwk", 42L, jwk});
+    rows.add(new Object[]{"jwk", true, jwk});
+    rows.add(new Object[]{"jwk", List.of("a"), jwk});
+
     String x5c = "Header [x5c] must be an array of strings";
     rows.add(new Object[]{"x5c", "a", x5c});
     rows.add(new Object[]{"x5c", 42L, x5c});
@@ -329,6 +335,11 @@ public class HeaderTest {
           "crit": ["urn:example:ext"],
           "cty": "JWT",
           "jku": "https://example.test/jwks.json",
+          "jwk": {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "x": "public-x"
+          },
           "kid": "k1",
           "urn:example:ext": true,
           "x5c": ["cert-1"],
@@ -345,6 +356,7 @@ public class HeaderTest {
     assertEquals(header.get("crit"), List.of("urn:example:ext"));
     assertEquals(header.get("cty"), "JWT");
     assertEquals(header.get("jku"), "https://example.test/jwks.json");
+    assertEquals(header.get("jwk"), Map.of("kty", "OKP", "crv", "Ed25519", "x", "public-x"));
     assertEquals(header.get("urn:example:ext"), true);
     assertEquals(header.get("x5c"), List.of("cert-1"));
     assertEquals(header.get("x5t"), "thumb");
