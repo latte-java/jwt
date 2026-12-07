@@ -510,20 +510,25 @@ public class JWTDecoder {
     }
 
     /**
-     * Parse-time hardening caps applied to the header and payload JSON: nesting depth, number digit-run length,
-     * object/array fan-out, and duplicate-key handling. Defaults to depth 16 and rejection of duplicate keys.
+     * Changes the parse-time caps applied to the header and payload JSON: nesting depth, number length, object and
+     * array size, and duplicate-key handling. The customizer receives a builder already set to this library's
+     * defaults (nesting depth 16, duplicate keys rejected), so a cap it does not touch keeps its hardened value.
      *
-     * @param jsonParserConfig the caps to enforce; must not be {@code null}.
+     * @param customizer adjusts the caps; must not be {@code null}.
      * @return this builder.
+     * @throws IllegalArgumentException if a cap is set to zero or a negative value.
      */
-    public Builder jsonParserConfig(JSONParserConfig jsonParserConfig) {
-      this.jsonParserConfig = Objects.requireNonNull(jsonParserConfig, "jsonParserConfig");
+    public Builder jsonParserConfig(Consumer<JSONParserConfig.Builder> customizer) {
+      Objects.requireNonNull(customizer, "customizer");
+      JSONParserConfig.Builder config = JSONHardening.builder();
+      customizer.accept(config);
+      this.jsonParserConfig = config.build();
       return this;
     }
 
     /**
      * Maximum length in bytes of the compact JWS string itself. This is a transport-level bound on the encoded token,
-     * not a JSON parsing cap -- see {@link #jsonParserConfig(JSONParserConfig)} for those.
+     * not a JSON parsing cap -- see {@link #jsonParserConfig(Consumer)} for those.
      *
      * @param maxInputBytes the limit; must be &gt; 0.
      * @return this builder.

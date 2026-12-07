@@ -175,7 +175,7 @@ public class DecodeUnsecuredTest {
         }""".replace("{{nested}}", nested));
     String token = header + "." + payload + ".";
 
-    JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNestingDepth(8).build()).build();
+    JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(8)).build();
     try {
       decoder.decodeUnsecured(token);
       fail("Expected JSONProcessingException for excessive depth");
@@ -198,7 +198,7 @@ public class DecodeUnsecuredTest {
         }""".replace("{{digits}}", digits));
     String token = header + "." + payload + ".";
 
-    JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNumberLength(100).build()).build();
+    JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(100)).build();
     try {
       decoder.decodeUnsecured(token);
       fail("Expected JSONProcessingException for over-long number");

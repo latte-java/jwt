@@ -270,20 +270,12 @@ public final class FetchLimits {
 
   public int maxResponseBytes();             // default: 1 MiB
   public int maxRedirects();                 // default: 3
-  public int maxNestingDepth();              // default: 16
-  public int maxNumberLength();              // default: 1000
-  public int maxObjectMembers();             // default: 1000
-  public int maxArrayElements();             // default: 10000
-  public boolean allowDuplicateJSONKeys();   // default: false
+  public JSONParserConfig jsonParserConfig();// default: nesting depth 16, DuplicateKeyPolicy.REJECT
   public boolean allowCrossOriginRedirects();// default: false
 
   public static final class Builder {
     public Builder allowCrossOriginRedirects(boolean allow);
-    public Builder allowDuplicateJSONKeys(boolean allow);
-    public Builder maxArrayElements(int n);
-    public Builder maxNestingDepth(int n);
-    public Builder maxNumberLength(int n);
-    public Builder maxObjectMembers(int n);
+    public Builder jsonParserConfig(Consumer<JSONParserConfig.Builder> customizer);
     public Builder maxRedirects(int n);
     public Builder maxResponseBytes(int n);
     public FetchLimits build();

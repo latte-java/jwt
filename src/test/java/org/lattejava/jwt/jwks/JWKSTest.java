@@ -11,6 +11,7 @@ import java.util.*;
 import java.util.concurrent.atomic.*;
 
 import com.sun.net.httpserver.*;
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
 import org.lattejava.jwt.*;
 import org.testng.annotations.*;
 
@@ -166,6 +167,31 @@ public class JWKSTest extends BaseTest {
     String url = "http://127.0.0.1:1/no-such-server";
     assertThrows(JWKSFetchException.class,
         () -> JWKS.fromJWKS(url).failFast(true).build());
+  }
+
+  @Test
+  public void builder_fetchLimits_applies_its_jsonParserConfig_to_the_jwks_response() throws Exception {
+    // Use case: A key set with a repeated member fails the fetch by default and loads when the fetch limits allow
+    // duplicate keys.
+    String body = RSA_JWKS_BODY.replaceFirst("\\{", """
+        {"x":1,"x":2,""");
+    startHttpServer(server -> server
+        .listenOn(PORT)
+        .handleURI("/jwks.json")
+        .andReturn(new ExpectedResponse()
+            .with(r -> r.response = body)
+            .with(r -> r.status = 200)
+            .with(r -> r.contentType = "application/json")));
+    String url = "http://localhost:" + PORT + "/jwks.json";
+
+    // The default limits reject the response.
+    assertThrows(JWKSFetchException.class, () -> JWKS.fromJWKS(url).failFast(true).build());
+
+    // Limits that keep the last value load the key.
+    FetchLimits lenient = FetchLimits.builder().jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)).build();
+    try (JWKS jwks = JWKS.fromJWKS(url).fetchLimits(lenient).failFast(true).build()) {
+      assertEquals(jwks.keyIds(), java.util.Set.of("k1"));
+    }
   }
 
   @Test

@@ -267,7 +267,7 @@ public final class OpenIDConnectConfiguration {
    * produces -- that method remains for callers handing a {@code Map} to their own serializer.
    */
   public String toJSON() {
-    return OpenIDConnectConfigurationJSON.toJSON(this);
+    return JSONBridge.write(() -> OpenIDConnectConfigurationJSON.toJSON(this));
   }
 
   /**

@@ -28,7 +28,7 @@ public class JSONBridgeTest extends BaseTest {
       sb.append("{}");
     }
     sb.append("]}");
-    FetchLimits tight = FetchLimits.builder().maxArrayElements(3).build();
+    FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxArrayElements(3)).build();
     assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(sb.toString()), tight));
   }
 
@@ -45,7 +45,7 @@ public class JSONBridgeTest extends BaseTest {
             }
           }
         }""";
-    FetchLimits tight = FetchLimits.builder().maxNestingDepth(2).build();
+    FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxNestingDepth(2)).build();
     assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(deep), tight));
   }
 
@@ -87,6 +87,28 @@ public class JSONBridgeTest extends BaseTest {
       }
     };
     assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(broken, FetchLimits.defaults()));
+  }
+
+  @Test
+  public void parse_failure_chains_the_cause_and_sanitizes_the_message() {
+    // Use case: A parse failure reaches the caller as the public exception with the runtime's exception as its
+    // cause, and control characters from the document are stripped from the message.
+    String dup = """
+        {
+          "a\\u0007b": 1,
+          "a\\u0007b": 2
+        }""";
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(dup), FetchLimits.defaults()));
+    assertNotNull(e.getCause());
+    assertTrue(e.getMessage().contains("a?b"), e.getMessage());
+    assertFalse(e.getMessage().contains("\u0007"), e.getMessage());
+  }
+
+  @Test
+  public void write_rejects_a_value_that_is_not_JSON() {
+    // Use case: Writing a map that holds a value with no JSON form fails with the public exception and its cause.
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.write(Map.of("a", new Object())));
+    assertNotNull(e.getCause());
   }
 
   private ByteArrayInputStream stream(String s) {

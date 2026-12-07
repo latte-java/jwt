@@ -502,7 +502,7 @@ public final class JSONWebKey {
    * {@code toString()}, which both interfaces require to be the registered name.
    */
   public String toJSON() {
-    return JSONWebKeyJSON.toJSON(this);
+    return JSONBridge.write(() -> JSONWebKeyJSON.toJSON(this));
   }
 
   /**
@@ -838,11 +838,8 @@ public final class JSONWebKey {
     }
 
     /**
-     * Add a custom (non-registered) JWK parameter. Registered parameters MUST be set via the typed setters; calling
-     * this for a registered name throws {@link JSONWebKeyException}.
-     */
-    /**
-     * Adds every entry of {@code customParameters} through {@link #parameter(String, Object)}, so each one is validated the same way.
+     * Adds every entry of {@code customParameters} through {@link #parameter(String, Object)}, so each one is
+     * validated the same way.
      */
     @JSONCatchAll
     public Builder customParameters(Map<String, Object> customParameters) {
@@ -850,6 +847,10 @@ public final class JSONWebKey {
       return this;
     }
 
+    /**
+     * Add a custom (non-registered) JWK parameter. Registered parameters MUST be set via the typed setters; calling
+     * this for a registered name throws {@link JSONWebKeyException}.
+     */
     public Builder parameter(String name, Object value) {
       Objects.requireNonNull(name, "name");
       if (REGISTERED_PARAMETER_NAMES.contains(name)) {

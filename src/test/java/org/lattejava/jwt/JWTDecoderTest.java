@@ -256,7 +256,7 @@ public class JWTDecoderTest {
       // good
     }
 
-    JWT decoded = JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build()).build()
+    JWT decoded = JWTDecoder.builder().jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)).build()
                             .decode(token, VerifierResolver.of(verifier()));
     assertNotNull(decoded);
   }
@@ -421,11 +421,11 @@ public class JWTDecoderTest {
     byte[] sig = signer().sign(unsignedPrefix.getBytes(StandardCharsets.UTF_8));
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
 
-    JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNestingDepth(depth + 5).build()).build()
+    JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(depth + 5)).build()
               .decode(token, VerifierResolver.of(verifier())); // accepted
 
     try {
-      JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNestingDepth(2).build()).build()
+      JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(2)).build()
                 .decode(token, VerifierResolver.of(verifier()));
       fail("Expected JSONProcessingException at low depth");
     } catch (JSONProcessingException expected) {
@@ -455,14 +455,14 @@ public class JWTDecoderTest {
     String token = unsignedPrefix + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
 
     try {
-      JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNumberLength(1000).build()).build()
+      JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(1000)).build()
                 .decode(token, VerifierResolver.of(verifier()));
       fail("Expected JSONProcessingException for over-long number");
     } catch (JSONProcessingException expected) {
       // good
     }
 
-    JWTDecoder.builder().jsonParserConfig(JSONParserConfig.builder().maxNumberLength(1001).build()).build()
+    JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(1001)).build()
               .decode(token, VerifierResolver.of(verifier())); // accepted at boundary
   }
 

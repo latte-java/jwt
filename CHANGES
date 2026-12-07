@@ -9,6 +9,14 @@ Changes in 1.0.0
  * Breaking: removed the JSONProcessor interface, LatteJSONProcessor, JWTEncoder(JSONProcessor),
    JWTDecoder(JSONProcessor), JWTDecoder(JSONProcessor, Duration) and JWTDecoder.Builder.jsonProcessor. JSON is no
    longer pluggable. Use JWTDecoder.Builder.jsonParserConfig to change the parse limits.
+ * Breaking: requires Java 25. The previous minimum was Java 21.
+ * Breaking: the parse limits are set through jsonParserConfig(Consumer<JSONParserConfig.Builder>) on
+   JWTDecoder.Builder and FetchLimits.Builder. The builder passed to the consumer starts from this library's
+   defaults, so changing one limit keeps the others. This replaces maxNestingDepth, maxNumberLength,
+   maxObjectMembers, maxArrayElements and allowDuplicateJSONKeys on both builders, and the matching getters on
+   FetchLimits, which now has jsonParserConfig().
+ * Breaking: renamed JSONWebKey.other() to customParameters(), OpenIDConnectConfiguration.otherClaims() to
+   customMetadata() and OpenIDConnectConfiguration.Builder.claim() to metadata().
  * Added fromJSON(byte[]) to Header, JWT, JSONWebKey and OpenIDConnectConfiguration, and toJSON() to Header, JWT and
    OpenIDConnectConfiguration. Each fromJSON except JWT's also accepts a JSONParserConfig.
  * Added JSONParserConfig and DuplicateKeyPolicy in org.lattejava.jwt.json. FetchLimits and JWTDecoder share them,

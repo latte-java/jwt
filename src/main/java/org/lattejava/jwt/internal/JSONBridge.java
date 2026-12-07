@@ -7,6 +7,7 @@ package org.lattejava.jwt.internal;
 
 import java.io.*;
 import java.util.*;
+import java.util.function.*;
 
 import org.lattejava.jwt.FetchLimits;
 import org.lattejava.jwt.json.JSONParserConfig;
@@ -82,7 +83,7 @@ public final class JSONBridge {
    *                                                   {@link IOException} while being drained.
    */
   public static Map<String, Object> parse(InputStream is, FetchLimits limits) {
-    return parse(drain(is), limits.toJSONParserConfig());
+    return parse(drain(is), limits.jsonParserConfig());
   }
 
   /**
@@ -91,6 +92,18 @@ public final class JSONBridge {
    */
   public static org.lattejava.jwt.JSONProcessingException translate(JSONProcessingException e) {
     return new org.lattejava.jwt.JSONProcessingException(MessageSanitizer.forMessage(e.getMessage()), e);
+  }
+
+  /**
+   * Runs a write through a generated companion, translating the emitted runtime's exception to the public one. Every
+   * call into a companion's {@code toJSON} goes through here.
+   */
+  public static <T> T write(Supplier<T> write) {
+    try {
+      return write.get();
+    } catch (JSONProcessingException e) {
+      throw translate(e);
+    }
   }
 
   /**

@@ -26,11 +26,18 @@ public final class JSONHardening {
    * implementations that disagree about which {@code alg} or {@code kid} wins can be made to disagree about which
    * key verifies a token. Rejecting outright is the only resolution that cannot be gamed.
    */
-  public static final JSONParserConfig CONFIG = JSONParserConfig.builder()
-                                                                .duplicateKeyPolicy(DuplicateKeyPolicy.REJECT)
-                                                                .maxNestingDepth(16)
-                                                                .build();
+  public static final JSONParserConfig CONFIG = builder().build();
 
   private JSONHardening() {
+  }
+
+  /**
+   * A new builder already set to this library's defaults. Callers that change one cap start here, so the rest keep
+   * the hardened values instead of falling back to the JSON library's own.
+   */
+  public static JSONParserConfig.Builder builder() {
+    return JSONParserConfig.builder()
+                           .duplicateKeyPolicy(DuplicateKeyPolicy.REJECT)
+                           .maxNestingDepth(16);
   }
 }

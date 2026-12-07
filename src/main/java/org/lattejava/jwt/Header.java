@@ -360,11 +360,11 @@ public final class Header {
    * requires to be the JWA name.
    */
   public String toJSON() {
-    return HeaderJSON.toJSON(this);
+    return JSONBridge.write(() -> HeaderJSON.toJSON(this));
   }
 
   byte[] toJSONBytes() {
-    return HeaderJSON.toJSONBytes(this);
+    return JSONBridge.write(() -> HeaderJSON.toJSONBytes(this));
   }
 
   /**
@@ -416,6 +416,16 @@ public final class Header {
     }
 
     /**
+     * Adds every entry of {@code customParameters} through {@link #parameter(String, Object)}, so each one is
+     * validated the same way.
+     */
+    @JSONCatchAll
+    public Builder customParameters(Map<String, Object> customParameters) {
+      customParameters.forEach(this::parameter);
+      return this;
+    }
+
+    /**
      * Add a custom header parameter. If {@code name} is {@code "alg"}, {@code "typ"}, or {@code "kid"}, the call is
      * routed to the corresponding typed setter:
      *
@@ -429,15 +439,6 @@ public final class Header {
      * Other names are stored in the custom-parameters map. Passing a
      * {@code null} value clears the parameter.
      */
-    /**
-     * Adds every entry of {@code customParameters} through {@link #parameter(String, Object)}, so each one is validated the same way.
-     */
-    @JSONCatchAll
-    public Builder customParameters(Map<String, Object> customParameters) {
-      customParameters.forEach(this::parameter);
-      return this;
-    }
-
     public Builder parameter(String name, Object value) {
       Objects.requireNonNull(name, "name");
 

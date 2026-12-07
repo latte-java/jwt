@@ -246,13 +246,26 @@ Note that `maxStaleness` overrides `refreshOnMiss(false)`: once the cache is pas
 
 Every JSON document this library reads — token headers and claims, JWKS responses, discovery documents — is parsed under a `JSONParserConfig`. The defaults are deliberately stricter than the JSON library's own: nesting depth 16 rather than 64, and `DuplicateKeyPolicy.REJECT` rather than `KEEP_LAST`, because a header naming `alg` twice is a parser-confusion vector rather than a formatting quirk.
 
-`JWTDecoder.builder().jsonParserConfig(...)` sets them for token parsing and `FetchLimits` carries them for network fetches. The `fromJSON` methods on `Header`, `JSONWebKey`, and `OpenIDConnectConfiguration` apply the same defaults, with an overload for callers who need their own:
+`JWTDecoder.builder().jsonParserConfig(...)` sets them for token parsing and `FetchLimits.builder().jsonParserConfig(...)` sets them for network fetches. Both take a customizer whose builder starts from the defaults above, so you state only what you change:
+
+```java
+JWTDecoder decoder = JWTDecoder.builder()
+                               .jsonParserConfig(c -> c.maxNestingDepth(32))   // still rejects a repeated member name
+                               .build();
+
+FetchLimits limits = FetchLimits.builder()
+                                .jsonParserConfig(c -> c.maxObjectMembers(100))
+                                .build();
+```
+
+The `fromJSON` methods on `Header`, `JSONWebKey`, and `OpenIDConnectConfiguration` apply the same defaults, with an overload that takes a `JSONParserConfig`. `JSONParserConfig.builder()` starts from the JSON library's looser defaults, so state every setting you rely on:
 
 ```java
 Header header = Header.fromJSON(bytes);   // rejects a repeated member name
 
 JSONParserConfig lenient = JSONParserConfig.builder()
                                            .duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)
+                                           .maxNestingDepth(16)
                                            .build();
 Header relaxed = Header.fromJSON(bytes, lenient);
 ```

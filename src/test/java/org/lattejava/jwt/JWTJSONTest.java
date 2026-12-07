@@ -33,10 +33,16 @@ public class JWTJSONTest {
     return JWT.fromJSON(bytes(json), null);
   }
 
+  /** Builds a compact HS256 token from raw header and payload JSON, so a test controls the exact bytes. */
+  private static String sign(String header, String payload) {
+    Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+    String signingInput = encoder.encodeToString(bytes(header)) + "." + encoder.encodeToString(bytes(payload));
+    return signingInput + "." + encoder.encodeToString(HMACSigner.newSHA256Signer(SECRET).sign(bytes(signingInput)));
+  }
+
   @Test
-  public void decoder_applies_its_jsonParserConfig_to_header_and_claims() {
-    // Use case: the caps a caller sets on the decoder builder must reach both segments. The default rejects a
-    // repeated claim; a decoder told to keep the last occurrence accepts the same token.
+  public void decoder_applies_its_jsonParserConfig_to_the_claims() {
+    // Use case: A repeated claim is rejected by default and resolves to its last value when the decoder allows it.
     String header = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes("""
         {"alg":"HS256"}"""));
     String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes("""
@@ -52,9 +58,113 @@ public class JWTJSONTest {
     expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver));
 
     JWTDecoder lenient = JWTDecoder.builder()
-                                   .jsonParserConfig(JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build())
+                                   .jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST))
                                    .build();
     assertEquals(lenient.decode(token, resolver).subject(), "b");
+  }
+
+  @Test
+  public void decoder_applies_its_jsonParserConfig_to_the_header() {
+    // Use case: A repeated header parameter is rejected by default and resolves to its last value when the decoder
+    // allows it.
+    String token = sign("""
+        {
+          "alg": "HS256",
+          "kid": "first",
+          "kid": "second"
+        }""", """
+        {"sub":"a"}""");
+    VerifierResolver resolver = VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET));
+
+    // The default decoder rejects the token.
+    expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decode(token, resolver));
+
+    // A decoder configured to keep the last value accepts it.
+    JWTDecoder lenient = JWTDecoder.builder()
+                                   .jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST))
+                                   .build();
+    assertEquals(lenient.decode(token, resolver).header().kid(), "second");
+  }
+
+  @Test
+  public void decoder_applies_its_jsonParserConfig_to_the_unsecured_helpers() {
+    // Use case: The unsecured decode helpers reject a repeated claim by default and return its last value when the
+    // decoder allows it.
+    String token = sign("""
+        {"alg":"HS256"}""", """
+        {
+          "sub": "a",
+          "sub": "b"
+        }""");
+
+    expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decodeClaimsUnsecured(token));
+
+    JWTDecoder lenient = JWTDecoder.builder()
+                                   .jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST))
+                                   .build();
+    assertEquals(lenient.decodeClaimsUnsecured(token).get("sub"), "b");
+  }
+
+  @Test
+  public void decoder_customizer_keeps_the_hardened_defaults() {
+    // Use case: A decoder that changes one parse cap still rejects a repeated claim, because the caps it did not
+    // touch stay at the library defaults.
+    String token = sign("""
+        {"alg":"HS256"}""", """
+        {
+          "sub": "a",
+          "sub": "b"
+        }""");
+    VerifierResolver resolver = VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET));
+    JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(2000)).build();
+    expectThrows(JSONProcessingException.class, () -> decoder.decode(token, resolver));
+  }
+
+  @Test
+  public void decoder_rejects_a_null_or_invalid_jsonParserConfig_customizer() {
+    // Use case: A null customizer, and one that sets a cap to zero, are rejected when the builder method is called.
+    expectThrows(NullPointerException.class, () -> JWTDecoder.builder().jsonParserConfig(null));
+    expectThrows(IllegalArgumentException.class, () -> JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(0)));
+  }
+
+  @Test
+  public void fromJSON_a_later_null_clears_a_claim_when_the_last_value_is_kept() {
+    // Use case: When the last occurrence of a repeated claim wins and that occurrence is null, the claim is absent,
+    // for registered and custom claims alike.
+    JSONParserConfig keepLast = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build();
+    JWT jwt = JWT.fromJSON(bytes("""
+        {
+          "aud": "a",
+          "c": 1,
+          "exp": 10,
+          "iat": 10,
+          "iss": "i",
+          "jti": "j",
+          "nbf": 10,
+          "sub": "s",
+          "aud": null,
+          "c": null,
+          "exp": null,
+          "iat": null,
+          "iss": null,
+          "jti": null,
+          "nbf": null,
+          "sub": null
+        }"""), null, keepLast);
+    assertEquals(jwt.toJSON(), "{}");
+
+    // A value after the null wins again.
+    JWT restored = JWT.fromJSON(bytes("""
+        {
+          "c": 1,
+          "sub": "s",
+          "c": null,
+          "sub": null,
+          "c": 2,
+          "sub": "t"
+        }"""), null, keepLast);
+    assertEquals(restored.subject(), "t");
+    assertEquals(restored.customClaims(), Map.of("c", 2L));
   }
 
   @Test
@@ -139,6 +249,24 @@ public class JWTJSONTest {
     expectThrows(JSONProcessingException.class, () -> parse("""
         {"a":tru}"""));
     expectThrows(JSONProcessingException.class, () -> parse(""));
+  }
+
+  @Test
+  public void fromJSON_keeps_the_first_value_when_the_first_value_is_kept() {
+    // Use case: When the first occurrence of a repeated claim wins, later values are ignored, and a first occurrence
+    // of null leaves the claim absent.
+    JSONParserConfig keepFirst = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_FIRST).build();
+    JWT jwt = JWT.fromJSON(bytes("""
+        {
+          "c": 1,
+          "n": null,
+          "sub": "a",
+          "c": 2,
+          "n": 3,
+          "sub": "b"
+        }"""), null, keepFirst);
+    assertEquals(jwt.subject(), "a");
+    assertEquals(jwt.customClaims(), Map.of("c", 1L));
   }
 
   @Test
@@ -315,6 +443,25 @@ public class JWTJSONTest {
           "alg": "HS256",
           "alg": "none"
         }""")));
+  }
+
+  @Test
+  public void toJSON_of_a_header_key_or_configuration_rejects_a_value_that_is_not_JSON() {
+    // Use case: A custom value that cannot be written as JSON fails with the public exception and its cause, from
+    // every type's toJSON and from the encoder.
+    Header header = Header.builder().alg(Algorithm.HS256).parameter("x", new Object()).build();
+    assertNotNull(expectThrows(JSONProcessingException.class, header::toJSON).getCause());
+
+    var jwk = org.lattejava.jwt.jwks.JSONWebKey.builder().kty(KeyType.OCT).parameter("custom", Double.NaN).build();
+    assertNotNull(expectThrows(JSONProcessingException.class, jwk::toJSON).getCause());
+
+    OpenIDConnectConfiguration configuration = OpenIDConnectConfiguration.builder().metadata("x", new Object()).build();
+    assertNotNull(expectThrows(JSONProcessingException.class, configuration::toJSON).getCause());
+
+    // The encoder writes the header through the same path.
+    Signer signer = HMACSigner.newSHA256Signer(SECRET);
+    JWT jwt = JWT.builder().subject("s").build();
+    expectThrows(JSONProcessingException.class, () -> new JWTEncoder().encode(jwt, signer, h -> h.parameter("x", new Object())));
   }
 
   @Test

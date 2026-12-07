@@ -297,7 +297,7 @@ public class OpenIDConnect {
     // caller's handler already reports it as a failed fetch.
     byte[] bytes = JSONBridge.drain(is);
     try {
-      return OpenIDConnectConfiguration.fromJSON(bytes, limits.toJSONParserConfig());
+      return OpenIDConnectConfiguration.fromJSON(bytes, limits.jsonParserConfig());
     } catch (JSONProcessingException e) {
       throw new OpenIDConnectException("Discovery document at [" + MessageSanitizer.forMessage(url) + "] is malformed: " + MessageSanitizer.forMessage(e.getMessage()), e);
     }

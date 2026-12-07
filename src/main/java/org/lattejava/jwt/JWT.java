@@ -1012,10 +1012,27 @@ public final class JWT {
 
     @Override
     public void nullValue(int field) {
+      // A null clears the claim. Under KEEP_LAST an earlier occurrence may already have set it.
+      switch (field) {
+        case AUD -> {
+          b.audience = null;
+          b.audienceSerialization = null;
+        }
+        case EXP -> b.expiresAt = null;
+        case IAT -> b.issuedAt = null;
+        case ISS -> b.issuer = null;
+        case JTI -> b.id = null;
+        case NBF -> b.notBefore = null;
+        default -> b.subject = null;
+      }
     }
 
     @Override
     public void nullValue(String key) {
+      // A null clears the claim. Under KEEP_LAST an earlier occurrence may already have set it.
+      if (b.customClaims != null) {
+        b.customClaims.remove(key);
+      }
       if (nullClaims == null) {
         nullClaims = new HashSet<>();
       }
