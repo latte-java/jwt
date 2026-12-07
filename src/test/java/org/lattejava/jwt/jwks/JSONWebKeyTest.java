@@ -43,6 +43,11 @@ public class JSONWebKeyTest {
     Assert.assertNotSame(a, b, "expected distinct instances");
   }
 
+  @DataProvider(name = "arrayParameterNames")
+  public Object[][] arrayParameterNames() {
+    return ARRAY_PARAMETER_NAMES.stream().map(name -> new Object[]{name}).toArray(Object[][]::new);
+  }
+
   @Test
   public void toJSON_fromJSON_round_trip() {
     // Use case: A key written to JSON and parsed back equals the original, with the interned algorithm and key type
@@ -79,19 +84,20 @@ public class JSONWebKeyTest {
 
   @Test
   public void fromJSON_rejects_a_duplicate_member() {
-    // Use case: A key that repeats a member is rejected under the default parse configuration.
+    // Use case: A key that repeats a member is rejected under the default parse configuration, with the cause chained.
     byte[] json = """
         {
           "kty": "RSA",
           "kty": "oct",
           "kid": "k1"
         }""".getBytes(StandardCharsets.UTF_8);
-    Assert.assertThrows(JSONProcessingException.class, () -> JSONWebKey.fromJSON(json));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONWebKey.fromJSON(json));
+    assertNotNull(e.getCause());
   }
 
   @Test
   public void builder_build_returns_distinct_instance_each_call() {
-    // Use case: builder().build() returns a distinct instance each call
+    // Use case: Each build call on the same builder returns a separate, equal key.
     JSONWebKey.Builder b = JSONWebKey.builder().kty(KeyType.RSA).n("AQAB").e("AQAB");
     JSONWebKey a = b.build();
     JSONWebKey c = b.build();
@@ -130,7 +136,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void builder_produces_new_instance_with_fields() {
-    // Use case: builder produces a new instance with the configured fields
+    // Use case: Values set through the typed builder methods are returned by the typed accessors.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.EC)
                              .alg(Algorithm.ES256)
@@ -152,7 +158,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void equals_compares_alg_and_kty_by_name() {
-    // Use case: equals compares typed enums by name (Algorithm.RS256 vs RS256)
+    // Use case: Keys built with the same algorithm and key type are equal and share a hash code.
     JSONWebKey a = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .alg(Algorithm.RS256)
@@ -169,7 +175,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void equals_distinguishes_on_private_field_diff() {
-    // Use case: differing private material breaks equality
+    // Use case: Keys that differ only in private key material are not equal.
     JSONWebKey a = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .d("AAA")
@@ -299,16 +305,14 @@ public class JSONWebKeyTest {
     assertEquals(e.getMessage(), message);
   }
 
-  @Test
-  public void fromMap_rejects_a_null_element_in_an_array_parameter() {
+  @Test(dataProvider = "arrayParameterNames")
+  public void fromMap_rejects_a_null_element_in_an_array_parameter(String name) {
     // Use case: An array parameter holding a null element is rejected by name.
-    for (String name : ARRAY_PARAMETER_NAMES) {
-      Map<String, Object> wire = new LinkedHashMap<>();
-      wire.put(name, Collections.singletonList(null));
+    Map<String, Object> wire = new LinkedHashMap<>();
+    wire.put(name, Collections.singletonList(null));
 
-      IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> JSONWebKey.fromMap(wire));
-      assertEquals(e.getMessage(), "JWK [" + name + "] must be an array of strings");
-    }
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> JSONWebKey.fromMap(wire));
+    assertEquals(e.getMessage(), "JWK [" + name + "] must be an array of strings");
   }
 
   @Test(dataProvider = "registeredParamNames")
@@ -347,7 +351,6 @@ public class JSONWebKeyTest {
 
     JSONWebKey k = JSONWebKey.fromMap(wire);
     assertEquals(k.x5tS256(), "abc123");
-    // Must not leak into the custom-parameters bag.
     assertFalse(k.customParameters().containsKey("x5t#S256"));
   }
 
@@ -429,7 +432,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void toJSON_does_not_redact_private_fields() {
-    // Use case: toJSON returns the full content (no redaction)
+    // Use case: The JSON form of a key carries its private parameters unredacted.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .n("AQAB")
@@ -438,17 +441,15 @@ public class JSONWebKeyTest {
                              .p("PRIVATE-P")
                              .build();
 
-    String j = k.toJSON();
-    assertTrue(j.contains("\"d\":\"PRIVATE-D\""), j);
-    assertTrue(j.contains("\"p\":\"PRIVATE-P\""), j);
-    assertFalse(j.contains("***"), j);
+    Map<String, Object> wire = JSONBridge.parse(k.toJSON().getBytes(StandardCharsets.UTF_8));
+    assertEquals(wire, Map.of("kty", "RSA", "n", "AQAB", "e", "AQAB", "d", "PRIVATE-D", "p", "PRIVATE-P"));
   }
 
   // ---------- Custom parameter handling ----------
 
   @Test
   public void toJSON_emits_x5t_S256_wire_key() {
-    // Use case: toJSON emits x5tS256 under the wire-form "x5t#S256" key
+    // Use case: The SHA-256 certificate thumbprint is written under its wire name and no other.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .n("AQAB")
@@ -456,15 +457,13 @@ public class JSONWebKeyTest {
                              .x5tS256("thumb")
                              .build();
 
-    String j = k.toJSON();
-    assertTrue(j.contains("\"x5t#S256\":\"thumb\""), j);
-    // Must not also emit the Java-form "x5tS256".
-    assertFalse(j.contains("x5tS256"), j);
+    Map<String, Object> wire = JSONBridge.parse(k.toJSON().getBytes(StandardCharsets.UTF_8));
+    assertEquals(wire, Map.of("kty", "RSA", "n", "AQAB", "e", "AQAB", "x5t#S256", "thumb"));
   }
 
   @Test
   public void toPublicJSONWebKey_ec_strips_d_keeps_xy() {
-    // Use case: toPublicJSONWebKey for EC strips d but keeps x, y, crv
+    // Use case: The public copy of an elliptic curve key drops the private value and keeps the curve and coordinates.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.EC)
                              .alg(Algorithm.ES256)
@@ -484,7 +483,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void toPublicJSONWebKey_okp_strips_d_keeps_x() {
-    // Use case: toPublicJSONWebKey for OKP (Ed25519) strips d keeps x, crv
+    // Use case: The public copy of an octet key pair drops the private value and keeps the curve and public value.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.OKP)
                              .alg(Algorithm.Ed25519)
@@ -550,7 +549,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void toPublicJSONWebKey_public_only_returns_distinct_copy() {
-    // Use case: toPublicJSONWebKey on an already-public key is a no-op (still returns a new instance)
+    // Use case: The public copy of a key with no private material is a separate, equal key.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .n("AQAB")
@@ -566,7 +565,8 @@ public class JSONWebKeyTest {
 
   @Test
   public void toPublicJSONWebKey_rsa_strips_private_material() {
-    // Use case: toPublicJSONWebKey for RSA strips d, dp, dq, p, q, qi
+    // Use case: The public copy of an RSA key drops every private parameter, keeps the public ones and leaves the
+    // original untouched.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .alg(Algorithm.RS256)
@@ -582,6 +582,7 @@ public class JSONWebKeyTest {
                              .qi("QI")
                              .build();
 
+    // Private material is dropped from the copy.
     JSONWebKey pub = k.toPublicJSONWebKey();
     assertNotSame(pub, k);
     assertNull(pub.d());
@@ -590,7 +591,8 @@ public class JSONWebKeyTest {
     assertNull(pub.p());
     assertNull(pub.q());
     assertNull(pub.qi());
-    // Public material preserved.
+
+    // Public material is kept.
     assertEquals(pub.kty(), KeyType.RSA);
     assertEquals(pub.alg(), Algorithm.RS256);
     assertEquals(pub.kid(), "rsa-1");
@@ -598,7 +600,7 @@ public class JSONWebKeyTest {
     assertEquals(pub.n(), "AQAB");
     assertEquals(pub.e(), "AQAB");
 
-    // Source unchanged.
+    // The original key still holds its private material.
     assertEquals(k.d(), "D");
     assertEquals(k.p(), "P");
   }
@@ -607,28 +609,22 @@ public class JSONWebKeyTest {
 
   @Test
   public void toString_does_not_materialize_absent_private_fields() {
-    // Use case: toString only redacts private fields that are actually present;
-    // absent private fields stay absent rather than appearing as "***".
+    // Use case: The string form of a key with no private parameters shows none, neither as values nor as redaction
+    // markers.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .n("AQAB")
                              .e("AQAB")
                              .build();
-    // d, dp, dq, p, q, qi all null
 
-    String s = k.toString();
-    assertFalse(s.contains("\"d\""), s);
-    assertFalse(s.contains("\"dp\""), s);
-    assertFalse(s.contains("\"dq\""), s);
-    assertFalse(s.contains("\"p\""), s);
-    assertFalse(s.contains("\"q\""), s);
-    assertFalse(s.contains("\"qi\""), s);
-    assertFalse(s.contains("***"), s);
+    assertEquals(k.toString(), """
+        {"kty":"RSA","e":"AQAB","n":"AQAB"}""");
   }
 
   @Test
   public void toString_redacts_populated_private_fields() {
-    // Use case: toString redacts populated private fields to "***"
+    // Use case: The string form of a key replaces each private parameter with a redaction marker and shows the public
+    // parameters as they are.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .kid("rsa-1")
@@ -642,21 +638,8 @@ public class JSONWebKeyTest {
                              .qi("SECRET-QI")
                              .build();
 
-    String s = k.toString();
-    for (String secret : new String[]{"SECRET-D", "SECRET-DP", "SECRET-DQ", "SECRET-P", "SECRET-Q", "SECRET-QI"}) {
-      assertFalse(s.contains(secret), "toString leaked private material: " + secret + " in: " + s);
-    }
-    // Each redacted field must appear as "***" in the rendered map.
-    assertTrue(s.contains("\"d\":\"***\""), s);
-    assertTrue(s.contains("\"dp\":\"***\""), s);
-    assertTrue(s.contains("\"dq\":\"***\""), s);
-    assertTrue(s.contains("\"p\":\"***\""), s);
-    assertTrue(s.contains("\"q\":\"***\""), s);
-    assertTrue(s.contains("\"qi\":\"***\""), s);
-    // Public fields are still present verbatim.
-    assertTrue(s.contains("\"n\":\"AQAB\""), s);
-    assertTrue(s.contains("\"e\":\"AQAB\""), s);
-    assertTrue(s.contains("\"kid\":\"rsa-1\""), s);
+    assertEquals(k.toString(), """
+        {"kid":"rsa-1","kty":"RSA","d":"***","dp":"***","dq":"***","e":"AQAB","n":"AQAB","p":"***","q":"***","qi":"***"}""");
   }
 
   // ---------- Local helpers ----------
