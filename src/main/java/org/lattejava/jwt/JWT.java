@@ -332,11 +332,8 @@ public final class JWT {
     if (asInt.compareTo(MAX_INSTANT_SECOND) > 0 || asInt.compareTo(MIN_INSTANT_SECOND) < 0) {
       throw new InvalidJWTException("Claim [" + name + "] numeric value is outside the supported Instant range");
     }
-    try {
-      return Instant.ofEpochSecond(asInt.longValueExact());
-    } catch (ArithmeticException e) {
-      throw new InvalidJWTException("Claim [" + name + "] numeric value cannot be represented as a long", e);
-    }
+    // The Instant bounds checked above fit in a long, so the conversion is exact.
+    return Instant.ofEpochSecond(asInt.longValueExact());
   }
 
   private static Instant expectInstant(String name, long seconds) {
