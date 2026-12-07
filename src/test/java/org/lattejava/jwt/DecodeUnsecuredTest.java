@@ -33,7 +33,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void base64UrlStrictness_fires() {
-    // Use case: base64URL strictness still enforced under decodeUnsecured.
+    // Use case: A segment with a character outside the Base64URL alphabet is rejected by the unsecured decode.
     String header = b64("""
         {"alg":"none"}""") + "+";
     String payload = b64("""
@@ -49,8 +49,8 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void crit_doesNotRun() {
-    // Use case: crit understood-parameters check is NOT applied under decodeUnsecured
-    // (decodeUnsecured returns successfully even when crit lists an unknown name).
+    // Use case: The unsecured decode returns the token even when its critical parameter list names a parameter the
+    // decoder does not understand.
     String header = b64("""
         {
           "alg": "none",
@@ -67,7 +67,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void duplicateJsonKeys_defaultRejection_fires() {
-    // Use case: duplicate JSON keys rejected by default under decodeUnsecured.
+    // Use case: The unsecured decode rejects a repeated claim under the default parse configuration.
     String header = b64("""
         {"alg":"none"}""");
     String payload = b64("""
@@ -86,7 +86,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void expectedAlgorithms_doesNotRun() {
-    // Use case: expectedAlgorithms whitelist is NOT applied under decodeUnsecured.
+    // Use case: The unsecured decode returns a token whose algorithm is outside the decoder's expected algorithms.
     String header = b64("""
         {"alg":"none"}""");
     String payload = b64("""
@@ -102,7 +102,8 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void expectedType_notEnforcedOnUnsecured() {
-    // Use case: decodeUnsecured intentionally skips configured policy checks (typ, alg, crit, time). A typ mismatch on the configured expectedType MUST NOT prevent the unsecured path from returning the parsed JWT — callers opted out of authenticated decoding and own whatever inspection follows.
+    // Use case: The unsecured decode returns a token whose type differs from the decoder's expected type, with the
+    // header type as sent.
     String header = b64("""
         {
           "alg": "none",
@@ -120,7 +121,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void headerShapeValidation_fires() {
-    // Use case: Header.fromMap shape validation still runs (e.g. crit not an array).
+    // Use case: The unsecured decode rejects a header whose registered parameter has the wrong shape.
     String header = b64("""
         {
           "alg": "none",
@@ -139,7 +140,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void maxInputBytes_fires() {
-    // Use case: maxInputBytes still enforced under decodeUnsecured.
+    // Use case: The unsecured decode rejects a token longer than the decoder's input size limit.
     String header = b64("""
         {"alg":"none"}""");
     StringBuilder big = new StringBuilder();
@@ -159,7 +160,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void maxNestingDepth_fires() {
-    // Use case: maxNestingDepth still enforced under decodeUnsecured.
+    // Use case: The unsecured decode rejects claims nested deeper than the decoder's configured depth.
     StringBuilder nested = new StringBuilder();
     for (int i = 0; i < 30; i++) nested.append("""
         {"a":""");
@@ -186,7 +187,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void maxNumberLength_fires() {
-    // Use case: maxNumberLength still enforced under decodeUnsecured.
+    // Use case: The unsecured decode rejects a number longer than the decoder's configured number length.
     StringBuilder digits = new StringBuilder();
     for (int i = 0; i < 1500; i++) digits.append('1');
     String header = b64("""
@@ -209,7 +210,8 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void segmentCount_emptyThirdSegment_accepted() {
-    // Use case: 3-segment "header.payload." (empty signature) is accepted.
+    // Use case: A token with an empty signature segment is accepted by the unsecured decode and its claims are
+    // returned.
     String header = b64("""
         {"alg":"none"}""");
     String payload = b64("""
@@ -224,7 +226,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void segmentCount_fourSegments_invalid() {
-    // Use case: 4+-segment input -> InvalidJWTException.
+    // Use case: A token with more than three segments is rejected by the unsecured decode.
     String header = b64("""
         {"alg":"none"}""");
     String payload = b64("""
@@ -240,7 +242,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void segmentCount_twoSegments_missingSignature() {
-    // Use case: 3-segment split still enforced; 2-segment input -> MissingSignatureException.
+    // Use case: A token with no signature segment is rejected by the unsecured decode as missing its signature.
     String header = b64("""
         {"alg":"none"}""");
     String payload = b64("""
@@ -269,7 +271,7 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void timeValidation_doesNotRun() {
-    // Use case: time validation does NOT run -- an expired token still parses.
+    // Use case: The unsecured decode returns an expired token with its expiration intact.
     long pastEpoch = Instant.parse("2000-01-01T00:00:00Z").getEpochSecond();
     String header = b64("""
         {"alg":"none"}""");

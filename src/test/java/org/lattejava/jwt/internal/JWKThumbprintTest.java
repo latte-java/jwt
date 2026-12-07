@@ -97,8 +97,7 @@ public class JWKThumbprintTest {
 
   @Test
   public void fieldOrderIndependence() {
-    // Use case: the thumbprint is computed by the internal CanonicalJSONWriter, so it depends only on the key's
-    // members and never on the order they were set in.
+    // Use case: Two keys with the same members set in a different order have the same thumbprint.
     JSONWebKey k1 = rfc7638Rsa();
     String t1 = k1.thumbprintSHA256();
     assertEquals(t1, "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs");

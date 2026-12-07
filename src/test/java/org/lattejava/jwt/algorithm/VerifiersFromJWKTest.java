@@ -58,10 +58,8 @@ public class VerifiersFromJWKTest extends BaseTest {
 
   @Test
   public void fromJWK_ES256K_usableOrRejectedNamingTheCurve() {
-    // Use case: ES256K needs a provider that can sign over secp256k1, and not every configuration has one -- the JDK's
-    // own EC provider supplies the curve parameters but no ECDSA over them, and FIPS-approved mode omits it entirely.
-    // Where the curve is usable the JWK yields a verifier bound to ES256K alone; where it is not, construction fails
-    // naming the curve rather than deferring to an invalid-signature at verify time.
+    // Use case: Where the provider supports the curve the key yields a verifier bound to its one algorithm, and where
+    // it does not, construction fails naming the curve. This test depends on the provider.
     Map<String, Object> m = new HashMap<>();
     m.put("kty", "EC");
     m.put("kid", "k1");
@@ -82,8 +80,8 @@ public class VerifiersFromJWKTest extends BaseTest {
 
   @Test(dataProvider = "controlCharacterJWKs")
   public void fromJWK_controlCharactersAreSanitized(Map<String, Object> jwk, InvalidJWKException.Reason reason) {
-    // Use case: these members are chosen by whoever operates the JWKS and land in messages callers log, so a value
-    // carrying CRLF could forge log lines. The value still reaches the message -- only the control characters go.
+    // Use case: A key member carrying control characters is rejected with a message that keeps the value but strips the
+    // control characters.
     InvalidJWKException e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(JSONWebKey.fromMap(jwk)));
     assertEquals(e.reason(), reason);
     assertFalse(e.getMessage().contains("\r"), e.getMessage());
@@ -237,8 +235,8 @@ public class VerifiersFromJWKTest extends BaseTest {
 
   @Test(dataProvider = "validAlgCrvPairs")
   public void fromJWK_validAlgCrvPair_producesUsableVerifier(String fixturePath, Algorithm expectedAlg) throws IOException {
-    // Use case: each (alg, kty, crv) pair in the valid matrix must produce a Verifier bound to
-    // the expected algorithm. Adds a kid since fixtures don't carry one.
+    // Use case: Each valid pairing of algorithm, key type and curve produces a verifier bound to the expected
+    // algorithm.
     @SuppressWarnings("unchecked")
     Map<String, Object> m = org.lattejava.jwt.internal.JSONBridge.parse(Files.readAllBytes(Paths.get(fixturePath)));
     m.put("kid", "k1");

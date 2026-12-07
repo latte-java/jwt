@@ -132,8 +132,7 @@ public class JSONWebKeyParserTest extends BaseJWTTest {
 
   @Test
   public void parse_ec_secp256k1() {
-    // Use case: ES256K (RFC 8812) uses crv=secp256k1, which Verifiers.fromJWK accepts but this parser used to reject
-    // as an unrecognized curve, leaving ES256K unreachable from a JWKS.
+    // Use case: A key on the Koblitz curve parses to an elliptic curve public key.
     JSONWebKey jwk = JSONWebKey.builder()
                                .kty(KeyType.EC)
                                .alg(Algorithm.ES256K)
@@ -148,8 +147,7 @@ public class JSONWebKeyParserTest extends BaseJWTTest {
 
   @Test
   public void parse_ec_unknownCurveStillRejected() {
-    // Use case: adding secp256k1 must not turn the curve switch into a pass-through for arbitrary crv values. The
-    // UnsupportedOperationException is wrapped by the method's catch-all, so the observable type is the parser one.
+    // Use case: A key naming a curve the parser does not know is rejected with the parser exception.
     JSONWebKey jwk = JSONWebKey.builder()
                                .kty(KeyType.EC)
                                .alg(Algorithm.ES256)
@@ -166,6 +164,7 @@ public class JSONWebKeyParserTest extends BaseJWTTest {
 
   @Test(invocationCount = 1_000)
   public void parse_ec() {
+    // Use case: A key built from a generated elliptic curve key pair parses to a public key with the same coordinates.
     KeyPair keyPair = KeyPairs.generateEC_256();
 
     // Build a JSON Web Key from our own EC key pair
@@ -295,6 +294,7 @@ public class JSONWebKeyParserTest extends BaseJWTTest {
 
   @Test(invocationCount = 100)
   public void parse_rsa() {
+    // Use case: A key built from a generated RSA key pair parses to a public key with the same modulus and exponent.
     KeyPair keyPair = KeyPairs.generateRSA_2048();
 
     // Build a JSON Web Key from our own RSA key pair

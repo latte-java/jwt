@@ -72,8 +72,8 @@ public class JWTDecoderTest {
   @Test(dataProvider = "requiredClaimsCases")
   public void requiredClaims_presence(Set<String> required, JWT jwt, Class<? extends Exception> expected,
                                       String messageFragment) {
-    // Use case: RFC 7519 makes every claim optional, including exp, so a token with no expiration never expires. An
-    // application that will not accept one -- or that depends on iss or a tenant claim -- names them here.
+    // Use case: A token missing a claim the decoder requires is rejected, and one that carries every required claim is
+    // returned.
     JWTDecoder decoder = JWTDecoder.builder()
                                    .clock(Clock.fixed(REQUIRED_CLAIMS_NOW, ZoneOffset.UTC))
                                    .requiredClaims(required)
@@ -110,7 +110,7 @@ public class JWTDecoderTest {
 
   @Test
   public void requiredClaims_reuseAndNullDisable() {
-    // Use case: the set is defensively copied at build(), and passing null clears the requirement.
+    // Use case: The required claims are copied when the decoder is built, and passing null removes the requirement.
     Set<String> required = new HashSet<>();
     required.add("iss");
     JWTDecoder.Builder b = JWTDecoder.builder().requiredClaims(required);
@@ -130,8 +130,7 @@ public class JWTDecoderTest {
 
   @Test
   public void requiredClaims_unsecuredDecodeNotSubjectToTheCheck() {
-    // Use case: decodeUnsecured documents that decoder policy is not applied; requiredClaims follows expectedType and
-    // expectedAlgorithms in staying out of that path.
+    // Use case: The unsecured decode returns a token that lacks a claim the decoder requires.
     JWTDecoder decoder = JWTDecoder.builder().requiredClaims(Set.of("exp")).build();
     String encoded = new JWTEncoder().encode(JWT.builder().subject("s").build(), signer());
     assertNotNull(decoder.decodeUnsecured(encoded));
@@ -237,7 +236,8 @@ public class JWTDecoderTest {
 
   @Test
   public void duplicateJsonKeys_default_vs_opt_in() {
-    // Use case: duplicate JSON keys rejected by default; accepted under an explicit KEEP_LAST policy.
+    // Use case: A repeated claim is rejected by default and accepted when the decoder is configured to keep the last
+    // value.
     String header = b64("""
         {"alg":"HS256"}""");
     String payload = b64("""
@@ -402,7 +402,7 @@ public class JWTDecoderTest {
 
   @Test
   public void maxNestingDepth_boundary() {
-    // Use case: maxNestingDepth boundary -- depth N accepted, depth N+1 rejected.
+    // Use case: Claims nested exactly to the configured depth are accepted, and one level deeper is rejected.
     StringBuilder nested = new StringBuilder();
     int depth = 6;
     for (int i = 0; i < depth; i++) nested.append("""
@@ -439,7 +439,7 @@ public class JWTDecoderTest {
 
   @Test
   public void maxNumberLength_boundary() {
-    // Use case: maxNumberLength boundary -- a 1001-digit JSON number rejected when limit is 1000.
+    // Use case: A number exactly at the configured length is accepted, and one digit longer is rejected.
     StringBuilder digits = new StringBuilder();
     for (int i = 0; i < 1001; i++) digits.append('1');
 
@@ -495,10 +495,8 @@ public class JWTDecoderTest {
 
   @Test
   public void signatureBeforeParseOrdering() {
-    // Use case: a token with valid header, BAD signature, and a payload that would
-    // throw on parse (e.g. malformed JSON) must surface the signature failure FIRST,
-    // not the JSON parse failure -- unauthenticated payloads must never be parsed
-    // into JWT objects.
+    // Use case: A token with a bad signature and an unparseable payload fails on the signature, so an unauthenticated
+    // payload is never parsed.
     String header = b64("""
         {"alg":"HS256"}""");
     // Payload that is NOT valid JSON -- if parsing ran first, this would throw
@@ -527,7 +525,7 @@ public class JWTDecoderTest {
 
   @Test
   public void tamperedPayload_rejected() {
-    // Use case: tampered payload (signature unchanged) -> InvalidJWTSignatureException.
+    // Use case: A token whose payload was changed after signing fails signature verification.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, signer());
 

@@ -22,7 +22,8 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discoverFromWellKnown_does_not_validate_issuer_equality() {
-    // Use case: discoverFromWellKnown passes null expectedIssuer, so differing issuer in response is accepted.
+    // Use case: Discovery from an explicit well-known URL accepts a document whose issuer differs from the host it was
+    // fetched from.
     String body = """
         {
           "issuer": "https://some-other-host.example",
@@ -37,9 +38,10 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discoverFromWellKnown_throws_OpenIDConnectException_on_malformed_JSON() {
-    // Use case: a syntactically invalid discovery document must surface as OpenIDConnectException, not as whatever
-    // exception type the underlying JSON parser happens to throw.
-    serveJSON("/.well-known/openid-configuration", "{\"issuer\": ");
+    // Use case: A discovery document that is not valid JSON fails with the discovery exception, never with the JSON
+    // parser's own type.
+    serveJSON("/.well-known/openid-configuration", """
+        {"issuer":""");
 
     try {
       OpenIDConnect.discoverFromWellKnown(baseURL + "/.well-known/openid-configuration");
@@ -52,7 +54,7 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discoverFromWellKnown_throws_on_missing_jwks_uri() {
-    // Use case: missing jwks_uri field → OpenIDConnectException mentioning jwks_uri.
+    // Use case: A discovery document without a key set URL is rejected with a message naming the missing field.
     String body = """
         {"issuer":"{{baseURL}}"}""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
@@ -68,8 +70,8 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discover_appends_well_known_path_and_strips_trailing_slash_from_issuer() {
-    // Use case: discover(issuer + "/") strips the trailing slash, appends /.well-known/openid-configuration,
-    // and returns a parsed config when the response issuer matches.
+    // Use case: Discovery from an issuer with a trailing slash fetches the well-known path under it and returns the
+    // parsed configuration.
     String body = """
         {
           "issuer": "{{baseURL}}",
@@ -104,16 +106,28 @@ public class OpenIDConnectDiscoverTest {
   }
 
   @Test
+  public void discover_rejects_a_wrong_typed_registered_field() {
+    // Use case: A fetched document whose registered field has the wrong JSON type fails with the discovery exception
+    // and the public JSON exception as its cause.
+    serveJSON("/.well-known/openid-configuration", """
+        {
+          "issuer": "{{baseURL}}",
+          "jwks_uri": 42
+        }""".replace("{{baseURL}}", baseURL));
+
+    OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
+    assertEquals(e.getCause().getClass(), JSONProcessingException.class);
+  }
+
+  @Test
   public void discover_enforces_response_byte_cap_via_FetchLimits() {
-    // Use case: FetchLimits.maxResponseBytes(64) causes a large response to throw OpenIDConnectException.
-    StringBuilder sb = new StringBuilder("""
-        {"issuer":"{{baseURL}}","jwks_uri":"{{baseURL}}/jwks","x_padding":\"""".replace("{{baseURL}}", baseURL));
-    while (sb.length() < 200) {
-      sb.append("AAAAAAAAAA");
-    }
-    sb.append("""
-        "}""");
-    serveJSON("/.well-known/openid-configuration", sb.toString());
+    // Use case: A discovery response larger than the configured response size limit fails the discovery.
+    serveJSON("/.well-known/openid-configuration", """
+        {
+          "issuer": "{{baseURL}}",
+          "jwks_uri": "{{baseURL}}/jwks",
+          "x_padding": "{{padding}}"
+        }""".replace("{{baseURL}}", baseURL).replace("{{padding}}", "A".repeat(200)));
 
     FetchLimits limits = FetchLimits.builder().maxResponseBytes(64).build();
     try {
@@ -126,16 +140,14 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discover_normalizes_trailing_slash_on_both_sides_of_issuer_check() {
-    // Use case: trailing-slash normalization applies to both input and response, so
-    // (issuer without slash / response with slash) and (issuer with slash / response without slash) both succeed.
-    // Two contexts on the same server: root path and /x/ path.
-    // Context 1: response issuer has trailing slash; input issuer does not
+    // Use case: The issuer check ignores a trailing slash on either the requested issuer or the issuer in the response.
+    // The root document's issuer has a trailing slash that the request lacks.
     String bodyRootWithSlash = """
         {
           "issuer": "{{baseURL}}/",
           "jwks_uri": "{{baseURL}}/jwks"
         }""".replace("{{baseURL}}", baseURL);
-    // Context 2: response issuer has no trailing slash; input issuer has trailing slash
+    // The nested document's issuer lacks the trailing slash that the request has.
     String bodySubWithoutSlash = """
         {
           "issuer": "{{baseURL}}/x",
@@ -155,7 +167,8 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discover_passes_response_through_typed_routing() {
-    // Use case: typed fields and unknown extension keys are both preserved in the parsed config.
+    // Use case: Typed fields and unknown extension members of a fetched document are both present on the parsed
+    // configuration.
     String body = """
         {
           "issuer": "{{baseURL}}",
@@ -191,7 +204,7 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discover_rejects_issuer_equality_mismatch() {
-    // Use case: response issuer differs from the expected issuer → OpenIDConnectException with attacker host in message.
+    // Use case: A document whose issuer differs from the requested issuer is rejected with a message naming both.
     String body = """
         {
           "issuer": "https://attacker.example",
@@ -246,7 +259,7 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discover_throws_when_issuer_field_is_missing() {
-    // Use case: missing issuer field in discovery response → OpenIDConnectException.
+    // Use case: A discovery document without an issuer is rejected when an issuer is expected.
     String body = """
         {"jwks_uri":"{{baseURL}}/jwks"}""".replace("{{baseURL}}", baseURL);
     serveJSON("/.well-known/openid-configuration", body);
@@ -262,7 +275,7 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discover_with_customizer_invokes_customizer_on_connection() {
-    // Use case: Consumer<HttpURLConnection> customizer is called with the prepared connection.
+    // Use case: The connection customizer is called with the connection before the document is fetched.
     String body = """
         {
           "issuer": "{{baseURL}}",

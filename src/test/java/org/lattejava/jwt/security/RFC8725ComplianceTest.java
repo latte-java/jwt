@@ -50,9 +50,8 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // FIPS 186-5 §A.1.1 - and e < 2^256
   @Test(dataProvider = "rsaPublicExponents")
   public void rfc8017_section_3_rsaPublicExponentBounds(BigInteger exponent, boolean accepted) throws Exception {
-    // Use case: a hostile key source picks the exponent. Broken values are cryptographically useless, and an oversized
-    // one makes every verification a proportionally expensive modular exponentiation. The modulus stays at 2048 bits
-    // because KeyFactory caps the exponent at 64 bits above 3072, which would reject the oversized case on its own.
+    // Use case: An RSA key whose public exponent is broken or oversized is rejected, and one with a sound exponent is
+    // accepted.
     RSAPublicKey key;
     try {
       key = syntheticRsa(2048, exponent);
@@ -97,6 +96,7 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8725 §2.1 - "none" alg attack rejected
   @Test
   public void rfc8725_section_2_1_noneAlgAttackRejected() {
+    // Use case: An unsigned token is rejected when the decoder is given a verifier for a signing algorithm.
     String header = b64("""
         {
           "alg": "none",
@@ -135,7 +135,7 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8725 §2.6 - Multiplicity of JSON encodings (base64URL strictness)
   @Test
   public void rfc8725_section_2_6_base64UrlStrictDecoding() {
-    // Header encoded with standard base64 ("+", "/", padding) is rejected.
+    // Use case: A token whose header segment carries a character outside the Base64URL alphabet is rejected.
     String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9+." + b64("""
         {"sub":"abc"}""") + ".sig";
     expectException(InvalidJWTException.class, () ->
@@ -145,22 +145,31 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8725 §2.6 - duplicate JSON keys are rejected by default, in the header and in the claims
   @Test
   public void rfc8725_section_2_6_duplicateJsonKeysRejected() {
+    // Use case: A repeated member is rejected by default in the claims, including a registered claim and a null
+    // occurrence, and in the header.
+    // A custom claim.
     byte[] dup = """
         {
           "a": 1,
           "a": 2
         }""".getBytes(StandardCharsets.UTF_8);
     expectException(JSONProcessingException.class, () -> JWT.fromJSON(dup, null));
+
+    // A registered claim.
     expectException(JSONProcessingException.class, () -> JWT.fromJSON("""
         {
           "exp": 1,
           "exp": 2
         }""".getBytes(StandardCharsets.UTF_8), null));
+
+    // A null occurrence.
     expectException(JSONProcessingException.class, () -> JWT.fromJSON("""
         {
           "a": null,
           "a": 2
         }""".getBytes(StandardCharsets.UTF_8), null));
+
+    // A header parameter.
     expectException(JSONProcessingException.class, () -> Header.fromJSON("""
         {
           "alg": "HS256",
@@ -287,6 +296,7 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8725 §3.3 - Validate all cryptographic operations: verifier failure throws
   @Test
   public void rfc8725_section_3_3_verifierFailureThrows() {
+    // Use case: A token whose signature was altered fails verification instead of being returned.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(HMAC_SECRET_32));
     char last = token.charAt(token.length() - 1);
@@ -299,6 +309,7 @@ public class RFC8725ComplianceTest extends BaseJWTTest {
   // RFC 8725 §3.4 - Validate cryptographic inputs (maxInputBytes / maxNestingDepth)
   @Test
   public void rfc8725_section_3_4_inputSizeCapped() {
+    // Use case: A token longer than the decoder's input size limit is rejected before it is parsed.
     JWTDecoder decoder = JWTDecoder.builder().maxInputBytes(100).build();
     String header = b64("""
         {"alg":"HS256"}""");

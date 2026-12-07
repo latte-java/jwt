@@ -29,6 +29,8 @@ public class FetchLimitsTest extends BaseTest {
 
   @Test
   public void builder_overrides_each_field() {
+    // Use case: Every limit set on the builder, including each parse cap set through the customizer, is returned by the
+    // built limits.
     FetchLimits limits = FetchLimits.builder()
                                     .allowCrossOriginRedirects(true)
                                     .jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_FIRST)
@@ -51,6 +53,7 @@ public class FetchLimitsTest extends BaseTest {
 
   @Test
   public void builder_rejects_negative_redirects() {
+    // Use case: A negative redirect limit is rejected when it is set.
     assertThrows(IllegalArgumentException.class, () -> FetchLimits.builder().maxRedirects(-1));
   }
 
@@ -62,6 +65,7 @@ public class FetchLimitsTest extends BaseTest {
 
   @Test
   public void builder_rejects_zero_or_negative_numeric_limits() {
+    // Use case: A response size limit or parse cap that is zero or negative is rejected when it is set.
     assertThrows(IllegalArgumentException.class, () -> FetchLimits.builder().maxResponseBytes(0));
     assertThrows(IllegalArgumentException.class, () -> FetchLimits.builder().maxResponseBytes(-1));
     assertThrows(IllegalArgumentException.class, () -> FetchLimits.builder().jsonParserConfig(c -> c.maxNestingDepth(0)));
@@ -72,8 +76,7 @@ public class FetchLimitsTest extends BaseTest {
 
   @Test
   public void changing_one_cap_keeps_the_other_hardened_defaults() {
-    // Use case: A customizer that changes one parse cap leaves the others at the library's hardened defaults, so
-    // loosening one limit never also allows duplicate keys or deeper nesting.
+    // Use case: A customizer that changes one parse cap leaves the others at this library's hardened defaults.
     FetchLimits limits = FetchLimits.builder().jsonParserConfig(c -> c.maxNumberLength(2000)).build();
     assertEquals(limits.jsonParserConfig().maxNumberLength(), 2000);
     assertEquals(limits.jsonParserConfig().maxNestingDepth(), 16);
@@ -82,6 +85,7 @@ public class FetchLimitsTest extends BaseTest {
 
   @Test
   public void defaults_match_documented_values() {
+    // Use case: The default limits carry the documented response, redirect and parse caps and reject duplicate keys.
     FetchLimits d = FetchLimits.defaults();
     assertEquals(d.maxResponseBytes(), 1024 * 1024);
     assertEquals(d.maxRedirects(), 3);

@@ -20,7 +20,7 @@ import static org.testng.Assert.*;
 public class JSONBridgeTest extends BaseTest {
   @Test
   public void parse_enforces_array_element_cap() {
-    // Use case: array cap from FetchLimits is honoured -- too many elements raises JSONProcessingException.
+    // Use case: An array with more elements than the fetch limits allow fails the parse.
     StringBuilder sb = new StringBuilder("""
         {"keys":[""");
     for (int i = 0; i < 5; i++) {
@@ -34,7 +34,7 @@ public class JSONBridgeTest extends BaseTest {
 
   @Test
   public void parse_enforces_nesting_depth_cap() {
-    // Use case: nesting depth cap from FetchLimits is honoured -- too deep raises JSONProcessingException.
+    // Use case: A document nested deeper than the fetch limits allow fails the parse.
     String deep = """
         {
           "a": {
@@ -51,7 +51,7 @@ public class JSONBridgeTest extends BaseTest {
 
   @Test
   public void parse_rejects_duplicate_keys_by_default() {
-    // Use case: default FetchLimits disallows duplicate JSON keys.
+    // Use case: A document with a repeated member fails the parse under the default fetch limits.
     String dup = """
         {
           "k": 1,
@@ -62,7 +62,7 @@ public class JSONBridgeTest extends BaseTest {
 
   @Test
   public void parse_returns_top_level_object() {
-    // Use case: valid JSON object is parsed and values are accessible by key.
+    // Use case: A valid JSON object is returned as a map of its members.
     Map<String, Object> map = JSONBridge.parse(stream("""
         {
           "k": "v",
@@ -74,7 +74,7 @@ public class JSONBridgeTest extends BaseTest {
 
   @Test
   public void parse_wraps_io_exception() {
-    // Use case: an IOException thrown by the InputStream during drain is wrapped in JSONProcessingException.
+    // Use case: A read failure on the stream surfaces as the public JSON exception with the I/O failure as its cause.
     InputStream broken = new InputStream() {
       @Override
       public int read() throws IOException {

@@ -5,9 +5,11 @@
 
 package org.lattejava.jwt.jwks;
 
+import java.nio.charset.*;
 import java.util.*;
 
 import org.lattejava.jwt.*;
+import org.lattejava.jwt.internal.JSONBridge;
 import org.testng.*;
 import org.testng.annotations.*;
 
@@ -31,6 +33,10 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class JSONWebKeyTest {
+  private static final List<String> ARRAY_PARAMETER_NAMES = List.of("key_ops", "x5c");
+  private static final List<String> STRING_PARAMETER_NAMES = List.of(
+      "alg", "crv", "d", "dp", "dq", "e", "kid", "kty", "n", "p", "q", "qi", "use", "x", "x5t", "x5t#S256", "x5u", "y");
+
   // ---------- toString redaction ----------
 
   private static void assertNotSame(Object a, Object b) {
@@ -39,9 +45,8 @@ public class JSONWebKeyTest {
 
   @Test
   public void toJSON_fromJSON_round_trip() {
-    // Use case: the @JSON-generated pair round-trips a JWK, covering the two mappings that needed library support --
-    // alg/kty read back through their of() factories (preserving interned identity), and the x5tS256 field carried
-    // under its RFC 7517 wire key [x5t#S256].
+    // Use case: A key written to JSON and parsed back equals the original, with the interned algorithm and key type
+    // and the certificate thumbprint under its wire name.
     JSONWebKey key = JSONWebKey.builder()
                                .alg(Algorithm.RS256)
                                .kty(KeyType.RSA)
@@ -54,12 +59,15 @@ public class JSONWebKeyTest {
                                .parameter("acme_param", "v")
                                .build();
 
+    // Write the key and check the wire names.
     String json = key.toJSON();
-    assertTrue(json.contains("\"x5t#S256\":\"thumb\""), json);
-    assertTrue(json.contains("\"alg\":\"RS256\""), json);
-    assertTrue(json.contains("\"kty\":\"RSA\""), json);
+    Map<String, Object> wire = JSONBridge.parse(json.getBytes(StandardCharsets.UTF_8));
+    assertEquals(wire.get("x5t#S256"), "thumb");
+    assertEquals(wire.get("alg"), "RS256");
+    assertEquals(wire.get("kty"), "RSA");
 
-    JSONWebKey parsed = JSONWebKey.fromJSON(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    // Parse it back.
+    JSONWebKey parsed = JSONWebKey.fromJSON(json.getBytes(StandardCharsets.UTF_8));
 
     assertSame(parsed.alg(), Algorithm.RS256);
     assertSame(parsed.kty(), KeyType.RSA);
@@ -71,15 +79,14 @@ public class JSONWebKeyTest {
 
   @Test
   public void fromJSON_rejects_a_duplicate_member() {
-    // Use case: fromJSON applies this library's hardened caps rather than the JSON library's defaults, so a JWK
-    // naming kty twice is refused outright instead of resolving to the second occurrence.
+    // Use case: A key that repeats a member is rejected under the default parse configuration.
     byte[] json = """
         {
           "kty": "RSA",
           "kty": "oct",
           "kid": "k1"
-        }""".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-    Assert.assertThrows(org.lattejava.jwt.JSONProcessingException.class, () -> JSONWebKey.fromJSON(json));
+        }""".getBytes(StandardCharsets.UTF_8);
+    Assert.assertThrows(JSONProcessingException.class, () -> JSONWebKey.fromJSON(json));
   }
 
   @Test
@@ -94,7 +101,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void builder_parameter_accepts_custom_parameter_and_round_trips() {
-    // Use case: Builder.parameter() accepts a non-registered parameter; round-trips through toJSON
+    // Use case: A custom parameter set on the builder is readable from the key and survives a write and a parse.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .n("AQAB")
@@ -103,10 +110,10 @@ public class JSONWebKeyTest {
                              .build();
 
     assertEquals(k.get("custom_field"), "custom-value");
-    String j = k.toJSON();
-    assertTrue(j.contains("\"custom_field\":\"custom-value\""), j);
 
-    Map<String, Object> back = org.lattejava.jwt.internal.JSONBridge.parse(j.getBytes());
+    // Write the key, parse the JSON and rebuild the key from the parsed map.
+    Map<String, Object> back = JSONBridge.parse(k.toJSON().getBytes(StandardCharsets.UTF_8));
+    assertEquals(back.get("custom_field"), "custom-value");
     JSONWebKey k2 = JSONWebKey.fromMap(back);
     assertEquals(k2.get("custom_field"), "custom-value");
   }
@@ -115,12 +122,10 @@ public class JSONWebKeyTest {
 
   @Test(dataProvider = "registeredParamNames")
   public void builder_parameter_rejects_registered_parameter_name(String name) {
-    try {
-      JSONWebKey.builder().parameter(name, "value");
-      fail("Expected JSONWebKeyException for registered name [" + name + "].");
-    } catch (JSONWebKeyException expected) {
-      assertTrue(expected.getMessage().contains(name));
-    }
+    // Use case: A registered parameter name is refused as a custom parameter, so it can only be set through its
+    // typed builder method.
+    JSONWebKeyException e = expectThrows(JSONWebKeyException.class, () -> JSONWebKey.builder().parameter(name, "value"));
+    assertEquals(e.getMessage(), "JWK [" + name + "] is a registered parameter; set it via the typed builder method");
   }
 
   @Test
@@ -180,7 +185,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void fromMap_parses_key_ops_as_typed_list() {
-    // Use case: fromMap parses key_ops as a List<String> on the typed field
+    // Use case: A key operations array in the map lands on the typed accessor and not in the custom parameters.
     Map<String, Object> wire = new LinkedHashMap<>();
     wire.put("kty", "RSA");
     wire.put("n", "AQAB");
@@ -193,23 +198,135 @@ public class JSONWebKeyTest {
   }
 
   @Test
-  public void fromMap_rejects_a_wrong_typed_registered_parameter() {
-    // Use case: a JWKS endpoint serving {"kid":123} must not have the number coerced into the key ID [123].
-    for (String name : List.of("alg", "kid", "kty", "n", "use", "x5t#S256")) {
+  public void fromJSON_and_fromMap_read_every_registered_parameter() {
+    // Use case: A document carrying every registered parameter populates every typed accessor, identically through
+    // the typed parse and through the map, and nothing lands in the custom parameters.
+    byte[] json = """
+        {
+          "alg": "RS256",
+          "crv": "P-256",
+          "d": "d-value",
+          "dp": "dp-value",
+          "dq": "dq-value",
+          "e": "e-value",
+          "key_ops": ["sign", "verify"],
+          "kid": "kid-value",
+          "kty": "RSA",
+          "n": "n-value",
+          "p": "p-value",
+          "q": "q-value",
+          "qi": "qi-value",
+          "use": "sig",
+          "x": "x-value",
+          "x5c": ["cert-1", "cert-2"],
+          "x5t": "x5t-value",
+          "x5t#S256": "x5t-s256-value",
+          "x5u": "https://example.test/cert",
+          "y": "y-value"
+        }""".getBytes(StandardCharsets.UTF_8);
+
+    // Parse through the generated companion.
+    JSONWebKey key = JSONWebKey.fromJSON(json);
+    assertSame(key.alg(), Algorithm.RS256);
+    assertEquals(key.crv(), "P-256");
+    assertEquals(key.d(), "d-value");
+    assertEquals(key.dp(), "dp-value");
+    assertEquals(key.dq(), "dq-value");
+    assertEquals(key.e(), "e-value");
+    assertEquals(key.keyOps(), List.of("sign", "verify"));
+    assertEquals(key.kid(), "kid-value");
+    assertSame(key.kty(), KeyType.RSA);
+    assertEquals(key.n(), "n-value");
+    assertEquals(key.p(), "p-value");
+    assertEquals(key.q(), "q-value");
+    assertEquals(key.qi(), "qi-value");
+    assertEquals(key.use(), "sig");
+    assertEquals(key.x(), "x-value");
+    assertEquals(key.x5c(), List.of("cert-1", "cert-2"));
+    assertEquals(key.x5t(), "x5t-value");
+    assertEquals(key.x5tS256(), "x5t-s256-value");
+    assertEquals(key.x5u(), "https://example.test/cert");
+    assertEquals(key.y(), "y-value");
+    assertEquals(key.customParameters(), Map.of());
+
+    // Parse through the map and compare.
+    assertEquals(JSONWebKey.fromMap(JSONBridge.parse(json)), key);
+
+    // Write it back and parse again.
+    assertEquals(JSONWebKey.fromJSON(key.toJSON().getBytes(StandardCharsets.UTF_8)), key);
+  }
+
+  @Test(dataProvider = "wrongTypedParameters")
+  public void fromJSON_rejects_a_wrong_typed_registered_parameter(String name, Object value, String message) {
+    // Use case: A registered parameter of the wrong JSON type fails the typed parse with the public exception and
+    // the runtime's exception as its cause.
+    Map<String, Object> wire = new LinkedHashMap<>();
+    wire.put(name, value);
+    byte[] json = JSONBridge.write(wire).getBytes(StandardCharsets.UTF_8);
+
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONWebKey.fromJSON(json));
+    assertNotNull(e.getCause());
+  }
+
+  @Test(dataProvider = "registeredParamNames")
+  public void fromJSON_treats_a_null_registered_parameter_as_absent(String name) {
+    // Use case: A registered parameter whose value is null parses to a key that leaves it unset.
+    JSONWebKey key = JSONWebKey.fromJSON("""
+        {"{{name}}":null}""".replace("{{name}}", name).getBytes(StandardCharsets.UTF_8));
+    assertNull(key.get(name));
+    assertEquals(key, JSONWebKey.builder().build());
+  }
+
+  @Test
+  public void fromMap_accepts_typed_alg_and_kty_values() {
+    // Use case: A map that already holds the typed algorithm and key type, as a serializable map does, is accepted.
+    Map<String, Object> wire = new LinkedHashMap<>();
+    wire.put("alg", Algorithm.ES256);
+    wire.put("kty", KeyType.EC);
+
+    JSONWebKey key = JSONWebKey.fromMap(wire);
+    assertSame(key.alg(), Algorithm.ES256);
+    assertSame(key.kty(), KeyType.EC);
+  }
+
+  @Test(dataProvider = "wrongTypedParameters")
+  public void fromMap_rejects_a_wrong_typed_registered_parameter(String name, Object value, String message) {
+    // Use case: A registered parameter of the wrong JSON type is rejected by name and never coerced to a string.
+    Map<String, Object> wire = new LinkedHashMap<>();
+    wire.put(name, value);
+
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> JSONWebKey.fromMap(wire));
+    assertEquals(e.getMessage(), message);
+  }
+
+  @Test
+  public void fromMap_rejects_a_null_element_in_an_array_parameter() {
+    // Use case: An array parameter holding a null element is rejected by name.
+    for (String name : ARRAY_PARAMETER_NAMES) {
       Map<String, Object> wire = new LinkedHashMap<>();
-      wire.put("kty", "RSA");
-      wire.put(name, 123L);
+      wire.put(name, Collections.singletonList(null));
 
       IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> JSONWebKey.fromMap(wire));
-      assertEquals(e.getMessage(), "JWK [" + name + "] must be a string");
+      assertEquals(e.getMessage(), "JWK [" + name + "] must be an array of strings");
     }
+  }
+
+  @Test(dataProvider = "registeredParamNames")
+  public void fromMap_treats_a_null_registered_parameter_as_absent(String name) {
+    // Use case: A registered parameter mapped to null builds a key that leaves it unset.
+    Map<String, Object> wire = new LinkedHashMap<>();
+    wire.put(name, null);
+
+    JSONWebKey key = JSONWebKey.fromMap(wire);
+    assertNull(key.get(name));
+    assertEquals(key, JSONWebKey.builder().build());
   }
 
   // ---------- x5t#S256 wire-form mapping ----------
 
   @Test
   public void fromMap_parses_x5u_as_typed_field() {
-    // Use case: fromMap parses x5u as a typed String field
+    // Use case: A certificate URL in the map lands on the typed accessor and not in the custom parameters.
     Map<String, Object> wire = new LinkedHashMap<>();
     wire.put("kty", "RSA");
     wire.put("x5u", "https://example.test/keys");
@@ -221,7 +338,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void fromMap_reads_x5t_S256_wire_key() {
-    // Use case: fromMap reads "x5t#S256" into the x5tS256 field
+    // Use case: The SHA-256 certificate thumbprint is read from its wire name into the typed accessor.
     Map<String, Object> wire = new LinkedHashMap<>();
     wire.put("kty", "RSA");
     wire.put("n", "AQAB");
@@ -234,26 +351,13 @@ public class JSONWebKeyTest {
     assertFalse(k.customParameters().containsKey("x5t#S256"));
   }
 
-  @Test
-  public void fromMap_rejects_non_array_key_ops() {
-    // Use case: fromMap rejects key_ops when not a List
-    Map<String, Object> wire = new LinkedHashMap<>();
-    wire.put("kty", "RSA");
-    wire.put("key_ops", "sign"); // wrong: should be array
-    try {
-      JSONWebKey.fromMap(wire);
-      fail("Expected IllegalArgumentException for non-array key_ops.");
-    } catch (IllegalArgumentException expected) {
-      assertTrue(expected.getMessage().contains("key_ops"), expected.getMessage());
-    }
-  }
-
   // ---------- key_ops / x5u typed parsing ----------
 
   @Test
   @SuppressWarnings("unchecked")
   public void jwks_keys_array_mixed_kty_round_trips_via_fromMap() {
-    // Use case: parse a JWKS-style "keys" array of mixed RSA / EC / OKP / OCT objects
+    // Use case: Each object in a key set with mixed key types builds a key with that type's parameters, and a
+    // parameter with no typed accessor lands in the custom parameters.
     String json = """
         {
           "keys": [
@@ -283,16 +387,20 @@ public class JSONWebKeyTest {
             }
           ]
         }""";
-    Map<String, Object> wire = org.lattejava.jwt.internal.JSONBridge.parse(json.getBytes());
+
+    // Parse the key set.
+    Map<String, Object> wire = JSONBridge.parse(json.getBytes(StandardCharsets.UTF_8));
     List<Object> keys = (List<Object>) wire.get("keys");
     assertNotNull(keys);
     assertEquals(keys.size(), 4);
 
+    // Build a key from each element.
     JSONWebKey rsa = JSONWebKey.fromMap((Map<String, Object>) keys.get(0));
     JSONWebKey ec = JSONWebKey.fromMap((Map<String, Object>) keys.get(1));
     JSONWebKey okp = JSONWebKey.fromMap((Map<String, Object>) keys.get(2));
     JSONWebKey oct = JSONWebKey.fromMap((Map<String, Object>) keys.get(3));
 
+    // Verify each key by type.
     assertEquals(rsa.kty(), KeyType.RSA);
     assertEquals(rsa.kid(), "r1");
     assertEquals(rsa.n(), "AQAB");
@@ -312,7 +420,6 @@ public class JSONWebKeyTest {
 
   @DataProvider(name = "registeredParamNames")
   public Object[][] registeredParamNames() {
-    // Use case: Builder.parameter() rejects registered parameter names
     return new Object[][]{
         {"alg"}, {"crv"}, {"kid"}, {"kty"}, {"use"}, {"key_ops"}, {"x5u"},
         {"d"}, {"dp"}, {"dq"}, {"e"}, {"n"}, {"p"}, {"q"}, {"qi"},
@@ -393,11 +500,33 @@ public class JSONWebKeyTest {
     assertEquals(pub.kty(), KeyType.OKP);
   }
 
+  /** Parameter name, a value of the wrong JSON type, and the message {@code fromMap} gives for it. */
+  @DataProvider(name = "wrongTypedParameters")
+  public Object[][] wrongTypedParameters() {
+    List<Object[]> rows = new ArrayList<>();
+    for (String name : STRING_PARAMETER_NAMES) {
+      String message = "JWK [" + name + "] must be a string";
+      rows.add(new Object[]{name, 123L, message});
+      rows.add(new Object[]{name, true, message});
+      rows.add(new Object[]{name, List.of("a"), message});
+      rows.add(new Object[]{name, Map.of("a", "b"), message});
+    }
+    for (String name : ARRAY_PARAMETER_NAMES) {
+      String message = "JWK [" + name + "] must be an array of strings";
+      rows.add(new Object[]{name, "a", message});
+      rows.add(new Object[]{name, 123L, message});
+      rows.add(new Object[]{name, true, message});
+      rows.add(new Object[]{name, Map.of("a", "b"), message});
+      rows.add(new Object[]{name, List.of("a", 123L), message});
+    }
+    return rows.toArray(new Object[0][]);
+  }
+
   // ---------- Builder ----------
 
   @Test
   public void toPublicJSONWebKey_preserves_metadata_fields() {
-    // Use case: toPublicJSONWebKey carries x5c, x5t, x5t#S256, x5u, key_ops, use
+    // Use case: The public copy of a key keeps its use, key operations and certificate parameters.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.RSA)
                              .n("AQAB")
@@ -534,7 +663,7 @@ public class JSONWebKeyTest {
 
   @Test
   public void x5t_S256_round_trips() {
-    // Use case: fromMap → toJSON round-trip preserves x5t#S256 key form
+    // Use case: A SHA-256 certificate thumbprint read from a map is written back under its wire name.
     String json = """
         {
           "kty": "EC",
@@ -543,10 +672,9 @@ public class JSONWebKeyTest {
           "y": "Y",
           "x5t#S256": "thumb"
         }""";
-    Map<String, Object> map = org.lattejava.jwt.internal.JSONBridge.parse(json.getBytes());
+    Map<String, Object> map = JSONBridge.parse(json.getBytes(StandardCharsets.UTF_8));
     JSONWebKey k = JSONWebKey.fromMap(map);
     assertEquals(k.x5tS256(), "thumb");
-    String back = k.toJSON();
-    assertTrue(back.contains("\"x5t#S256\":\"thumb\""), back);
+    assertEquals(JSONBridge.parse(k.toJSON().getBytes(StandardCharsets.UTF_8)), map);
   }
 }

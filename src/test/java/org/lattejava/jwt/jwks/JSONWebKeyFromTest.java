@@ -45,7 +45,8 @@ import static org.testng.Assert.*;
 public class JSONWebKeyFromTest extends BaseJWTTest {
   @Test
   public void builder_build_defensive_copies_lists_and_other() {
-    // Use case: caller-supplied key_ops/x5c lists and later parameter() calls must not leak into a JWK already produced by build().
+    // Use case: Changing a list passed to the builder, or adding a parameter after the build, does not change a key
+    // already built.
     List<String> keyOps = new ArrayList<>();
     keyOps.add("sign");
     List<String> x5c = new ArrayList<>();
@@ -211,7 +212,8 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
 
   @Test
   public void extra_properties() throws Exception {
-    // EC 256 Public key
+    // Use case: Custom parameters added to a key built from a public key are written beside its typed members.
+    // Load the public key.
     ECPublicKey ecPublic_p256 = PEM.decode(Paths.get("src/test/resources/ec_public_key_p_256.pem")).getPublicKey();
     JSONWebKey base = JSONWebKey.from(ecPublic_p256);
     JSONWebKey withExtras = JSONWebKey.builder()

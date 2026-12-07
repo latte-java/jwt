@@ -120,7 +120,7 @@ public class X509BuilderTest extends BaseJWTTest {
 
   @Test
   public void pem_roundTrip() throws Exception {
-    // Use case: a built certificate round-trips through PEM encoding and decoding.
+    // Use case: A built certificate encoded to PEM and decoded again equals the original.
     KeyPair kp = generateKeyPair(Algorithm.ES256);
     Instant now = Instant.parse("2024-01-01T00:00:00Z");
     X509Certificate cert = X509.builder()

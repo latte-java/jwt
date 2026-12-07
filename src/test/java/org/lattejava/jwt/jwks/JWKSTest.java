@@ -195,6 +195,33 @@ public class JWKSTest extends BaseTest {
   }
 
   @Test
+  public void builder_failFast_throws_on_a_wrong_typed_key_parameter() throws Exception {
+    // Use case: A key set whose key carries a registered parameter of the wrong JSON type fails the fetch as a parse
+    // failure, with the type error as its cause.
+    startHttpServer(server -> server
+        .listenOn(PORT)
+        .handleURI("/jwks.json")
+        .andReturn(new ExpectedResponse()
+            .with(r -> r.response = """
+                {
+                  "keys": [
+                    {
+                      "kty": "RSA",
+                      "kid": 123
+                    }
+                  ]
+                }""")
+            .with(r -> r.status = 200)
+            .with(r -> r.contentType = "application/json")));
+    String url = "http://localhost:" + PORT + "/jwks.json";
+
+    JWKSFetchException e = expectThrows(JWKSFetchException.class, () -> JWKS.fromJWKS(url).failFast(true).build());
+    assertEquals(e.reason(), JWKSFetchException.Reason.PARSE);
+    assertEquals(e.getCause().getClass(), IllegalArgumentException.class);
+    assertEquals(e.getCause().getMessage(), "JWK [kid] must be a string");
+  }
+
+  @Test
   public void builder_fetchLimits_applies_to_jwks_response_size_cap() throws Exception {
     // Use case: a tight maxResponseBytes forces the initial fetch to fail; consecutiveFailures >= 1.
     String url = startJWKSServerReturningLargeBody();
@@ -1115,6 +1142,7 @@ public class JWKSTest extends BaseTest {
 
   @Test
   public void refresh_succeeds_updatesSnapshot() throws Exception {
+    // Use case: An explicit refresh fetches the key set from the endpoint again.
     startHttpServer(server -> server
         .listenOn(PORT)
         .handleURI("/jwks.json")
@@ -1132,6 +1160,8 @@ public class JWKSTest extends BaseTest {
 
   @Test
   public void refresh_throwsOnFailure() throws Exception {
+    // Use case: An explicit refresh against an unreachable endpoint fails as a network failure and counts as a
+    // consecutive failure.
     startHttpServer(server -> server
         .listenOn(PORT)
         .handleURI("/jwks.json")
@@ -1150,8 +1180,8 @@ public class JWKSTest extends BaseTest {
 
   @Test(dataProvider = "invalidMaxStaleness")
   public void maxStaleness_invalidBound_rejected(Duration refreshInterval, Duration maxStaleness) {
-    // Use case: a non-positive bound makes every key stale on arrival, and one below the refresh cadence marks keys
-    // stale before a scheduled refresh could renew them. Both turn every resolve into a blocking fetch.
+    // Use case: A staleness bound that is not positive, or is shorter than the refresh interval, is rejected when the
+    // key set is built.
     IllegalArgumentException e = expectThrows(IllegalArgumentException.class,
         () -> JWKS.fromJWKS("http://localhost:" + PORT + "/jwks.json")
                   .refreshInterval(refreshInterval)
@@ -1172,7 +1202,7 @@ public class JWKSTest extends BaseTest {
 
   @Test
   public void maxStaleness_freshSnapshot_resolves() throws Exception {
-    // Use case: keys fetched well within the staleness bound resolve straight from the cache.
+    // Use case: Keys fetched within the staleness bound resolve from the cache without another fetch.
     startHttpServer(server -> server
         .listenOn(PORT)
         .handleURI("/jwks.json")
@@ -1195,8 +1225,7 @@ public class JWKSTest extends BaseTest {
 
   @Test
   public void maxStaleness_staleSnapshot_refreshFails_returnsNull() throws Exception {
-    // Use case: the endpoint has been unreachable past the bound, so the cached key is no longer served -- it may
-    // have been revoked at the provider since the last successful fetch.
+    // Use case: Past the staleness bound, a cached key is no longer served when the refresh it triggers fails.
     HttpServerBuilder b = new HttpServerBuilder();
     b.listenOn(PORT)
      .handleURI("/jwks.json")
@@ -1224,8 +1253,8 @@ public class JWKSTest extends BaseTest {
 
   @Test
   public void maxStaleness_staleSnapshot_refreshSucceeds_resolves() throws Exception {
-    // Use case: past the bound the cached key is not served directly, but the refresh it triggers succeeds, so the
-    // caller gets a verifier backed by freshly fetched keys.
+    // Use case: Past the staleness bound, a resolve triggers a refresh and returns a verifier backed by the freshly
+    // fetched keys.
     startHttpServer(server -> server
         .listenOn(PORT)
         .handleURI("/jwks.json")
@@ -1250,8 +1279,7 @@ public class JWKSTest extends BaseTest {
 
   @Test
   public void maxStaleness_unset_staleSnapshotStillResolves() throws Exception {
-    // Use case: the default is unlimited retention, so an old snapshot keeps resolving. This is the behavior
-    // maxStaleness opts out of.
+    // Use case: With no staleness bound, an old snapshot keeps resolving after the endpoint stops answering.
     HttpServerBuilder b = new HttpServerBuilder();
     b.listenOn(PORT)
      .handleURI("/jwks.json")
