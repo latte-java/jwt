@@ -114,12 +114,9 @@ public class DerValueTest {
   }
 
   @Test
-  public void integer_malformed_rejected() {
-    // Use case: an INTEGER with no content bytes, or with a redundant leading 0x00 or 0xFF, is not DER (X.690 §8.3.2)
+  public void integer_empty_rejected() {
+    // Use case: an INTEGER with no content bytes has no value (X.690 §8.3.1)
     assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[0]).getBigInteger());
-    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[]{0x00, 0x05}).getBigInteger());
-    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[]{0x00, 0x00, 0x05}).getBigInteger());
-    assertThrows(DerDecodingException.class, () -> new DerValue(Tag.Integer, new byte[]{(byte) 0xFF, (byte) 0x80}).getBigInteger());
   }
 
   @Test(dataProvider = "integers")
@@ -127,6 +124,15 @@ public class DerValueTest {
     // Use case: minimally encoded INTEGERs decode, including the ones that need a leading 0x00 or 0xFF for their sign
     assertEquals(new DerValue(Tag.Integer, HexFormat.of().parseHex(hex)).getBigInteger().intValue(), expected);
     assertEquals(new DerValue(BigInteger.valueOf(expected)).toByteArray(), HexFormat.of().parseHex(hex));
+  }
+
+  @Test
+  public void integer_nonMinimal_accepted() throws Exception {
+    // Use case: a redundant leading 0x00 or 0xFF is not minimal DER, but it decodes to the same value and is accepted, as
+    // the JDK and OpenSSL accept it when they load a key
+    assertEquals(new DerValue(Tag.Integer, new byte[]{0x00, 0x05}).getBigInteger().intValue(), 5);
+    assertEquals(new DerValue(Tag.Integer, new byte[]{0x00, 0x00, 0x05}).getBigInteger().intValue(), 5);
+    assertEquals(new DerValue(Tag.Integer, new byte[]{(byte) 0xFF, (byte) 0x80}).getBigInteger().intValue(), -128);
   }
 
   @DataProvider(name = "integers")

@@ -112,24 +112,13 @@ public class PEMDecoderTest {
                                            .toByteArray();
     byte[] truncatedExponent = new DerOutputStream().writeValue(new DerValue(Tag.Sequence, Arrays.copyOf(integers, integers.length - 1))).toByteArray();
 
-    // A PKCS#1 public key whose modulus has one more leading 0x00 than its sign needs. The JDK accepts this encoding in a
-    // SubjectPublicKeyInfo, so only the minimal-encoding check rejects it.
-    byte[] modulus = rsaPublicKey.getModulus().toByteArray();
-    byte[] paddedModulus = new byte[modulus.length + 1];
-    System.arraycopy(modulus, 0, paddedModulus, 1, modulus.length);
-    byte[] nonMinimalModulus = new DerOutputStream().writeValue(new DerValue(Tag.Sequence, new DerOutputStream()
-        .writeValue(new DerValue(Tag.Integer, paddedModulus))
-        .writeValue(new DerValue(rsaPublicKey.getPublicExponent())))).toByteArray();
-
     String trailingMessage ="Found [1] unexpected bytes after the DER SEQUENCE";
     return new Object[][]{
         {"PKCS#1 public key with data after the outer SEQUENCE", pem("RSA PUBLIC KEY", withTrailingByte("rsa_public_key_2048.pem")), trailingMessage},
         {"PKCS#1 private key with data after the outer SEQUENCE", pem("RSA PRIVATE KEY", withTrailingByte("rsa_private_key_2048.pem")), trailingMessage},
         {"EC private key with data after the outer SEQUENCE", pem("EC PRIVATE KEY", withTrailingByte("ec_private_prime256v1_p_256_openssl.pem")), trailingMessage},
         {"PKCS#8 private key with data after the outer SEQUENCE", pem("PRIVATE KEY", withTrailingByte("ec_private_key_p_256.pem")), trailingMessage},
-        {"PKCS#1 public key with a truncated exponent", pem("RSA PUBLIC KEY", truncatedExponent), "DER length [3] exceeds the [2] bytes available"},
-        {"PKCS#1 public key with a non-minimal modulus", pem("RSA PUBLIC KEY", nonMinimalModulus), "INTEGER is not minimally encoded"},
-        {"SPKI with a 2 GB inner length", pem("PUBLIC KEY", HexFormat.of().parseHex("300604847FFFFFFF")), "DER length [2147483647] exceeds the [0] bytes available"},
+        {"PKCS#1 public key with a truncated exponent", pem("RSA PUBLIC KEY", truncatedExponent), "DER length [3] exceeds the [2] bytes available"},        {"SPKI with a 2 GB inner length", pem("PUBLIC KEY", HexFormat.of().parseHex("300604847FFFFFFF")), "DER length [2147483647] exceeds the [0] bytes available"},
         {"SPKI with data after the outer SEQUENCE", pem("PUBLIC KEY", trailing), "Found [1] unexpected bytes after the DER SEQUENCE"},
         {"PKCS#1 public key with empty INTEGERs", pem("RSA PUBLIC KEY", HexFormat.of().parseHex("300402000200")), "Expected at least [1] INTEGER content byte but found [0]"},
         {"PKCS#1 public key with context-specific [2] tags", pem("RSA PUBLIC KEY", contextSpecificIntegers), "Expected PKCS#1 public key DER sequence format [Integer | Integer]"},
@@ -256,6 +245,23 @@ public class PEMDecoderTest {
       assertNotNull(pem.publicKey, message);
       assertEquals(pem.publicKey.getFormat(), "X.509", message);
     }
+  }
+
+  @Test
+  public void public_pkcs_1_nonMinimalModulus() throws Exception {
+    // Use case: a PKCS#1 public key whose modulus has one more leading 0x00 than its sign needs loads as the same key.
+    // The JDK and OpenSSL load this encoding too.
+    RSAPublicKey expected = (RSAPublicKey) PEM.decode(Paths.get("src/test/resources/rsa_public_key_2048.pem")).publicKey;
+    byte[] modulus = expected.getModulus().toByteArray();
+    byte[] paddedModulus = new byte[modulus.length + 1];
+    System.arraycopy(modulus, 0, paddedModulus, 1, modulus.length);
+    byte[] der = new DerOutputStream().writeValue(new DerValue(Tag.Sequence, new DerOutputStream()
+        .writeValue(new DerValue(Tag.Integer, paddedModulus))
+        .writeValue(new DerValue(expected.getPublicExponent())))).toByteArray();
+
+    RSAPublicKey actual = (RSAPublicKey) PEM.decode(pem("RSA PUBLIC KEY", der)).publicKey;
+    assertEquals(actual.getModulus(), expected.getModulus());
+    assertEquals(actual.getPublicExponent(), expected.getPublicExponent());
   }
 
   @Test

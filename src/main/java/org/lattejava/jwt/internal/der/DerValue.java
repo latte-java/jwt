@@ -174,21 +174,17 @@ public class DerValue {
   }
 
   /**
-   * Read the content as an INTEGER. DER (X.690 §8.3.2) requires at least one content byte and the minimal two's
-   * complement encoding, so a leading byte that only repeats the sign of the next byte is rejected.
+   * Read the content as an INTEGER, which needs at least one content byte (X.690 §8.3.1). X.690 §8.3.2 also forbids a
+   * leading byte that only repeats the sign of the next byte, but that encoding is accepted here, as the JDK and OpenSSL
+   * accept it when they load a key: it decodes to the same value.
    *
    * @return the integer.
-   * @throws DerDecodingException if the content is empty or not minimally encoded.
+   * @throws DerDecodingException if the content is empty.
    */
   public BigInteger getBigInteger() throws DerDecodingException {
     byte[] bytes = value.toByteArray();
     if (bytes.length == 0) {
       throw new DerDecodingException("Expected at least [1] INTEGER content byte but found [0]");
-    }
-
-    if (bytes.length > 1 &&
-        ((bytes[0] == 0x00 && (bytes[1] & 0x80) == 0) || (bytes[0] == (byte) 0xFF && (bytes[1] & 0x80) != 0))) {
-      throw new DerDecodingException("INTEGER is not minimally encoded");
     }
 
     return new BigInteger(bytes);
