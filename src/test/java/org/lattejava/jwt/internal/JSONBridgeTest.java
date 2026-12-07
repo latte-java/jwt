@@ -20,7 +20,8 @@ import static org.testng.Assert.*;
 public class JSONBridgeTest extends BaseTest {
   @Test
   public void parse_enforces_array_element_cap() {
-    // Use case: An array with more elements than the fetch limits allow fails the parse.
+    // Use case: An array with more elements than the fetch limits allow fails the parse with the public exception and
+    // its cause.
     StringBuilder sb = new StringBuilder("""
         {"keys":[""");
     for (int i = 0; i < 5; i++) {
@@ -29,12 +30,14 @@ public class JSONBridgeTest extends BaseTest {
     }
     sb.append("]}");
     FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxArrayElements(3)).build();
-    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(sb.toString()), tight));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(sb.toString()), tight));
+    assertNotNull(e.getCause());
   }
 
   @Test
   public void parse_enforces_nesting_depth_cap() {
-    // Use case: A document nested deeper than the fetch limits allow fails the parse.
+    // Use case: A document nested deeper than the fetch limits allow fails the parse with the public exception and its
+    // cause.
     String deep = """
         {
           "a": {
@@ -46,7 +49,8 @@ public class JSONBridgeTest extends BaseTest {
           }
         }""";
     FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxNestingDepth(2)).build();
-    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(deep), tight));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(deep), tight));
+    assertNotNull(e.getCause());
   }
 
   @Test
@@ -57,7 +61,8 @@ public class JSONBridgeTest extends BaseTest {
           "k": 1,
           "k": 2
         }""";
-    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(dup), FetchLimits.defaults()));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(dup), FetchLimits.defaults()));
+    assertNotNull(e.getCause());
   }
 
   @Test
@@ -75,18 +80,21 @@ public class JSONBridgeTest extends BaseTest {
   @Test
   public void parse_wraps_io_exception() {
     // Use case: A read failure on the stream surfaces as the public JSON exception with the I/O failure as its cause.
+    IOException failure = new IOException("simulated");
     InputStream broken = new InputStream() {
       @Override
       public int read() throws IOException {
-        throw new IOException("simulated");
+        throw failure;
       }
 
       @Override
       public int read(byte[] b, int off, int len) throws IOException {
-        throw new IOException("simulated");
+        throw failure;
       }
     };
-    assertThrows(JSONProcessingException.class, () -> JSONBridge.parse(broken, FetchLimits.defaults()));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(broken, FetchLimits.defaults()));
+    assertEquals(e.getMessage(), "Failed to read response stream");
+    assertSame(e.getCause(), failure);
   }
 
   @Test
@@ -109,6 +117,18 @@ public class JSONBridgeTest extends BaseTest {
     // Use case: Writing a map that holds a value with no JSON form fails with the public exception and its cause.
     JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.write(Map.of("a", new Object())));
     assertNotNull(e.getCause());
+  }
+
+  @Test
+  public void write_returns_the_members_in_map_order() {
+    // Use case: A map is written as compact JSON with its members in iteration order.
+    Map<String, Object> map = new LinkedHashMap<>();
+    map.put("k", "v");
+    map.put("n", 3);
+    map.put("list", List.of(true));
+
+    assertEquals(JSONBridge.write(map), """
+        {"k":"v","n":3,"list":[true]}""");
   }
 
   private ByteArrayInputStream stream(String s) {

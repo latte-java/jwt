@@ -52,27 +52,26 @@ public class SHAKE256Test {
 
   @Test
   public void brokenProviderFallsBackToBundled() throws Exception {
-    // Use case: A registered "SHAKE256" provider that returns wrong bytes is
-    // detected by the probe self-test and the library falls back to bundled.
+    // Use case: A security provider whose digest returns wrong bytes fails the self-test, so the bundled
+    // implementation computes the digest and no provider is cached. The provider is a stub because a real one cannot
+    // be made to fail on demand.
+    // Install the broken provider ahead of every other provider.
     BrokenShakeProvider broken = new BrokenShakeProvider();
     Security.insertProviderAt(broken, 1);
     try {
-      // Reset any cached provider state from prior tests so the probe re-runs.
+      // Reset the cached provider so the probe runs again.
       SHAKE256.resetProviderCacheForTesting();
 
-      // Expect the bundled SHAKE256 result (i.e., correct), not all zeros.
+      // The digest is the correct one, not the broken provider's output.
       byte[] actual = SHAKE256.digest("abc".getBytes(StandardCharsets.US_ASCII), 64);
       assertEquals(HEX.formatHex(actual), ABC_KAT_64,
           "must NOT echo the broken provider's all-zero output");
 
-      // Confirm cached provider is null (bundled path took over)
+      // No provider is cached, so the bundled path took over.
       assertFalse(SHAKE256.hasCachedProviderForTesting(),
           "cached provider must be null after KAT failure");
 
-      // Verify the broken provider WAS actually queried. Without this the test
-      // can silently pass when JCA falls through to another SHAKE256 provider
-      // (e.g. BC-FIPS) because BrokenShake's class could not be loaded —
-      // toString() alone does not prove the service was consulted.
+      // The broken provider was consulted, so the test did not pass by falling through to another provider.
       assertTrue(BrokenShakeMessageDigest.INSTANTIATIONS.get() > 0,
           "broken provider's SHAKE256 service must have been instantiated");
     } finally {
@@ -83,9 +82,8 @@ public class SHAKE256Test {
 
   @Test
   public void crossValidationAgainstBouncyCastle() {
-    // Use case: bundled implementation matches BouncyCastle's JCE-registered
-    // SHAKE256 (which produces a fixed 64-byte output) for both empty and
-    // randomized inputs (cross-validation).
+    // Use case: For random inputs shorter and longer than one sponge block, the digest matches the one BouncyCastle
+    // computes.
     Random r = new Random(0xCAFEBABEL);
     for (int trial = 0; trial < 64; trial++) {
       int inLen = r.nextInt(300);
@@ -99,7 +97,7 @@ public class SHAKE256Test {
 
   @Test(dataProvider = "katVectors")
   public void katVector(String name, byte[] input, int outputBytes, String expectedHex) {
-    // Use case: NIST CAVP KAT vectors match for empty / abc / variable lengths.
+    // Use case: Each NIST known-answer input produces the published digest at the requested output length.
     byte[] actual = SHAKE256.digest(input, outputBytes);
     assertEquals(actual.length, outputBytes, name + " length");
     assertEquals(HEX.formatHex(actual), expectedHex, name);
@@ -110,9 +108,7 @@ public class SHAKE256Test {
     return new Object[][]{
         {"empty 64", new byte[0], 64, EMPTY_KAT_64},
         {"abc 64", "abc".getBytes(StandardCharsets.US_ASCII), 64, ABC_KAT_64},
-        // 32 / 57 / 64 / 128 byte slices for the same input — all derived from
-        // the empty-input squeeze stream above (variable output length is the
-        // same byte stream truncated/extended).
+        // Shorter outputs for the same input are prefixes of the same squeeze stream.
         {"empty 32", new byte[0], 32, EMPTY_KAT_64.substring(0, 64)},
         {"empty 57", new byte[0], 57, EMPTY_KAT_64.substring(0, 114)}
     };
@@ -120,8 +116,8 @@ public class SHAKE256Test {
 
   @Test
   public void noProviderUsesBundled() {
-    // Use case: When no SHAKE256 provider is registered (stock JDK), the
-    // bundled implementation is used and produces correct output.
+    // Use case: With the provider cache cleared and only the stock providers to probe, the digest matches the one
+    // BouncyCastle computes.
     SHAKE256.resetProviderCacheForTesting();
     try {
       byte[] expected = bcShake64("hello".getBytes(StandardCharsets.UTF_8));
@@ -132,22 +128,38 @@ public class SHAKE256Test {
     }
   }
 
-  @Test(expectedExceptions = IllegalArgumentException.class)
-  public void rejectsNonPositiveOutputBytes() {
-    // Use case: outputBytes <= 0 is rejected.
-    SHAKE256.digest(new byte[0], 0);
+  @DataProvider(name = "nonPositiveOutputBytes")
+  public Object[][] nonPositiveOutputBytes() {
+    return new Object[][]{
+        {0, "outputBytes must be > 0 but found [0]"},
+        {-1, "outputBytes must be > 0 but found [-1]"}
+    };
   }
 
-  @Test(expectedExceptions = NullPointerException.class)
+  @Test
+  public void oneOutputByte() {
+    // Use case: The smallest output length returns the first byte of the squeeze stream.
+    assertEquals(HEX.formatHex(SHAKE256.digest(new byte[0], 1)), EMPTY_KAT_64.substring(0, 2));
+  }
+
+  @Test(dataProvider = "nonPositiveOutputBytes")
+  public void rejectsNonPositiveOutputBytes(int outputBytes, String message) {
+    // Use case: An output length that is not positive is rejected.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> SHAKE256.digest(new byte[0], outputBytes));
+    assertEquals(e.getMessage(), message);
+  }
+
+  @Test
   public void rejectsNullInput() {
-    // Use case: null input is rejected.
-    SHAKE256.digest(null, 32);
+    // Use case: A null input is rejected.
+    NullPointerException e = expectThrows(NullPointerException.class, () -> SHAKE256.digest(null, 32));
+    assertEquals(e.getMessage(), "input");
   }
 
   @Test
   public void shake256_57Bytes() {
-    // Use case: 57-byte output (used by Ed448 at_hash/c_hash) — verified against
-    // the 64-byte BC reference (truncated to 57).
+    // Use case: The output length the Ed448 OpenID Connect hashes need matches the same-length prefix of the digest
+    // BouncyCastle computes.
     byte[] input = "openid-connect-at-hash-input".getBytes(StandardCharsets.UTF_8);
     byte[] expected64 = bcShake64(input);
     byte[] actual = SHAKE256.digest(input, 57);
@@ -159,16 +171,14 @@ public class SHAKE256Test {
 
   @Test
   public void variableLength_128() {
-    // Use case: 128-byte squeeze (extends past first sponge block) is internally
-    // consistent: re-running the bundled implementation produces identical bytes
-    // and the prefix matches the 64-byte output (SHAKE is a stream cipher of
-    // sorts; the first N bytes of any longer squeeze equal the squeeze of N).
+    // Use case: A digest longer than the reference vector starts with the bytes of the shorter digest of the same
+    // input, which match the published vector.
     byte[] long128 = SHAKE256.digest(new byte[0], 128);
     byte[] short64 = SHAKE256.digest(new byte[0], 64);
     byte[] prefix = new byte[64];
     System.arraycopy(long128, 0, prefix, 0, 64);
     assertEquals(prefix, short64, "first 64 bytes of 128-byte squeeze must equal 64-byte squeeze");
-    // Confirm against the documented NIST vector for empty input.
+    // The shorter digest is the published NIST vector.
     assertEquals(HEX.formatHex(short64), EMPTY_KAT_64);
   }
 

@@ -16,7 +16,6 @@
 
 package org.lattejava.jwt.internal.der;
 
-import org.lattejava.jwt.*;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -24,49 +23,54 @@ import static org.testng.Assert.*;
 /**
  * @author Daniel DeGroff
  */
-public class ObjectIdentifierTest extends BaseJWTTest {
+public class ObjectIdentifierTest {
+  @Test(dataProvider = "decodeOIDs")
+  public void decode(String expected, int[] encoded) throws Exception {
+    // Use case: Encoded object identifier bytes decode to their dotted form, for arcs of every supported width.
+    assertEquals(new ObjectIdentifier(bytes(encoded)).decode(), expected);
+  }
+
+  @DataProvider(name = "decodeOIDs")
+  public Object[][] decodeOIDs() {
+    return new Object[][]{
+        // EC
+        {"1.2.840.10045.2.1", new int[]{0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01}},
+        // EC curves
+        {"1.2.840.10045.3.1.7", new int[]{0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07}},
+        {"1.3.132.0.34", new int[]{0x2B, 0x81, 0x04, 0x00, 0x22}},
+        {"1.3.132.0.35", new int[]{0x2B, 0x81, 0x04, 0x00, 0x23}},
+        // EdDSA Ed25519 and Ed448
+        {"1.3.101.112", new int[]{0x2B, 0x65, 0x70}},
+        {"1.3.101.113", new int[]{0x2B, 0x65, 0x71}},
+        // RSA
+        {"1.2.840.113549.1.1.1", new int[]{0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01}},
+        // RSA with SHA-256, SHA-384 and SHA-512
+        {"1.2.840.113549.1.1.11", new int[]{0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B}},
+        {"1.2.840.113549.1.1.12", new int[]{0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0C}},
+        {"1.2.840.113549.1.1.13", new int[]{0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0D}},
+        // Other identifiers
+        {"2.1.1", new int[]{0x51, 0x01}},
+        {"2.1.3.0.1", new int[]{0x51, 0x03, 0x00, 0x01}},
+        {"1.3.6.1.4.1.5923.1.3.1", new int[]{0x2B, 0x06, 0x01, 0x04, 0x01, 0xAE, 0x23, 0x01, 0x03, 0x01}},
+        {"1.3.6.1.4.1.3375.2.1.2.4.1.2.1.17", new int[]{0x2B, 0x06, 0x01, 0x04, 0x01, 0x9A, 0x2F, 0x02, 0x01, 0x02, 0x04, 0x01, 0x02, 0x01, 0x11}},
+        // Made up identifiers
+        {"2.3.6.1.4.1.5923.1.3.1", new int[]{0x53, 0x06, 0x01, 0x04, 0x01, 0xAE, 0x23, 0x01, 0x03, 0x01}},
+        {"2.3.6.113249.111549.1.119549.1.3.1", new int[]{0x53, 0x06, 0x86, 0xF4, 0x61, 0x86, 0xE7, 0x3D, 0x01, 0x87, 0xA5, 0x7D, 0x01, 0x03, 0x01}}
+    };
+  }
+
   @Test
-  public void decode() throws Exception {
-    // EC
-    assertEquals(decode(0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01), "1.2.840.10045.2.1");
+  public void decode_rejects_an_arc_wider_than_supported() {
+    // Use case: An arc encoded in more bytes than this decoder supports is rejected.
+    ObjectIdentifier oid = new ObjectIdentifier(bytes(0x51, 0x87, 0xFF, 0xFF, 0xFF, 0x7F, 0x01));
 
-    // EC SHA-256, SHA-384, SHA-512
-    assertEquals(decode(0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07), "1.2.840.10045.3.1.7");
-    assertEquals(decode(0x2B, 0x81, 0x04, 0x00, 0x22), "1.3.132.0.34");
-    assertEquals(decode(0x2B, 0x81, 0x04, 0x00, 0x23), "1.3.132.0.35");
-
-    // EdDSA Ed25519
-    assertEquals(decode(0x2B, 0x65, 0x70), "1.3.101.112");
-    // EdDSA Ed448
-    assertEquals(decode(0x2B, 0x65, 0x71), "1.3.101.113");
-
-    // RSA
-    assertEquals(decode(0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01), "1.2.840.113549.1.1.1");
-
-    // RSA SHA-256, SHA-384, SHA-512
-    assertEquals(decode(0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B), "1.2.840.113549.1.1.11");
-    assertEquals(decode(0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0C), "1.2.840.113549.1.1.12");
-    assertEquals(decode(0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0D), "1.2.840.113549.1.1.13");
-
-    // Other OIDs that we should be able to decode
-    assertEquals(decode(0x51, 0x01), "2.1.1");
-    assertEquals(decode(0x51, 0x03, 0x00, 0x01), "2.1.3.0.1");
-    assertEquals(decode(0x2B, 0x06, 0x01, 0x04, 0x01, 0xAE, 0x23, 0x01, 0x03, 0x01), "1.3.6.1.4.1.5923.1.3.1");
-    assertEquals(decode(0x2B, 0x06, 0x01, 0x04, 0x01, 0x9A, 0x2F, 0x02, 0x01, 0x02, 0x04, 0x01, 0x02, 0x01, 0x11), "1.3.6.1.4.1.3375.2.1.2.4.1.2.1.17");
-
-    // Made up OID to test
-    assertEquals(decode(0x53, 0x06, 0x01, 0x04, 0x01, 0xAE, 0x23, 0x01, 0x03, 0x01), "2.3.6.1.4.1.5923.1.3.1");
-    assertEquals(decode(0x53, 0x06, 0x86, 0xF4, 0x61, 0x86, 0xE7, 0x3D, 0x01, 0x87, 0xA5, 0x7D, 0x01, 0x03, 0x01), "2.3.6.113249.111549.1.119549.1.3.1");
-
-    // Test max INT - 2,147,483,647
-    // - We are not supporting this configuration currently. Expect an exception.
-    expectException(DerDecodingException.class, ()
-        -> assertEquals(decode(0x51, 0x87, 0xFF, 0xFF, 0xFF, 0x7F, 0x01), "2.1.2147483647.1"));
+    DerDecodingException e = expectThrows(DerDecodingException.class, oid::decode);
+    assertEquals(e.getMessage(), "Object identifier node larger than [4] bytes is not supported");
   }
 
   @Test
   public void dn_attribute_constants() {
-    // Use case: DN-attribute OID constants exist and have the expected values.
+    // Use case: The distinguished name attribute constants carry their X.520 object identifiers.
     assertEquals(ObjectIdentifier.X_520_DN_COMMON_NAME, "2.5.4.3");
     assertEquals(ObjectIdentifier.X_520_DN_COUNTRY, "2.5.4.6");
     assertEquals(ObjectIdentifier.X_520_DN_LOCALITY, "2.5.4.7");
@@ -101,7 +105,7 @@ public class ObjectIdentifierTest extends BaseJWTTest {
 
   @Test(dataProvider = "encodeOIDs")
   public void encode_decode_roundtrip(String oid, int[] expected) throws DerDecodingException {
-    // Use case: encode then decode round-trips for every entry in the data provider.
+    // Use case: An object identifier encoded and then decoded returns the original dotted form.
     byte[] encoded = ObjectIdentifier.encode(oid);
     String decoded = new ObjectIdentifier(encoded).decode();
     assertEquals(decoded, oid);
@@ -109,31 +113,46 @@ public class ObjectIdentifierTest extends BaseJWTTest {
 
   @Test(dataProvider = "encodeOIDs")
   public void encode_matches_expected(String oid, int[] expected) {
-    // Use case: encode produces the expected DER value bytes for single/two/three-byte arcs and DN OIDs.
-    byte[] bytes = ObjectIdentifier.encode(oid);
-    byte[] exp = new byte[expected.length];
-    for (int i = 0; i < expected.length; i++) {
-      exp[i] = (byte) expected[i];
-    }
-    assertEquals(bytes, exp, "encoding mismatch for " + oid);
+    // Use case: A dotted object identifier encodes to its DER content bytes, for arcs of every encoded width.
+    assertEquals(ObjectIdentifier.encode(oid), bytes(expected), "encoding mismatch for " + oid);
+  }
+
+  @Test(dataProvider = "malformedOIDs")
+  public void encode_rejects_malformed(String oid, String message) {
+    // Use case: A dotted identifier with too few arcs, an arc that is not a number, or an arc outside its allowed
+    // range is rejected with an error naming the fault.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode(oid));
+    assertEquals(e.getMessage(), message);
   }
 
   @Test
-  public void encode_rejects_malformed() {
-    // Use case: malformed OID strings throw IllegalArgumentException.
-    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode(""));
-    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("1"));
-    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("3.0.1"));
-    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("1.40"));
-    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("a.b.c"));
+  public void encode_rejects_null() {
+    // Use case: A null identifier is rejected.
+    NullPointerException e = expectThrows(NullPointerException.class, () -> ObjectIdentifier.encode(null));
+    assertEquals(e.getMessage(), "oid");
   }
 
-  private String decode(int... array) throws DerDecodingException {
+  @DataProvider(name = "malformedOIDs")
+  public Object[][] malformedOIDs() {
+    return new Object[][]{
+        {"", "OID must have at least [2] arcs but found []"},
+        {"1", "OID must have at least [2] arcs but found [1]"},
+        {"3.0.1", "First OID arc must be [0], [1], or [2] but found [3.0.1]"},
+        {"-1.0", "First OID arc must be [0], [1], or [2] but found [-1.0]"},
+        {"1.40", "Second OID arc out of range [1.40]"},
+        {"1.-1", "Second OID arc out of range [1.-1]"},
+        {"a.b.c", "Invalid arc in OID [a.b.c]"},
+        {"1.2.x", "Invalid arc in OID [1.2.x]"},
+        {"1.2.-3", "Negative arc in OID [1.2.-3]"}
+    };
+  }
+
+  private static byte[] bytes(int... array) {
     byte[] bytes = new byte[array.length];
     for (int i = 0; i < bytes.length; i++) {
       bytes[i] = (byte) array[i];
     }
 
-    return new ObjectIdentifier(bytes).decode();
+    return bytes;
   }
 }
