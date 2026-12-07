@@ -19,7 +19,7 @@ import java.util.*;
  * {@link IllegalArgumentException}.
  *
  * <p>Package-private. Never exposed via public API so thumbprint canonicalization
- * cannot be influenced by a user-supplied {@link JSONProcessor}.
+ * cannot be influenced from outside this module.
  *
  * @author Daniel DeGroff
  */

@@ -15,8 +15,12 @@ import java.util.concurrent.atomic.*;
 import java.util.function.*;
 
 import org.lattejava.jwt.*;
+// Not redundant with the wildcards: org.lattejava.jwt.internal has a generated JSONProcessingException of its own, so
+// the unqualified name is ambiguous without this. JSONBridge throws the org.lattejava.jwt one.
+import org.lattejava.jwt.JSONProcessingException;
 import org.lattejava.jwt.internal.*;
 import org.lattejava.jwt.internal.http.*;
+import org.lattejava.jwt.internal.internal.*;
 import org.lattejava.jwt.log.*;
 
 /**
@@ -336,20 +340,30 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
   }
 
   private static List<JSONWebKey> parseJWKSResponseKeys(HttpURLConnection conn, InputStream is, FetchLimits limits) {
-    Map<String, Object> map = HardenedJSON.parse(is, limits);
-    Object keys = map.get("keys");
-    if (!(keys instanceof List<?> keyList)) {
-      throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + MessageSanitizer.forMessage(conn.getURL().toString()) + "] response is missing the [keys] array");
+    // Drained outside the catch below: a read failure is a transport problem, not a malformed document, and
+    // classifyFetchFailure reports it from the cause chain.
+    byte[] bytes = JSONBridge.drain(is);
+    String endpoint = MessageSanitizer.forMessage(conn.getURL().toString());
+
+    JWKSDocument document;
+    try {
+      document = JSONBridge.parse(bytes, limits.jsonParserConfig(), new JWKSDocumentJSON());
+    } catch (JSONProcessingException e) {
+      throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + endpoint + "] response is malformed: " + MessageSanitizer.forMessage(e.getMessage()), e);
     }
-    List<JSONWebKey> result = new ArrayList<>();
-    for (Object element : keyList) {
-      if (!(element instanceof Map<?, ?> elementMap)) {
-        throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + MessageSanitizer.forMessage(conn.getURL().toString()) + "] response contains a non-object element in [keys]");
+
+    List<JSONWebKey> keys = document.keys();
+    if (keys == null) {
+      throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + endpoint + "] response is missing the [keys] array");
+    }
+
+    for (JSONWebKey key : keys) {
+      if (key == null) {
+        throw new JWKSFetchException(JWKSFetchException.Reason.PARSE, "JWKS endpoint [" + endpoint + "] response contains a null element in [keys]");
       }
-      @SuppressWarnings("unchecked") Map<String, Object> typed = (Map<String, Object>) elementMap;
-      result.add(JSONWebKey.fromMap(typed));
     }
-    return result;
+
+    return keys;
   }
 
   /**
@@ -477,10 +491,14 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
   @Override
   public Verifier resolve(Header header) {
     Objects.requireNonNull(header, "header");
-    if (closed) return null;
+    if (closed) {
+      return null;
+    }
 
     String kid = header.kid();
-    if (kid == null) return null;
+    if (kid == null) {
+      return null;
+    }
 
     Instant now = Instant.now(clock);
     Snapshot snapshot = ref.get();
@@ -490,23 +508,25 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
       return v.canVerify(header.alg()) ? v : null;
     }
 
-    // Stale keys always warrant a refresh attempt; a plain kid miss only does so when refreshOnMiss is enabled.
+    // Stale keys always warrant a refresh attempt, even under refreshOnMiss(false): that setting exists to keep a
+    // plain kid miss off the network, whereas a stale snapshot means the alternative to fetching is serving keys the
+    // caller has declared too old to trust. See the maxStaleness javadoc, which documents the override.
     if (!stale && !refreshOnMiss) {
       return null;
     }
 
-    if (now.isBefore(snapshot.lastAttemptAt().plus(minRefreshInterval))) return null;
+    if (now.isBefore(snapshot.lastAttemptAt().plus(minRefreshInterval))) {
+      return null;
+    }
 
     CompletableFuture<Snapshot> fut = singleflightRefresh();
     try {
-      // Intentionally discarding the returned snapshot.
-      // - Instead always read the current snapshot using ref.get() to get the latest
-      //   regardless if this inline refresh succeeds, or if another refresh completes
-      //   after this but before we call ref.get()
+      // The returned snapshot is intentionally discarded in favor of ref.get() below, which reads the latest
+      // regardless of whether this inline refresh is the one that succeeded or another completed after it.
       fut.get(refreshTimeout.toMillis(), TimeUnit.MILLISECONDS);
-    } catch (TimeoutException | ExecutionException te) {
+    } catch (TimeoutException | ExecutionException e) {
       return null;
-    } catch (InterruptedException ie) {
+    } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       return null;
     }
@@ -517,7 +537,9 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
     }
 
     Verifier v2 = fresh.byKid().get(kid);
-    if (v2 == null) return null;
+    if (v2 == null) {
+      return null;
+    }
 
     return v2.canVerify(header.alg()) ? v2 : null;
   }
@@ -709,7 +731,13 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
 
   /**
    * Whether {@code snapshot}'s keys are older than {@code maxStaleness}. False when no bound is configured, and when
-   * no fetch has succeeded yet ({@code fetchedAt} is the epoch), since that snapshot holds no keys to serve.
+   * {@code fetchedAt} is the epoch.
+   *
+   * <p>The epoch marks a snapshot that no fetch produced, which is two different things. Before the first successful
+   * refresh it is the empty placeholder, and exempting it is moot -- it holds no keys, so every lookup misses
+   * anyway. It is also what the static-key constructor writes, and there the exemption is doing real work: those
+   * keys came from the caller rather than a URL, there is nothing to refresh them from, and ageing them out would
+   * strand the instance permanently. Measuring staleness from the epoch would mark both stale immediately.
    */
   private boolean isStale(Snapshot snapshot, Instant now) {
     Instant fetchedAt = snapshot.fetchedAt();
@@ -920,6 +948,14 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
      *
      * <p>Default: {@code null}, meaning unlimited — keys are retained across an outage of any length. A bound below
      * {@code refreshInterval} is rejected, since keys would go stale before the scheduled refresh could renew them.</p>
+     *
+     * <p><strong>This overrides {@link #refreshOnMiss(boolean)}.</strong> Once the snapshot is past the bound,
+     * {@code resolve} attempts an inline refresh and blocks up to {@link #refreshTimeout(Duration)} even when
+     * {@code refreshOnMiss} is {@code false} — the alternative would be to serve keys the caller has just declared
+     * too old to trust. Callers who set {@code refreshOnMiss(false)} to keep the network off the request path should
+     * size {@code refreshTimeout} accordingly, since enabling this puts it back on for the stale case. The
+     * {@code minRefreshInterval} floor still applies, so a persistently unreachable endpoint is retried at most once
+     * per interval and every resolve in between returns {@code null} rather than blocking again.</p>
      *
      * @param d the maximum staleness, or {@code null} for unlimited
      * @return this builder

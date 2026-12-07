@@ -18,11 +18,18 @@ package org.lattejava.jwt;
 
 import java.util.*;
 
+import org.lattejava.json.*;
+import org.lattejava.jwt.internal.JSONBridge;
+import org.lattejava.jwt.internal.HeaderJSON;
+import org.lattejava.jwt.internal.JSONHardening;
+import org.lattejava.jwt.json.JSONParserConfig;
+
 /**
  * JOSE Header (RFC 7515 §4) for a signed JWT (JWS). Immutable; create via {@link #builder()} or {@link #fromMap(Map)}.
  *
  * @author Daniel DeGroff
  */
+@JSON
 public final class Header {
   /**
    * RFC 7515 registered header parameter names.
@@ -61,15 +68,58 @@ public final class Header {
   /**
    * Returns a new, empty {@link Builder}.
    */
+  @JSONBuilder
   public static Builder builder() {
     return new Builder();
   }
 
   /**
+   * Parses a JOSE header from JSON bytes under this library's default parse caps ({@link JSONHardening#CONFIG}),
+   * which reject a repeated member name outright -- a header carrying {@code alg} twice is refused rather than
+   * resolved to one of the two.
+   *
+   * <p>Enforces the same RFC 7515 structural rules on registered parameters as {@link #fromMap(Map)}.
+   */
+  public static Header fromJSON(byte[] json) {
+    return fromJSON(json, JSONHardening.CONFIG);
+  }
+
+  /**
+   * Parses a JOSE header from JSON bytes under caller-supplied parse caps. See {@link #fromJSON(byte[])} for the
+   * defaults.
+   *
+   * @param config the caps to enforce; must not be {@code null}.
+   * @throws JSONProcessingException if the bytes are not a JSON object or exceed a cap.
+   * @throws InvalidJWTException     if {@code alg} is missing or a registered parameter has the wrong shape.
+   */
+  public static Header fromJSON(byte[] json, JSONParserConfig config) {
+    Objects.requireNonNull(config, "config");
+    Header header;
+    try {
+      header = JSONBridge.parse(json, config, new HeaderJSON());
+    } catch (JSONProcessingException e) {
+      // Failure path only. Well-formed JSON that the typed parse rejected carries a wrong-typed parameter, which
+      // fromMap names in an InvalidJWTException. Malformed JSON fails this second parse the same way it failed the first.
+      fromMap(JSONBridge.parse(json, config));
+      throw e;
+    }
+
+    if (header.alg == null) {
+      throw new InvalidJWTException("Header [alg] is missing");
+    }
+
+    for (Map.Entry<String, Object> entry : header.customParameters.entrySet()) {
+      validateRegistered(entry.getKey(), entry.getValue());
+    }
+
+    return header;
+  }
+
+  /**
    * Build a {@link Header} from a parsed JSON object map. Enforces the RFC 7515 structural rules on registered
    * parameters: {@code alg} is required and must be a string; {@code typ}, {@code kid}, {@code cty}, {@code x5t},
-   * {@code x5t#S256}, and {@code x5u} must be strings; {@code x5c} must be an array of strings; {@code crit} must be a
-   * non-empty array of distinct strings that do not name any RFC 7515 registered parameter.
+   * {@code x5t#S256}, and {@code x5u} must be strings; {@code x5c} must be an array of strings; {@code crit} must be an
+   * array of distinct, non-empty strings that do not name any RFC 7515 registered parameter.
    *
    * <p><strong>Aliasing note.</strong> Collection values supplied via the
    * input map (notably {@code x5c}, {@code crit}, and any custom-parameter {@code List} or {@code Map}) are stored by
@@ -112,31 +162,8 @@ public final class Header {
           }
           b.kid = kid;
           break;
-        case "cty":
-        case "x5t":
-        case "x5t#S256":
-        case "x5u":
-          if (!(value instanceof String)) {
-            throw new InvalidJWTException("Header [" + name + "] must be a String");
-          }
-          b.customParametersForWrite().put(name, value);
-          break;
-        case "x5c":
-          if (!(value instanceof List<?> x5c)) {
-            throw new InvalidJWTException("Header [x5c] must be an array of strings");
-          }
-          for (Object element : x5c) {
-            if (!(element instanceof String)) {
-              throw new InvalidJWTException("Header [x5c] must be an array of strings");
-            }
-          }
-          b.customParametersForWrite().put(name, value);
-          break;
-        case "crit":
-          validateCrit(value);
-          b.customParametersForWrite().put(name, value);
-          break;
         default:
+          validateRegistered(name, value);
           b.customParametersForWrite().put(name, value);
           break;
       }
@@ -159,6 +186,37 @@ public final class Header {
    */
   private static Header adoptingFromLocalBuilder(Builder b) {
     return new Header(b, true);
+  }
+
+  /**
+   * Structural validation of a registered parameter that this class carries as a custom parameter rather than a typed
+   * field. A name that is not registered, and a {@code null} value, pass.
+   */
+  private static void validateRegistered(String name, Object value) {
+    if (value == null) {
+      return;
+    }
+
+    switch (name) {
+      case "cty", "x5t", "x5t#S256", "x5u" -> {
+        if (!(value instanceof String)) {
+          throw new InvalidJWTException("Header [" + name + "] must be a String");
+        }
+      }
+      case "x5c" -> {
+        if (!(value instanceof List<?> x5c)) {
+          throw new InvalidJWTException("Header [x5c] must be an array of strings");
+        }
+        for (Object element : x5c) {
+          if (!(element instanceof String)) {
+            throw new InvalidJWTException("Header [x5c] must be an array of strings");
+          }
+        }
+      }
+      case "crit" -> validateCrit(value);
+      default -> {
+      }
+    }
   }
 
   /**
@@ -193,6 +251,14 @@ public final class Header {
    */
   public Algorithm alg() {
     return alg;
+  }
+
+  /**
+   * The unmodifiable map of custom (non-registered) header parameters -- everything except {@code alg}, {@code typ},
+   * and {@code kid}, which have typed accessors. Use {@link #parameters()} for a merged view of all parameters.
+   */
+  public Map<String, Object> customParameters() {
+    return customParameters;
   }
 
   // ---------- equals / hashCode / toString ----------
@@ -286,7 +352,19 @@ public final class Header {
 
   @Override
   public String toString() {
-    return new String(new LatteJSONProcessor().serialize(toSerializableMap()));
+    return toJSON();
+  }
+
+  /**
+   * Serializes this header to JSON. {@code alg} is written via {@link Algorithm#toString()}, which the interface
+   * requires to be the JWA name.
+   */
+  public String toJSON() {
+    return JSONBridge.write(() -> HeaderJSON.toJSON(this));
+  }
+
+  byte[] toJSONBytes() {
+    return JSONBridge.write(() -> HeaderJSON.toJSONBytes(this));
   }
 
   /**
@@ -315,6 +393,7 @@ public final class Header {
      * The signing algorithm declared in the {@code alg} header (RFC 7515 §4.1.1). Never null for a parsed header;
      * required before {@link #build()} for signed JWTs.
      */
+    @JSONField(asString = true)
     public Builder alg(Algorithm algorithm) {
       this.alg = algorithm;
       return this;
@@ -333,6 +412,16 @@ public final class Header {
      */
     public Builder kid(String keyId) {
       this.kid = keyId;
+      return this;
+    }
+
+    /**
+     * Adds every entry of {@code customParameters} through {@link #parameter(String, Object)}, so each one is
+     * validated the same way.
+     */
+    @JSONCatchAll
+    public Builder customParameters(Map<String, Object> customParameters) {
+      customParameters.forEach(this::parameter);
       return this;
     }
 

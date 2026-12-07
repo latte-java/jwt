@@ -5,6 +5,12 @@
 
 package org.lattejava.jwt;
 
+import java.util.Objects;
+import java.util.function.Consumer;
+
+import org.lattejava.jwt.internal.JSONHardening;
+import org.lattejava.jwt.json.JSONParserConfig;
+
 /**
  * Per-instance hardening limits for HTTP fetches and JSON parsing performed by {@link org.lattejava.jwt.jwks.JWKS} and
  * discovery operations.
@@ -20,21 +26,13 @@ package org.lattejava.jwt;
 public final class FetchLimits {
   private static final FetchLimits DEFAULTS = new FetchLimits(new Builder());
   private final boolean allowCrossOriginRedirects;
-  private final boolean allowDuplicateJSONKeys;
-  private final int maxArrayElements;
-  private final int maxNestingDepth;
-  private final int maxNumberLength;
-  private final int maxObjectMembers;
+  private final JSONParserConfig jsonParserConfig;
   private final int maxRedirects;
   private final int maxResponseBytes;
 
   private FetchLimits(Builder b) {
     this.allowCrossOriginRedirects = b.allowCrossOriginRedirects;
-    this.allowDuplicateJSONKeys = b.allowDuplicateJSONKeys;
-    this.maxArrayElements = b.maxArrayElements;
-    this.maxNestingDepth = b.maxNestingDepth;
-    this.maxNumberLength = b.maxNumberLength;
-    this.maxObjectMembers = b.maxObjectMembers;
+    this.jsonParserConfig = b.jsonParserConfig;
     this.maxRedirects = b.maxRedirects;
     this.maxResponseBytes = b.maxResponseBytes;
   }
@@ -51,24 +49,12 @@ public final class FetchLimits {
     return allowCrossOriginRedirects;
   }
 
-  public boolean allowDuplicateJSONKeys() {
-    return allowDuplicateJSONKeys;
-  }
-
-  public int maxArrayElements() {
-    return maxArrayElements;
-  }
-
-  public int maxNestingDepth() {
-    return maxNestingDepth;
-  }
-
-  public int maxNumberLength() {
-    return maxNumberLength;
-  }
-
-  public int maxObjectMembers() {
-    return maxObjectMembers;
+  /**
+   * The parse-time caps applied to a fetched document: nesting depth, number length, object and array size, and
+   * duplicate-key handling.
+   */
+  public JSONParserConfig jsonParserConfig() {
+    return jsonParserConfig;
   }
 
   public int maxRedirects() {
@@ -84,11 +70,7 @@ public final class FetchLimits {
    */
   public static final class Builder {
     private boolean allowCrossOriginRedirects = false;
-    private boolean allowDuplicateJSONKeys = false;
-    private int maxArrayElements = 10_000;
-    private int maxNestingDepth = 16;
-    private int maxNumberLength = 1000;
-    private int maxObjectMembers = 1000;
+    private JSONParserConfig jsonParserConfig = JSONHardening.CONFIG;
     private int maxRedirects = 3;
     private int maxResponseBytes = 1024 * 1024;
 
@@ -110,17 +92,6 @@ public final class FetchLimits {
     }
 
     /**
-     * Permits duplicate keys in parsed JSON objects. Default: {@code false}.
-     *
-     * @param allow {@code true} to permit duplicate JSON keys.
-     * @return this builder.
-     */
-    public Builder allowDuplicateJSONKeys(boolean allow) {
-      this.allowDuplicateJSONKeys = allow;
-      return this;
-    }
-
-    /**
      * @return a new immutable {@link FetchLimits} from the current builder state.
      */
     public FetchLimits build() {
@@ -128,54 +99,19 @@ public final class FetchLimits {
     }
 
     /**
-     * Sets the maximum number of elements permitted in any JSON array. Must be &gt; 0.
+     * Changes the parse-time caps applied to a fetched document. The customizer receives a builder already set to
+     * this library's defaults (nesting depth 16, duplicate keys rejected), so a cap it does not touch keeps its
+     * hardened value.
      *
-     * @param n the limit.
+     * @param customizer adjusts the caps; must not be {@code null}.
      * @return this builder.
-     * @throws IllegalArgumentException if {@code n} is zero or negative.
+     * @throws IllegalArgumentException if a cap is set to zero or a negative value.
      */
-    public Builder maxArrayElements(int n) {
-      if (n <= 0) throw new IllegalArgumentException("maxArrayElements must be > 0 but found [" + n + "]");
-      this.maxArrayElements = n;
-      return this;
-    }
-
-    /**
-     * Sets the maximum JSON nesting depth. Must be &gt; 0.
-     *
-     * @param n the limit.
-     * @return this builder.
-     * @throws IllegalArgumentException if {@code n} is zero or negative.
-     */
-    public Builder maxNestingDepth(int n) {
-      if (n <= 0) throw new IllegalArgumentException("maxNestingDepth must be > 0 but found [" + n + "]");
-      this.maxNestingDepth = n;
-      return this;
-    }
-
-    /**
-     * Sets the maximum character length of any JSON number. Must be &gt; 0.
-     *
-     * @param n the limit.
-     * @return this builder.
-     * @throws IllegalArgumentException if {@code n} is zero or negative.
-     */
-    public Builder maxNumberLength(int n) {
-      if (n <= 0) throw new IllegalArgumentException("maxNumberLength must be > 0 but found [" + n + "]");
-      this.maxNumberLength = n;
-      return this;
-    }
-
-    /**
-     * Sets the maximum number of members permitted in any JSON object. Must be &gt; 0.
-     *
-     * @param n the limit.
-     * @return this builder.
-     * @throws IllegalArgumentException if {@code n} is zero or negative.
-     */
-    public Builder maxObjectMembers(int n) {
-      if (n <= 0) throw new IllegalArgumentException("maxObjectMembers must be > 0 but found [" + n + "]");
-      this.maxObjectMembers = n;
+    public Builder jsonParserConfig(Consumer<JSONParserConfig.Builder> customizer) {
+      Objects.requireNonNull(customizer, "customizer");
+      JSONParserConfig.Builder config = JSONHardening.builder();
+      customizer.accept(config);
+      this.jsonParserConfig = config.build();
       return this;
     }
 

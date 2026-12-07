@@ -6,9 +6,8 @@
 package org.lattejava.jwt;
 
 /**
- * Thrown by {@link JSONProcessor} implementations when JSON serialization or deserialization fails. The
- * {@code JSONProcessor} interface itself declares this in its {@code throws} clause for documentation; the
- * encoder/decoder catch and propagate these directly.
+ * Thrown when JSON serialization or deserialization fails: the input is not well-formed JSON, is not a JSON object,
+ * exceeds a parse cap, or a value cannot be written as JSON. The encoder and decoder propagate these directly.
  *
  * @author Daniel DeGroff
  */

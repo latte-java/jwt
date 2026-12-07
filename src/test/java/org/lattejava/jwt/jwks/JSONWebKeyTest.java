@@ -38,6 +38,51 @@ public class JSONWebKeyTest {
   }
 
   @Test
+  public void toJSON_fromJSON_round_trip() {
+    // Use case: the @JSON-generated pair round-trips a JWK, covering the two mappings that needed library support --
+    // alg/kty read back through their of() factories (preserving interned identity), and the x5tS256 field carried
+    // under its RFC 7517 wire key [x5t#S256].
+    JSONWebKey key = JSONWebKey.builder()
+                               .alg(Algorithm.RS256)
+                               .kty(KeyType.RSA)
+                               .kid("kid-1")
+                               .use("sig")
+                               .keyOps(List.of("verify"))
+                               .e("AQAB")
+                               .n("modulus")
+                               .x5tS256("thumb")
+                               .parameter("acme_param", "v")
+                               .build();
+
+    String json = key.toJSON();
+    assertTrue(json.contains("\"x5t#S256\":\"thumb\""), json);
+    assertTrue(json.contains("\"alg\":\"RS256\""), json);
+    assertTrue(json.contains("\"kty\":\"RSA\""), json);
+
+    JSONWebKey parsed = JSONWebKey.fromJSON(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    assertSame(parsed.alg(), Algorithm.RS256);
+    assertSame(parsed.kty(), KeyType.RSA);
+    assertEquals(parsed.x5tS256(), "thumb");
+    assertEquals(parsed.keyOps(), List.of("verify"));
+    assertEquals(parsed.customParameters().get("acme_param"), "v");
+    assertEquals(parsed, key);
+  }
+
+  @Test
+  public void fromJSON_rejects_a_duplicate_member() {
+    // Use case: fromJSON applies this library's hardened caps rather than the JSON library's defaults, so a JWK
+    // naming kty twice is refused outright instead of resolving to the second occurrence.
+    byte[] json = """
+        {
+          "kty": "RSA",
+          "kty": "oct",
+          "kid": "k1"
+        }""".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    Assert.assertThrows(org.lattejava.jwt.JSONProcessingException.class, () -> JSONWebKey.fromJSON(json));
+  }
+
+  @Test
   public void builder_build_returns_distinct_instance_each_call() {
     // Use case: builder().build() returns a distinct instance each call
     JSONWebKey.Builder b = JSONWebKey.builder().kty(KeyType.RSA).n("AQAB").e("AQAB");
@@ -61,7 +106,7 @@ public class JSONWebKeyTest {
     String j = k.toJSON();
     assertTrue(j.contains("\"custom_field\":\"custom-value\""), j);
 
-    Map<String, Object> back = new LatteJSONProcessor().deserialize(j.getBytes());
+    Map<String, Object> back = org.lattejava.jwt.internal.JSONBridge.parse(j.getBytes());
     JSONWebKey k2 = JSONWebKey.fromMap(back);
     assertEquals(k2.get("custom_field"), "custom-value");
   }
@@ -143,8 +188,21 @@ public class JSONWebKeyTest {
     wire.put("key_ops", Arrays.asList("sign", "verify"));
 
     JSONWebKey k = JSONWebKey.fromMap(wire);
-    assertEquals(k.key_ops(), Arrays.asList("sign", "verify"));
-    assertFalse(k.other().containsKey("key_ops"));
+    assertEquals(k.keyOps(), Arrays.asList("sign", "verify"));
+    assertFalse(k.customParameters().containsKey("key_ops"));
+  }
+
+  @Test
+  public void fromMap_rejects_a_wrong_typed_registered_parameter() {
+    // Use case: a JWKS endpoint serving {"kid":123} must not have the number coerced into the key ID [123].
+    for (String name : List.of("alg", "kid", "kty", "n", "use", "x5t#S256")) {
+      Map<String, Object> wire = new LinkedHashMap<>();
+      wire.put("kty", "RSA");
+      wire.put(name, 123L);
+
+      IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> JSONWebKey.fromMap(wire));
+      assertEquals(e.getMessage(), "JWK [" + name + "] must be a string");
+    }
   }
 
   // ---------- x5t#S256 wire-form mapping ----------
@@ -158,7 +216,7 @@ public class JSONWebKeyTest {
 
     JSONWebKey k = JSONWebKey.fromMap(wire);
     assertEquals(k.x5u(), "https://example.test/keys");
-    assertFalse(k.other().containsKey("x5u"));
+    assertFalse(k.customParameters().containsKey("x5u"));
   }
 
   @Test
@@ -173,7 +231,7 @@ public class JSONWebKeyTest {
     JSONWebKey k = JSONWebKey.fromMap(wire);
     assertEquals(k.x5tS256(), "abc123");
     // Must not leak into the custom-parameters bag.
-    assertFalse(k.other().containsKey("x5t#S256"));
+    assertFalse(k.customParameters().containsKey("x5t#S256"));
   }
 
   @Test
@@ -196,13 +254,36 @@ public class JSONWebKeyTest {
   @SuppressWarnings("unchecked")
   public void jwks_keys_array_mixed_kty_round_trips_via_fromMap() {
     // Use case: parse a JWKS-style "keys" array of mixed RSA / EC / OKP / OCT objects
-    String json = "{\"keys\":["
-        + "{\"kty\":\"RSA\",\"kid\":\"r1\",\"n\":\"AQAB\",\"e\":\"AQAB\"},"
-        + "{\"kty\":\"EC\",\"kid\":\"e1\",\"crv\":\"P-256\",\"x\":\"X\",\"y\":\"Y\"},"
-        + "{\"kty\":\"OKP\",\"kid\":\"o1\",\"crv\":\"Ed25519\",\"x\":\"OKPX\"},"
-        + "{\"kty\":\"oct\",\"kid\":\"oct1\",\"k\":\"SOMEKEY\"}"
-        + "]}";
-    Map<String, Object> wire = new LatteJSONProcessor().deserialize(json.getBytes());
+    String json = """
+        {
+          "keys": [
+            {
+              "kty": "RSA",
+              "kid": "r1",
+              "n": "AQAB",
+              "e": "AQAB"
+            },
+            {
+              "kty": "EC",
+              "kid": "e1",
+              "crv": "P-256",
+              "x": "X",
+              "y": "Y"
+            },
+            {
+              "kty": "OKP",
+              "kid": "o1",
+              "crv": "Ed25519",
+              "x": "OKPX"
+            },
+            {
+              "kty": "oct",
+              "kid": "oct1",
+              "k": "SOMEKEY"
+            }
+          ]
+        }""";
+    Map<String, Object> wire = org.lattejava.jwt.internal.JSONBridge.parse(json.getBytes());
     List<Object> keys = (List<Object>) wire.get("keys");
     assertNotNull(keys);
     assertEquals(keys.size(), 4);
@@ -331,7 +412,7 @@ public class JSONWebKeyTest {
 
     JSONWebKey pub = k.toPublicJSONWebKey();
     assertEquals(pub.use(), "sig");
-    assertEquals(pub.key_ops(), List.of("verify"));
+    assertEquals(pub.keyOps(), List.of("verify"));
     assertEquals(pub.x5u(), "https://example.test/cert");
     assertEquals(pub.x5c(), List.of("MIIB..."));
     assertEquals(pub.x5t(), "thumb-sha1");
@@ -454,8 +535,15 @@ public class JSONWebKeyTest {
   @Test
   public void x5t_S256_round_trips() {
     // Use case: fromMap → toJSON round-trip preserves x5t#S256 key form
-    String json = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"X\",\"y\":\"Y\",\"x5t#S256\":\"thumb\"}";
-    Map<String, Object> map = new LatteJSONProcessor().deserialize(json.getBytes());
+    String json = """
+        {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "X",
+          "y": "Y",
+          "x5t#S256": "thumb"
+        }""";
+    Map<String, Object> map = org.lattejava.jwt.internal.JSONBridge.parse(json.getBytes());
     JSONWebKey k = JSONWebKey.fromMap(map);
     assertEquals(k.x5tS256(), "thumb");
     String back = k.toJSON();

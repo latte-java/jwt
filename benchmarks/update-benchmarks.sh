@@ -29,6 +29,10 @@ render_leaderboard() {
   local op="$1"
   local mode="$2"
   local title="$3"
+  # 4th arg: pass "no-baseline" to suppress the baseline row (e.g. for ops where the
+  # baseline does strictly less work than the libraries — unsafe decode skips the JSON
+  # parse and never touches JCA, so the comparison would be misleading).
+  local baseline_mode="${4:-with-baseline}"
 
   local rows
   rows=$(extract | awk -F'\t' -v op="${op}" -v mode="${mode}" '$2==op && $3==mode { print }')
@@ -82,7 +86,8 @@ render_leaderboard() {
     }
   '
 
-  # baseline row in italics, appended last
+  # baseline row in italics, appended last (unless suppressed)
+  [[ "${baseline_mode}" == "no-baseline" ]] && { echo; return 0; }
   printf '%s\n' "${rows}" | awk -F'\t' -v ld="${leader_score}" -v lt="${latte_score}" '
     function commafmt(n,    s, neg, len, i, out) {
       s = sprintf("%d", n)
@@ -189,8 +194,8 @@ generate_body() {
   render_leaderboard "es256_decode_verify_validate" "thrpt" "ES256 — decode + verify + validate"
   echo "## Supporting operations"
   echo
-  render_leaderboard "unsafe_decode_claims" "thrpt" "Unsafe decode — claims only (base64 + JSON parse of payload, no signature verification, no header parse)"
-  render_leaderboard "unsafe_decode_full"   "thrpt" "Unsafe decode — full (header + claims, no signature verification)"
+  render_leaderboard "unsafe_decode_claims" "thrpt" "Unsafe decode — claims only (base64 + JSON parse of payload, no signature verification, no header parse)" "no-baseline"
+  render_leaderboard "unsafe_decode_full"   "thrpt" "Unsafe decode — full (header + claims, no signature verification)" "no-baseline"
 
   echo "## Run conditions"
   if [[ -f "${CONDITIONS_FILE}" ]]; then

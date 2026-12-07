@@ -11,6 +11,7 @@ import java.util.*;
 import java.util.concurrent.atomic.*;
 
 import com.sun.net.httpserver.*;
+import org.lattejava.jwt.json.DuplicateKeyPolicy;
 import org.lattejava.jwt.*;
 import org.testng.annotations.*;
 
@@ -166,6 +167,31 @@ public class JWKSTest extends BaseTest {
     String url = "http://127.0.0.1:1/no-such-server";
     assertThrows(JWKSFetchException.class,
         () -> JWKS.fromJWKS(url).failFast(true).build());
+  }
+
+  @Test
+  public void builder_fetchLimits_applies_its_jsonParserConfig_to_the_jwks_response() throws Exception {
+    // Use case: A key set with a repeated member fails the fetch by default and loads when the fetch limits allow
+    // duplicate keys.
+    String body = RSA_JWKS_BODY.replaceFirst("\\{", """
+        {"x":1,"x":2,""");
+    startHttpServer(server -> server
+        .listenOn(PORT)
+        .handleURI("/jwks.json")
+        .andReturn(new ExpectedResponse()
+            .with(r -> r.response = body)
+            .with(r -> r.status = 200)
+            .with(r -> r.contentType = "application/json")));
+    String url = "http://localhost:" + PORT + "/jwks.json";
+
+    // The default limits reject the response.
+    assertThrows(JWKSFetchException.class, () -> JWKS.fromJWKS(url).failFast(true).build());
+
+    // Limits that keep the last value load the key.
+    FetchLimits lenient = FetchLimits.builder().jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)).build();
+    try (JWKS jwks = JWKS.fromJWKS(url).fetchLimits(lenient).failFast(true).build()) {
+      assertEquals(jwks.keyIds(), java.util.Set.of("k1"));
+    }
   }
 
   @Test
@@ -475,6 +501,48 @@ public class JWKSTest extends BaseTest {
   }
 
   @Test
+  public void fetch_enforces_the_configured_parse_caps() throws Exception {
+    // Use case: a parse cap set on FetchLimits applies to the JWKS document, so a response over the cap is a parse
+    // failure.
+    String url = startJWKSServer("kid-1", "kid-2");
+    FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxArrayElements(1)).build();
+
+    JWKSFetchException e = expectThrows(JWKSFetchException.class, () -> JWKS.fetch(url, tight));
+    assertEquals(e.reason(), JWKSFetchException.Reason.PARSE);
+    assertTrue(e.getMessage().contains("response is malformed"), e.getMessage());
+  }
+
+  @Test
+  public void fetch_ignores_unknown_document_members_and_keeps_unknown_key_parameters() throws Exception {
+    // Use case: members of the JWKS document other than [keys] are ignored, while a parameter the library does not
+    // model on a key is kept as a custom parameter.
+    String url = startJWKSServerReturning("""
+        {
+          "next_update": 1700000000,
+          "metadata": {
+            "region": "us"
+          },
+          "keys": [
+            {
+              "kty": "RSA",
+              "kid": "kid-1",
+              "alg": "RS256",
+              "n": "AQAB",
+              "e": "AQAB",
+              "x-rotation": 3
+            }
+          ]
+        }""");
+
+    List<JSONWebKey> keys = JWKS.fetch(url);
+    assertEquals(keys.size(), 1);
+    assertEquals(keys.getFirst().kid(), "kid-1");
+    assertEquals(keys.getFirst().kty(), KeyType.RSA);
+    assertEquals(keys.getFirst().alg(), Algorithm.RS256);
+    assertEquals(keys.getFirst().customParameters(), Map.of("x-rotation", 3L));
+  }
+
+  @Test
   public void fetch_rejects_cross_origin_redirect_by_default() throws Exception {
     // Use case: fetch uses sameOriginRedirectsOnly=true by default; cross-origin redirect is rejected.
     String url = startServerThatRedirectsToDifferentHost();
@@ -487,6 +555,80 @@ public class JWKSTest extends BaseTest {
     }
     assertTrue(ex.getMessage().contains("Refusing cross-origin redirect"),
         "Unexpected: " + ex.getMessage());
+  }
+
+  @Test(dataProvider = "malformedDocuments")
+  public void fetch_rejects_a_malformed_document(String body, String expectedMessage) throws Exception {
+    // Use case: a response that is not a well-formed JWKS document fails the fetch as a parse failure whose message
+    // says what was wrong.
+    String url = startJWKSServerReturning(body);
+
+    JWKSFetchException e = expectThrows(JWKSFetchException.class, () -> JWKS.fetch(url));
+    assertEquals(e.reason(), JWKSFetchException.Reason.PARSE);
+    assertTrue(e.getMessage().contains(expectedMessage), e.getMessage());
+  }
+
+  @DataProvider(name = "malformedDocuments")
+  public Object[][] malformedDocuments() {
+    return new Object[][]{
+        // Not JSON
+        {"<html></html>", "response is malformed"},
+        // Top-level value is not an object
+        {"""
+            []""", "response is malformed"},
+        // No [keys] member
+        {"""
+            {}""", "response is missing the [keys] array"},
+        {"""
+            {"keys": null}""", "response is missing the [keys] array"},
+        // [keys] is not an array
+        {"""
+            {"keys": {}}""", "response is malformed"},
+        {"""
+            {"keys": "kid-1"}""", "response is malformed"},
+        // An element of [keys] is not an object
+        {"""
+            {"keys": [null]}""", "response contains a null element in [keys]"},
+        {"""
+            {"keys": ["kid-1"]}""", "response is malformed"},
+        {"""
+            {"keys": [1]}""", "response is malformed"},
+        // A registered key parameter has the wrong JSON type
+        {"""
+            {
+              "keys": [
+                {
+                  "kty": "RSA",
+                  "kid": 42
+                }
+              ]
+            }""", "response is malformed"},
+        {"""
+            {
+              "keys": [
+                {
+                  "kty": "RSA",
+                  "key_ops": "sign"
+                }
+              ]
+            }""", "response is malformed"},
+        // A member name repeats, in a key and in the document
+        {"""
+            {
+              "keys": [
+                {
+                  "kty": "RSA",
+                  "kid": "a",
+                  "kid": "b"
+                }
+              ]
+            }""", "response is malformed"},
+        {"""
+            {
+              "keys": [],
+              "keys": []
+            }""", "response is malformed"}
+    };
   }
 
   @Test
@@ -1526,6 +1668,21 @@ public class JWKSTest extends BaseTest {
           .append("\",\"e\":\"AQAB\"}");
     }
     String body = "{\"keys\":[" + keys + "]}";
+    startHttpServer(server -> server
+        .listenOn(PORT)
+        .handleURI("/jwks.json")
+        .andReturn(new ExpectedResponse()
+            .with(r -> r.response = body)
+            .with(r -> r.status = 200)
+            .with(r -> r.contentType = "application/json")));
+    return "http://localhost:" + PORT + "/jwks.json";
+  }
+
+  /**
+   * Starts an HTTP server that returns {@code body} from the JWKS endpoint with status 200, and returns the URL to the
+   * endpoint.
+   */
+  private String startJWKSServerReturning(String body) throws Exception {
     startHttpServer(server -> server
         .listenOn(PORT)
         .handleURI("/jwks.json")

@@ -63,14 +63,14 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
     x5c.add("cert-b");
     b.parameter("custom2", "v2");
 
-    assertEquals(first.key_ops(), List.of("sign"));
+    assertEquals(first.keyOps(), List.of("sign"));
     assertEquals(first.x5c(), List.of("cert-a"));
-    assertEquals(first.other().get("custom"), "v1");
-    assertNull(first.other().get("custom2"));
+    assertEquals(first.customParameters().get("custom"), "v1");
+    assertNull(first.customParameters().get("custom2"));
 
     JSONWebKey second = b.build();
-    assertEquals(second.other().get("custom"), "v1");
-    assertEquals(second.other().get("custom2"), "v2");
+    assertEquals(second.customParameters().get("custom"), "v1");
+    assertEquals(second.customParameters().get("custom2"), "v2");
   }
 
   @Test
@@ -220,7 +220,7 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
                                       .kid(base.kid())
                                       .kty(base.kty())
                                       .use(base.use())
-                                      .keyOps(base.key_ops())
+                                      .keyOps(base.keyOps())
                                       .x5u(base.x5u())
                                       .e(base.e()).n(base.n())
                                       .x(base.x()).y(base.y())

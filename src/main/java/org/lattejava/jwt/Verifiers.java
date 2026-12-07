@@ -162,8 +162,10 @@ public final class Verifiers {
     }
 
     if (!algKtyCrvConsistent(algName, kty, jwk.crv())) {
+      // kty is sanitized like the rest: an unrecognized kty is carried by a KeyType whose toString() is the raw
+      // wire value, so it is no more trustworthy here than alg or crv.
       throw new InvalidJWKException(InvalidJWKException.Reason.ALG_CRV_MISMATCH,
-          "JWK [" + kid + "] has inconsistent [alg=" + MessageSanitizer.forMessage(algName) + "], [kty=" + kty + "], [crv=" + MessageSanitizer.forMessage(jwk.crv()) + "]");
+          "JWK [" + kid + "] has inconsistent [alg=" + MessageSanitizer.forMessage(algName) + "], [kty=" + MessageSanitizer.forMessage(kty.name()) + "], [crv=" + MessageSanitizer.forMessage(jwk.crv()) + "]");
     }
 
     PublicKey publicKey;

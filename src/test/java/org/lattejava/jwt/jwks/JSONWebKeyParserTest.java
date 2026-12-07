@@ -45,7 +45,7 @@ import static org.testng.Assert.*;
 public class JSONWebKeyParserTest extends BaseJWTTest {
   private static JSONWebKey loadJWK(String path) throws Exception {
     byte[] bytes = Files.readAllBytes(Paths.get(path));
-    return JSONWebKey.fromMap(new LatteJSONProcessor().deserialize(bytes));
+    return JSONWebKey.fromMap(org.lattejava.jwt.internal.JSONBridge.parse(bytes));
   }
 
   @DataProvider(name = "EdDSACurves")
@@ -176,7 +176,7 @@ public class JSONWebKeyParserTest extends BaseJWTTest {
                                     .kid(base.kid())
                                     .kty(base.kty())
                                     .use(base.use())
-                                    .keyOps(base.key_ops())
+                                    .keyOps(base.keyOps())
                                     .x5u(base.x5u())
                                     .e(base.e()).n(base.n())
                                     .x(base.x()).y(base.y())
@@ -305,7 +305,7 @@ public class JSONWebKeyParserTest extends BaseJWTTest {
                                     .kid(base.kid())
                                     .kty(base.kty())
                                     .use(base.use())
-                                    .keyOps(base.key_ops())
+                                    .keyOps(base.keyOps())
                                     .x5u(base.x5u())
                                     .e(base.e()).n(base.n())
                                     .x(base.x()).y(base.y())
