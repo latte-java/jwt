@@ -19,7 +19,7 @@ import static org.testng.Assert.*;
  * Direct contract tests for {@link JSONWebKey}:
  *
  * <ul>
- *   <li>{@link JSONWebKey#toString()} <em>always</em> redacts d/dp/dq/p/q/qi.</li>
+ *   <li>{@link JSONWebKey#toString()} <em>always</em> redacts d/dp/dq/k/p/q/qi.</li>
  *   <li>{@link JSONWebKey#toPublicJSONWebKey()} returns a brand-new instance
  *       with private key material removed.</li>
  *   <li>The Java field {@code x5tS256} maps to/from the wire-form key
@@ -35,7 +35,7 @@ import static org.testng.Assert.*;
 public class JSONWebKeyTest {
   private static final List<String> ARRAY_PARAMETER_NAMES = List.of("key_ops", "x5c");
   private static final List<String> STRING_PARAMETER_NAMES = List.of(
-      "alg", "crv", "d", "dp", "dq", "e", "kid", "kty", "n", "p", "q", "qi", "use", "x", "x5t", "x5t#S256", "x5u", "y");
+      "alg", "crv", "d", "dp", "dq", "e", "k", "kid", "kty", "n", "p", "q", "qi", "use", "x", "x5t", "x5t#S256", "x5u", "y");
 
   // ---------- toString redaction ----------
 
@@ -215,6 +215,7 @@ public class JSONWebKeyTest {
           "dp": "dp-value",
           "dq": "dq-value",
           "e": "e-value",
+          "k": "k-value",
           "key_ops": ["sign", "verify"],
           "kid": "kid-value",
           "kty": "RSA",
@@ -239,6 +240,7 @@ public class JSONWebKeyTest {
     assertEquals(key.dp(), "dp-value");
     assertEquals(key.dq(), "dq-value");
     assertEquals(key.e(), "e-value");
+    assertEquals(key.k(), "k-value");
     assertEquals(key.keyOps(), List.of("sign", "verify"));
     assertEquals(key.kid(), "kid-value");
     assertSame(key.kty(), KeyType.RSA);
@@ -425,7 +427,7 @@ public class JSONWebKeyTest {
   public Object[][] registeredParamNames() {
     return new Object[][]{
         {"alg"}, {"crv"}, {"kid"}, {"kty"}, {"use"}, {"key_ops"}, {"x5u"},
-        {"d"}, {"dp"}, {"dq"}, {"e"}, {"n"}, {"p"}, {"q"}, {"qi"},
+        {"d"}, {"dp"}, {"dq"}, {"e"}, {"k"}, {"n"}, {"p"}, {"q"}, {"qi"},
         {"x"}, {"y"}, {"x5c"}, {"x5t"}, {"x5t#S256"}
     };
   }
@@ -479,6 +481,38 @@ public class JSONWebKeyTest {
     assertEquals(pub.y(), "Y-COORD");
     assertEquals(pub.crv(), "P-256");
     assertEquals(pub.kty(), KeyType.EC);
+  }
+
+  @Test
+  public void toPublicJSONWebKey_oct_strips_the_secret() {
+    // Use case: The public form of a symmetric key keeps its metadata and custom parameters and drops the secret,
+    // whether the key was built or parsed.
+    JSONWebKey built = JSONWebKey.builder()
+                                 .kty(KeyType.OCT)
+                                 .kid("oct-1")
+                                 .alg(Algorithm.HS256)
+                                 .k("c2VjcmV0")
+                                 .parameter("vendor", "v")
+                                 .build();
+    JSONWebKey parsed = JSONWebKey.fromJSON("""
+        {
+          "kty": "oct",
+          "kid": "oct-1",
+          "alg": "HS256",
+          "k": "c2VjcmV0",
+          "vendor": "v"
+        }""".getBytes(StandardCharsets.UTF_8));
+    assertEquals(parsed, built);
+
+    // Neither public form carries the secret anywhere.
+    for (JSONWebKey key : List.of(built, parsed)) {
+      JSONWebKey pub = key.toPublicJSONWebKey();
+      assertNull(pub.k());
+      assertNull(pub.get("k"));
+      assertEquals(pub.customParameters(), Map.of("vendor", "v"));
+      assertEquals(pub.toJSON(), """
+          {"alg":"HS256","kid":"oct-1","kty":"oct","vendor":"v"}""");
+    }
   }
 
   @Test
@@ -640,6 +674,23 @@ public class JSONWebKeyTest {
 
     assertEquals(k.toString(), """
         {"kid":"rsa-1","kty":"RSA","d":"***","dp":"***","dq":"***","e":"AQAB","n":"AQAB","p":"***","q":"***","qi":"***"}""");
+  }
+
+  @Test
+  public void toString_redacts_the_symmetric_secret() {
+    // Use case: The string form of a symmetric key replaces the secret with a redaction marker, and the JSON form
+    // still carries it.
+    JSONWebKey key = JSONWebKey.fromJSON("""
+        {
+          "kty": "oct",
+          "kid": "oct-1",
+          "k": "c2VjcmV0"
+        }""".getBytes(StandardCharsets.UTF_8));
+
+    assertEquals(key.toString(), """
+        {"kid":"oct-1","kty":"oct","k":"***"}""");
+    assertEquals(key.toJSON(), """
+        {"k":"c2VjcmV0","kid":"oct-1","kty":"oct"}""");
   }
 
   // ---------- Local helpers ----------

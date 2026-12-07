@@ -157,7 +157,7 @@ public class JWKThumbprintTest {
     // Use case: A symmetric key's thumbprint is the digest of its key value and key type in canonical order.
     JSONWebKey k = JSONWebKey.builder()
                              .kty(KeyType.OCT)
-                             .parameter("k", "GawgguFyGrWKav7AX4VKUg")
+                             .k("GawgguFyGrWKav7AX4VKUg")
                              .build();
 
     byte[] canonical = """

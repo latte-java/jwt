@@ -35,7 +35,7 @@ import org.lattejava.jwt.jwks.internal.JSONWebKeyJSON;
  * ({@link #alg()}, {@link #kty()}, ...).
  *
  * <p>{@link #toString()} <strong>always</strong> redacts the private-key
- * material fields (d, dp, dq, p, q, qi) to {@code "***"}. Use {@link #toJSON()} for the full content.</p>
+ * material fields (d, dp, dq, k, p, q, qi) to {@code "***"}. Use {@link #toJSON()} for the full content.</p>
  *
  * @author Daniel DeGroff
  */
@@ -46,7 +46,7 @@ public final class JSONWebKey {
    */
   static final Set<String> REGISTERED_PARAMETER_NAMES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
       "alg", "crv", "kid", "kty", "use", "key_ops", "x5u",
-      "d", "dp", "dq", "e", "n", "p", "q", "qi",
+      "d", "dp", "dq", "e", "k", "n", "p", "q", "qi",
       "x", "y", "x5c", "x5t", "x5t#S256"
   )));
 
@@ -63,6 +63,7 @@ public final class JSONWebKey {
   private final String dq;
 
   private final String e;
+  private final String k;
   private final List<String> key_ops;
   private final String kid;
   private final KeyType kty;
@@ -96,6 +97,7 @@ public final class JSONWebKey {
     this.dp = b.dp;
     this.dq = b.dq;
     this.e = b.e;
+    this.k = b.k;
     this.kid = b.kid;
     this.kty = b.kty;
     this.key_ops = b.key_ops == null ? null : Collections.unmodifiableList(new java.util.ArrayList<>(b.key_ops));
@@ -194,6 +196,9 @@ public final class JSONWebKey {
           break;
         case "e":
           b.e = requireString(name, value);
+          break;
+        case "k":
+          b.k = requireString(name, value);
           break;
         case "n":
           b.n = requireString(name, value);
@@ -321,6 +326,7 @@ public final class JSONWebKey {
         && Objects.equals(dp, that.dp)
         && Objects.equals(dq, that.dq)
         && Objects.equals(e, that.e)
+        && Objects.equals(k, that.k)
         && Objects.equals(kid, that.kid)
         && Objects.equals(ktyName(kty), ktyName(that.kty))
         && Objects.equals(n, that.n)
@@ -367,6 +373,8 @@ public final class JSONWebKey {
         return dq;
       case "e":
         return e;
+      case "k":
+        return k;
       case "n":
         return n;
       case "p":
@@ -392,8 +400,16 @@ public final class JSONWebKey {
 
   @Override
   public int hashCode() {
-    return Objects.hash(algName(alg), crv, d, dp, dq, e, kid, ktyName(kty), n, p, q, qi,
+    return Objects.hash(algName(alg), crv, d, dp, dq, e, k, kid, ktyName(kty), n, p, q, qi,
         use, key_ops, x5u, x, x5c, x5t, x5tS256, y, customParameters);
+  }
+
+  /**
+   * The {@code k} parameter (RFC 7518 §6.4.1): the base64URL-encoded value of a symmetric {@code oct} key. This is
+   * secret key material.
+   */
+  public String k() {
+    return k;
   }
 
   /**
@@ -532,8 +548,11 @@ public final class JSONWebKey {
   // ---------- Static convenience methods ----------
 
   /**
-   * Returns a new {@code JSONWebKey} with all private key material removed (d, dp, dq, p, q, qi). Safe to serve from a
-   * public JWKS endpoint.
+   * Returns a new {@code JSONWebKey} with all private key material removed (d, dp, dq, k, p, q, qi). Safe to serve
+   * from a public JWKS endpoint.
+   *
+   * <p>A symmetric {@code oct} key has no public form: its only key material is the secret {@code k} (RFC 7518
+   * §6.4.1), so the result carries the key's metadata and no key material.</p>
    */
   public JSONWebKey toPublicJSONWebKey() {
     Builder b = new Builder()
@@ -591,6 +610,7 @@ public final class JSONWebKey {
     if (dp != null) out.put("dp", dp);
     if (dq != null) out.put("dq", dq);
     if (e != null) out.put("e", e);
+    if (k != null) out.put("k", k);
     if (n != null) out.put("n", n);
     if (p != null) out.put("p", p);
     if (q != null) out.put("q", q);
@@ -609,14 +629,14 @@ public final class JSONWebKey {
   }
 
   /**
-   * Debug-friendly representation. When populated, private key material fields (d, dp, dq, p, q, qi) are replaced with
+   * Debug-friendly representation. When populated, private key material fields (d, dp, dq, k, p, q, qi) are replaced with
    * {@code "***"}; absent fields remain absent (never materialized as {@code "***"}). Use {@link #toJSON()} for the
    * full content.
    */
   @Override
   public String toString() {
     Map<String, Object> redacted = new LinkedHashMap<>(toSerializableMap());
-    for (String field : new String[]{"d", "dp", "dq", "p", "q", "qi"}) {
+    for (String field : new String[]{"d", "dp", "dq", "k", "p", "q", "qi"}) {
       if (redacted.containsKey(field)) {
         redacted.put(field, "***");
       }
@@ -704,6 +724,7 @@ public final class JSONWebKey {
     private String dp;
     private String dq;
     private String e;
+    private String k;
     private List<String> key_ops;
     private String kid;
     private KeyType kty;
@@ -781,6 +802,15 @@ public final class JSONWebKey {
      */
     public Builder e(String v) {
       this.e = v;
+      return this;
+    }
+
+    /**
+     * The {@code k} parameter (RFC 7518 §6.4.1): the base64URL-encoded value of a symmetric {@code oct} key. This is
+     * secret key material.
+     */
+    public Builder k(String v) {
+      this.k = v;
       return this;
     }
 
