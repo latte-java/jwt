@@ -28,5 +28,13 @@ Changes in 1.0.0
  * Breaking: renamed JSONWebKey.key_ops() to keyOps(), matching the builder method.
  * Added Header.Builder.customParameters(Map), JSONWebKey.Builder.customParameters(Map) and
    OpenIDConnectConfiguration.Builder.customMetadata(Map), which add every entry of a map.
+ * Breaking: the JWK k parameter, the secret of a symmetric oct key, is a typed parameter with JSONWebKey.k() and
+   JSONWebKey.Builder.k(String). It is no longer a custom parameter, so Builder.parameter("k", ...) is rejected.
+   toPublicJSONWebKey() drops it and toString() redacts it; both used to expose it.
+ * JSONWebKey and OpenIDConnectConfiguration reject a null element in a string array. JSONWebKey.fromJSON used to
+   return it, and a discovery document carrying one failed with a NullPointerException.
+ * Header rejects a jku that is not a string and a jwk that is not a JSON object.
+ * Fixed the JWKS failure backoff, which dropped from the refresh interval back to the minimum interval after a long
+   run of consecutive failures.
 
 
