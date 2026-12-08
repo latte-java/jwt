@@ -64,8 +64,8 @@ Top-level `JWTException` (unchecked) with specific subtypes (`InvalidJWTExceptio
 ## Code conventions
 
 Project-specific conventions are in `.claude/rules/`:
-- `code-conventions.md` — acronym casing (`JSONProcessor` not `JsonProcessor`), alphabetization rules, import ordering, class-member ordering, Javadoc style.
-- `error-messages.md` — runtime values in exception/log messages use `[value]`, not `'value'` or `"value"`.
+- `java-code-conventions.md` — acronym casing (`JSONProcessor` not `JsonProcessor`), alphabetization rules, import ordering, class-member ordering, Javadoc style.
+- `java-error-messages.md` — runtime values in exception/log messages use `[value]`, not `'value'` or `"value"`.
 
 Follow both without being asked. They are not advisory.
 
