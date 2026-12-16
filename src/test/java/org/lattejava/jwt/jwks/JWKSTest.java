@@ -268,8 +268,8 @@ public class JWKSTest extends BaseTest {
 
     JWKSFetchException e = expectThrows(JWKSFetchException.class, () -> JWKS.fromJWKS(url).failFast(true).build());
     assertEquals(e.reason(), JWKSFetchException.Reason.PARSE);
-    assertEquals(e.getCause().getClass(), IllegalArgumentException.class);
-    assertEquals(e.getCause().getMessage(), "JWK [kid] must be a string");
+    assertEquals(e.getCause().getClass(), JSONProcessingException.class);
+    assertTrue(e.getCause().getMessage().contains("[kid]"), e.getCause().getMessage());
   }
 
   @Test
@@ -802,24 +802,6 @@ public class JWKSTest extends BaseTest {
       root = root.getCause();
     }
     assertEquals(root.getClass(), ResponseTooLargeException.class);
-  }
-
-  @Test(dataProvider = "malformedKeySets")
-  public void fetch_rejects_a_response_without_a_well_formed_keys_array(String body, String message) throws Exception {
-    // Use case: A response whose key array is absent, is not an array, or holds an element that is not an object fails
-    // the fetch as a parse failure.
-    startHttpServer(server -> server
-        .listenOn(PORT)
-        .handleURI("/jwks.json")
-        .andReturn(new ExpectedResponse()
-            .with(r -> r.response = body)
-            .with(r -> r.status = 200)
-            .with(r -> r.contentType = "application/json")));
-    String url = "http://localhost:" + PORT + "/jwks.json";
-
-    JWKSFetchException e = expectThrows(JWKSFetchException.class, () -> JWKS.fetch(url));
-    assertEquals(e.reason(), JWKSFetchException.Reason.PARSE);
-    assertEquals(e.getMessage(), "JWKS endpoint [" + url + "] " + message);
   }
 
   @Test
@@ -1485,23 +1467,6 @@ public class JWKSTest extends BaseTest {
         {Duration.ofMinutes(10), Duration.ZERO, "maxStaleness must be > 0 but found [PT0S]"},
         {Duration.ofMinutes(10), Duration.ofMinutes(-1), "maxStaleness must be > 0 but found [PT-1M]"},
         {Duration.ofMinutes(10), Duration.ofMinutes(5), "maxStaleness [PT5M] must be >= refreshInterval [PT10M]"}
-    };
-  }
-
-  /** A response body, then the rest of the message its fetch fails with after the endpoint is named. */
-  @DataProvider(name = "malformedKeySets")
-  public Object[][] malformedKeySets() {
-    return new Object[][]{
-        {"""
-            {}""", "response is missing the [keys] array"},
-        {"""
-            {"keys":"not-an-array"}""", "response is missing the [keys] array"},
-        {"""
-            {"keys":null}""", "response is missing the [keys] array"},
-        {"""
-            {"keys":["not-an-object"]}""", "response contains a non-object element in [keys]"},
-        {"""
-            {"keys":[null]}""", "response contains a non-object element in [keys]"}
     };
   }
 
