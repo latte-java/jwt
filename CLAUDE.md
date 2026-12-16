@@ -26,6 +26,17 @@ Run a single test class with `latte test --test=ExampleTest` (pass the simple cl
 
 Other Latte CLI commands worth knowing: `latte install <artifact-id> [version] [group]` adds a dependency, `latte upgrade <parameter>` upgrades runtime/plugins/dependencies. But remember: this project is deliberately zero-dep at compile scope — don't `latte install` into the `compile` group without a discussion.
 
+## Testing
+
+How to write a test and when a feature counts as fully tested are in `.claude/rules/java-testing.md`. For this repository:
+
+- Type checks on registered claims, header parameters, JWK parameters and discovery fields: for the hand-written checks (`JWT`, `Header.fromMap`, `JSONWebKey.fromMap`), test every registered name with each wrong JSON type the code distinguishes and with null. For `@JSON` types, test every registered name once with a wrong type and once with null.
+- For an error translated from the JSON runtime, assert the public type, the chained cause, and that quoted input is sanitized. The message text belongs to the JSON library.
+- Test each parse limit's boundary once through `JWTDecoder.decode`. A parser config also gets one test each through the header and the claims of `JWTDecoder.decode`, the unsecured decode helpers, a JWKS fetch and a discovery fetch.
+- Range checks include NumericDate bounds, input size and clock skew.
+- Every `DuplicateKeyPolicy` value is exercised on a parse path, including its interaction with null values.
+- Sign and verify with real keys, decode real compact tokens, and serve JWKS and discovery documents from `BaseTest.startHttpServer`. Mock only a clock or a failure that can't be produced on demand.
+
 ## Runtime dependencies
 
 There are **zero** compile dependencies — this is a point of pride, not an accident. Every `group(name: "compile")` line is empty. `org.lattejava:json` sits in `compile-processors` and `module-info.java` declares it `requires static`: it runs only during this project's compilation, emitting its runtime and the `*JSON` companions into this module. Nothing resolves it at runtime, so the zero-dependency claim holds. Keep it in that group. Do not add a runtime dependency without a discussion; adding one breaks the central value proposition in the README. BouncyCastle appears only in `test-compile`, where BC-FIPS drives the FIPS test pass.
@@ -75,9 +86,8 @@ Top-level `JWTException` (unchecked) with specific subtypes (`InvalidJWTExceptio
 Project-specific conventions are in `.claude/rules/`:
 - `code-conventions.md` — acronym casing (`JSONProcessor` not `JsonProcessor`), alphabetization rules, import ordering, class-member ordering, Javadoc style.
 - `error-messages.md` — runtime values in exception/log messages use `[value]`, not `'value'` or `"value"`.
-- `testing.md` — every test opens with a `// Use case:` comment, JSON in tests is written as text blocks, and what a feature needs before it counts as fully tested (validation, business logic, real code over mocks).
 
-Follow all three without being asked. They are not advisory.
+Follow both without being asked. They are not advisory.
 
 ## Specs
 
