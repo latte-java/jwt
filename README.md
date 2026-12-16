@@ -244,7 +244,7 @@ Note that `maxStaleness` overrides `refreshOnMiss(false)`: once the cache is pas
 
 #### Parse-time limits
 
-Every JSON document this library reads — token headers and claims, JWKS responses, discovery documents — is parsed under a `JSONParserConfig`. The defaults are deliberately stricter than the JSON library's own: nesting depth 16 rather than 64, and `DuplicateKeyPolicy.REJECT` rather than `KEEP_LAST`, because a header naming `alg` twice is a parser-confusion vector rather than a formatting quirk.
+Every JSON document this library reads — token headers and claims, JWKS responses, discovery documents — is parsed under a `JSONParserConfig`. The defaults are deliberately stricter than the JSON library's own: nesting depth 16 rather than 64, and `DuplicateKeyPolicy.REJECT` rather than `KEEP_LAST`, because a header naming `alg` twice is a parser-confusion vector rather than a formatting quirk. You can change the caps, but duplicate keys are always rejected.
 
 `JWTDecoder.builder().jsonParserConfig(...)` sets them for token parsing and `FetchLimits.builder().jsonParserConfig(...)` sets them for network fetches. Both take a customizer whose builder starts from the defaults above, so you state only what you change:
 
@@ -258,17 +258,7 @@ FetchLimits limits = FetchLimits.builder()
                                 .build();
 ```
 
-The `fromJSON` methods on `Header`, `JSONWebKey`, and `OpenIDConnectConfiguration` apply the same defaults, with an overload that takes a `JSONParserConfig`. `JSONParserConfig.builder()` starts from the JSON library's looser defaults, so state every setting you rely on:
-
-```java
-Header header = Header.fromJSON(bytes);   // rejects a repeated member name
-
-JSONParserConfig lenient = JSONParserConfig.builder()
-                                           .duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)
-                                           .maxNestingDepth(16)
-                                           .build();
-Header relaxed = Header.fromJSON(bytes, lenient);
-```
+The `fromJSON` methods on `Header`, `JSONWebKey`, and `OpenIDConnectConfiguration` always use the defaults.
 
 #### OIDC discovery
 

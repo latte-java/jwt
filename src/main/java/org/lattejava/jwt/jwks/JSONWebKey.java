@@ -23,7 +23,6 @@ import java.util.*;
 import org.lattejava.json.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.*;
-import org.lattejava.jwt.json.JSONParserConfig;
 import org.lattejava.jwt.jwks.internal.JSONWebKeyJSON;
 
 /**
@@ -514,19 +513,7 @@ public final class JSONWebKey {
    * not an array of strings fails inside the parser rather than with the targeted message {@code fromMap} produces.
    */
   public static JSONWebKey fromJSON(byte[] json) {
-    return fromJSON(json, JSONHardening.CONFIG);
-  }
-
-  /**
-   * Parses a JWK from JSON bytes under caller-supplied parse caps. See {@link #fromJSON(byte[])} for the defaults
-   * and for what this does not validate.
-   *
-   * @param config the caps to enforce; must not be {@code null}.
-   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, or carry a registered
-   *                                 member with the wrong JSON type.
-   */
-  public static JSONWebKey fromJSON(byte[] json, JSONParserConfig config) {
-    return JSONBridge.parse(json, Objects.requireNonNull(config, "config"), new JSONWebKeyJSON());
+    return JSONBridge.parse(json, JSONHardening.CONFIG, new JSONWebKeyJSON());
   }
 
   // ---------- Static convenience methods ----------

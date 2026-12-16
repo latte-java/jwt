@@ -5,6 +5,9 @@
 
 package org.lattejava.jwt.internal;
 
+import java.util.Objects;
+import java.util.function.Consumer;
+
 import org.lattejava.jwt.json.DuplicateKeyPolicy;
 import org.lattejava.jwt.json.JSONParserConfig;
 
@@ -24,7 +27,8 @@ public final class JSONHardening {
    * matches what mainstream parsers do, which is the right default for general-purpose JSON; it is the wrong one
    * here. A repeated member name is a parser-confusion vector on every document this library reads -- two
    * implementations that disagree about which {@code alg} or {@code kid} wins can be made to disagree about which
-   * key verifies a token. Rejecting outright is the only resolution that cannot be gamed.
+   * key verifies a token. Rejecting outright is the only resolution that cannot be gamed, so callers can change the
+   * caps but not the policy.
    */
   public static final JSONParserConfig CONFIG = builder().build();
 
@@ -32,10 +36,26 @@ public final class JSONHardening {
   }
 
   /**
-   * A new builder already set to this library's defaults. Callers that change one cap start here, so the rest keep
-   * the hardened values instead of falling back to the JSON library's own.
+   * Builds a config from this library's defaults with {@code customizer} applied, so a cap the customizer does not
+   * touch keeps its hardened value.
+   *
+   * @param customizer adjusts the caps; must not be {@code null}.
+   * @throws IllegalArgumentException if a cap is set to zero or a negative value, or the duplicate-key policy is
+   *                                  changed from {@link DuplicateKeyPolicy#REJECT}.
    */
-  public static JSONParserConfig.Builder builder() {
+  public static JSONParserConfig customize(Consumer<JSONParserConfig.Builder> customizer) {
+    Objects.requireNonNull(customizer, "customizer");
+    JSONParserConfig.Builder builder = builder();
+    customizer.accept(builder);
+    JSONParserConfig config = builder.build();
+    if (config.duplicateKeyPolicy() != DuplicateKeyPolicy.REJECT) {
+      throw new IllegalArgumentException("Duplicate JSON keys are always rejected; duplicateKeyPolicy ["
+          + config.duplicateKeyPolicy() + "] is not supported");
+    }
+    return config;
+  }
+
+  private static JSONParserConfig.Builder builder() {
     return JSONParserConfig.builder()
                            .duplicateKeyPolicy(DuplicateKeyPolicy.REJECT)
                            .maxNestingDepth(16);

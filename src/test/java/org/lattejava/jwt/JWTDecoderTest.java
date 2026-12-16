@@ -10,8 +10,6 @@ import java.time.*;
 import java.util.*;
 
 import org.lattejava.jwt.algorithm.hmac.*;
-import org.lattejava.jwt.json.DuplicateKeyPolicy;
-import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -236,8 +234,8 @@ public class JWTDecoderTest {
   }
 
   @Test
-  public void duplicateJsonKeys_default_vs_opt_in() {
-    // Use case: duplicate JSON keys rejected by default; accepted under an explicit KEEP_LAST policy.
+  public void duplicateJsonKeys_are_rejected() {
+    // Use case: a payload that repeats a claim is rejected.
     String header = b64("""
         {"alg":"HS256"}""");
     String payload = b64("""
@@ -251,14 +249,10 @@ public class JWTDecoderTest {
 
     try {
       new JWTDecoder().decode(token, VerifierResolver.of(verifier()));
-      fail("Expected JSONProcessingException for duplicate JSON key (default)");
+      fail("Expected JSONProcessingException for duplicate JSON key");
     } catch (JSONProcessingException expected) {
       // good
     }
-
-    JWT decoded = JWTDecoder.builder().jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)).build()
-                            .decode(token, VerifierResolver.of(verifier()));
-    assertNotNull(decoded);
   }
 
   // ---------------------------------------------------------------------

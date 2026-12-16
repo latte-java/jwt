@@ -510,19 +510,17 @@ public class JWTDecoder {
     }
 
     /**
-     * Changes the parse-time caps applied to the header and payload JSON: nesting depth, number length, object and
-     * array size, and duplicate-key handling. The customizer receives a builder already set to this library's
+     * Changes the parse-time caps applied to the header and payload JSON: nesting depth, number length, and object and
+     * array size. The customizer receives a builder already set to this library's
      * defaults (nesting depth 16, duplicate keys rejected), so a cap it does not touch keeps its hardened value.
      *
      * @param customizer adjusts the caps; must not be {@code null}.
      * @return this builder.
-     * @throws IllegalArgumentException if a cap is set to zero or a negative value.
+     * @throws IllegalArgumentException if a cap is set to zero or a negative value, or the duplicate-key policy is
+     *                                  changed; duplicate keys are always rejected.
      */
     public Builder jsonParserConfig(Consumer<JSONParserConfig.Builder> customizer) {
-      Objects.requireNonNull(customizer, "customizer");
-      JSONParserConfig.Builder config = JSONHardening.builder();
-      customizer.accept(config);
-      this.jsonParserConfig = config.build();
+      this.jsonParserConfig = JSONHardening.customize(customizer);
       return this;
     }
 

@@ -8,8 +8,7 @@ package org.lattejava.jwt;
 import java.nio.charset.*;
 import java.util.*;
 
-import org.lattejava.jwt.json.DuplicateKeyPolicy;
-import org.lattejava.jwt.json.JSONParserConfig;
+import org.lattejava.jwt.internal.JSONHardening;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -46,23 +45,8 @@ public class HeaderTest {
 
     expectThrows(JSONProcessingException.class, () -> Header.fromJSON(deep));
 
-    // The overload exists so a caller who genuinely needs a deeper document can say so.
-    assertNotNull(Header.fromJSON(deep, JSONParserConfig.builder().maxNestingDepth(64).build()));
-  }
-
-  @Test
-  public void fromJSON_honors_a_caller_supplied_policy() {
-    // Use case: the caps are a default, not a mandate -- a caller parsing a document it already trusts can opt into
-    // the library-standard resolution.
-    byte[] json = """
-        {
-          "alg": "HS256",
-          "alg": "RS256"
-        }""".getBytes(StandardCharsets.UTF_8);
-    JSONParserConfig lenient = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build();
-
-    assertSame(Header.fromJSON(json, lenient).alg(), Algorithm.RS256);
-    assertThrows(NullPointerException.class, () -> Header.fromJSON(json, null));
+    // A decoder configured for deeper documents passes its config through.
+    assertNotNull(Header.fromJSON(deep, JSONHardening.customize(c -> c.maxNestingDepth(64))));
   }
 
   @Test

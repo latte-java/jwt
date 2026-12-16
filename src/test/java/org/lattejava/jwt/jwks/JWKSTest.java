@@ -11,7 +11,6 @@ import java.util.*;
 import java.util.concurrent.atomic.*;
 
 import com.sun.net.httpserver.*;
-import org.lattejava.jwt.json.DuplicateKeyPolicy;
 import org.lattejava.jwt.*;
 import org.testng.annotations.*;
 
@@ -171,27 +170,32 @@ public class JWKSTest extends BaseTest {
 
   @Test
   public void builder_fetchLimits_applies_its_jsonParserConfig_to_the_jwks_response() throws Exception {
-    // Use case: A key set with a repeated member fails the fetch by default and loads when the fetch limits allow
-    // duplicate keys.
-    String body = RSA_JWKS_BODY.replaceFirst("\\{", """
+    // Use case: A key set with a repeated member fails the fetch, and fetch limits that lower a cap fail a key set the
+    // default limits load.
+    String duplicate = RSA_JWKS_BODY.replaceFirst("\\{", """
         {"x":1,"x":2,""");
     startHttpServer(server -> server
         .listenOn(PORT)
+        .handleURI("/duplicate.json")
+        .andReturn(new ExpectedResponse()
+            .with(r -> r.response = duplicate)
+            .with(r -> r.status = 200)
+            .with(r -> r.contentType = "application/json"))
         .handleURI("/jwks.json")
         .andReturn(new ExpectedResponse()
-            .with(r -> r.response = body)
+            .with(r -> r.response = RSA_JWKS_BODY)
             .with(r -> r.status = 200)
             .with(r -> r.contentType = "application/json")));
-    String url = "http://localhost:" + PORT + "/jwks.json";
+    String base = "http://localhost:" + PORT;
 
-    // The default limits reject the response.
-    assertThrows(JWKSFetchException.class, () -> JWKS.fromJWKS(url).failFast(true).build());
+    assertThrows(JWKSFetchException.class, () -> JWKS.fromJWKS(base + "/duplicate.json").failFast(true).build());
 
-    // Limits that keep the last value load the key.
-    FetchLimits lenient = FetchLimits.builder().jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)).build();
-    try (JWKS jwks = JWKS.fromJWKS(url).fetchLimits(lenient).failFast(true).build()) {
+    // The key object sits at depth 3, inside the top-level object and the keys array.
+    FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxNestingDepth(2)).build();
+    try (JWKS jwks = JWKS.fromJWKS(base + "/jwks.json").failFast(true).build()) {
       assertEquals(jwks.keyIds(), java.util.Set.of("k1"));
     }
+    assertThrows(JWKSFetchException.class, () -> JWKS.fromJWKS(base + "/jwks.json").fetchLimits(tight).failFast(true).build());
   }
 
   @Test

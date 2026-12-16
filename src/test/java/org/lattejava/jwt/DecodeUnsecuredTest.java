@@ -10,7 +10,6 @@ import java.time.*;
 import java.util.*;
 
 import org.lattejava.jwt.algorithm.hmac.*;
-import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;

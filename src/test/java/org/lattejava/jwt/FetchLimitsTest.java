@@ -31,8 +31,7 @@ public class FetchLimitsTest extends BaseTest {
   public void builder_overrides_each_field() {
     FetchLimits limits = FetchLimits.builder()
                                     .allowCrossOriginRedirects(true)
-                                    .jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_FIRST)
-                                                            .maxArrayElements(100)
+                                    .jsonParserConfig(c -> c.maxArrayElements(100)
                                                             .maxNestingDepth(8)
                                                             .maxNumberLength(500)
                                                             .maxObjectMembers(50))
@@ -40,13 +39,21 @@ public class FetchLimitsTest extends BaseTest {
                                     .maxResponseBytes(2048)
                                     .build();
     assertTrue(limits.allowCrossOriginRedirects());
-    assertEquals(limits.jsonParserConfig().duplicateKeyPolicy(), DuplicateKeyPolicy.KEEP_FIRST);
     assertEquals(limits.jsonParserConfig().maxArrayElements(), 100);
     assertEquals(limits.jsonParserConfig().maxNestingDepth(), 8);
     assertEquals(limits.jsonParserConfig().maxNumberLength(), 500);
     assertEquals(limits.jsonParserConfig().maxObjectMembers(), 50);
     assertEquals(limits.maxRedirects(), 7);
     assertEquals(limits.maxResponseBytes(), 2048);
+  }
+
+  @Test
+  public void builder_rejects_a_duplicate_key_policy_other_than_REJECT() {
+    // Use case: Duplicate JSON keys are always rejected, so a customizer that changes the policy fails when the
+    // builder method is called.
+    for (DuplicateKeyPolicy policy : new DuplicateKeyPolicy[]{DuplicateKeyPolicy.KEEP_FIRST, DuplicateKeyPolicy.KEEP_LAST}) {
+      assertThrows(IllegalArgumentException.class, () -> FetchLimits.builder().jsonParserConfig(c -> c.duplicateKeyPolicy(policy)));
+    }
   }
 
   @Test
