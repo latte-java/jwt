@@ -23,7 +23,6 @@ import java.util.*;
 import org.lattejava.json.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.*;
-import org.lattejava.jwt.json.JSONParserConfig;
 import org.lattejava.jwt.jwks.internal.JSONWebKeyJSON;
 
 /**
@@ -440,23 +439,13 @@ public final class JSONWebKey {
    *
    * <p>Unlike {@link #fromMap(Map)} this applies no shape checks on registered parameters; a {@code key_ops} that is
    * not an array of strings fails inside the parser rather than with the targeted message {@code fromMap} produces.
-   */
-  public static JSONWebKey fromJSON(byte[] json) {
-    return fromJSON(json, JSONHardening.CONFIG);
-  }
-
-  /**
-   * Parses a JWK from JSON bytes under caller-supplied parse caps. See {@link #fromJSON(byte[])} for the defaults
-   * and for what this does not validate.
    *
-   * @param config the caps to enforce; must not be {@code null}.
    * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, carry a registered member with
    *                                 the wrong JSON type, or carry a null element in {@code key_ops} or {@code x5c}.
    */
-  public static JSONWebKey fromJSON(byte[] json, JSONParserConfig config) {
-    Objects.requireNonNull(config, "config");
+  public static JSONWebKey fromJSON(byte[] json) {
     try {
-      return JSONBridge.parse(json, config, new JSONWebKeyJSON());
+      return JSONBridge.parse(json, JSONHardening.CONFIG, new JSONWebKeyJSON());
     } catch (IllegalArgumentException e) {
       // The builder rejected a value the typed parse accepted, so report it as the parse failure it is.
       throw new org.lattejava.jwt.JSONProcessingException(e.getMessage(), e);

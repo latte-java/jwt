@@ -93,14 +93,14 @@ public final class OpenIDConnectConfiguration {
   }
 
   /**
-   * Parses provider metadata from JSON bytes under caller-supplied parse caps. {@code OpenIDConnect.discover} uses
-   * this overload to apply the caps from its {@link FetchLimits}.
+   * Parses provider metadata from JSON bytes under the caps of a {@link FetchLimits}, for
+   * {@code OpenIDConnect.discover}.
    *
    * @param config the caps to enforce; must not be {@code null}.
    * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, carry a registered member with
    *                                 the wrong JSON type, or carry a null element in a string array.
    */
-  public static OpenIDConnectConfiguration fromJSON(byte[] json, JSONParserConfig config) {
+  static OpenIDConnectConfiguration fromJSON(byte[] json, JSONParserConfig config) {
     Objects.requireNonNull(config, "config");
     try {
       return JSONBridge.parse(json, config, new OpenIDConnectConfigurationJSON());

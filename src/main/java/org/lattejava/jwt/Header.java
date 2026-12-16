@@ -85,14 +85,14 @@ public final class Header {
   }
 
   /**
-   * Parses a JOSE header from JSON bytes under caller-supplied parse caps. See {@link #fromJSON(byte[])} for the
-   * defaults.
+   * Parses a JOSE header from JSON bytes under the caps a {@link JWTDecoder} was configured with. See
+   * {@link #fromJSON(byte[])} for the defaults.
    *
    * @param config the caps to enforce; must not be {@code null}.
    * @throws JSONProcessingException if the bytes are not a JSON object or exceed a cap.
    * @throws InvalidJWTException     if {@code alg} is missing or a registered parameter has the wrong shape.
    */
-  public static Header fromJSON(byte[] json, JSONParserConfig config) {
+  static Header fromJSON(byte[] json, JSONParserConfig config) {
     Objects.requireNonNull(config, "config");
     Header header;
     try {

@@ -9,8 +9,7 @@ import java.nio.charset.*;
 import java.util.*;
 
 import org.lattejava.jwt.internal.JSONBridge;
-import org.lattejava.jwt.json.DuplicateKeyPolicy;
-import org.lattejava.jwt.json.JSONParserConfig;
+import org.lattejava.jwt.internal.JSONHardening;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -62,23 +61,8 @@ public class HeaderTest {
     JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> Header.fromJSON(deep));
     assertNotNull(e.getCause());
 
-    // A configuration that allows the depth accepts it.
-    assertNotNull(Header.fromJSON(deep, JSONParserConfig.builder().maxNestingDepth(64).build()));
-  }
-
-  @Test
-  public void fromJSON_honors_a_caller_supplied_policy() {
-    // Use case: A caller-supplied configuration that keeps the last value resolves a repeated algorithm to its last
-    // occurrence, and a null configuration is rejected.
-    byte[] json = """
-        {
-          "alg": "HS256",
-          "alg": "RS256"
-        }""".getBytes(StandardCharsets.UTF_8);
-    JSONParserConfig lenient = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build();
-
-    assertSame(Header.fromJSON(json, lenient).alg(), Algorithm.RS256);
-    expectThrows(NullPointerException.class, () -> Header.fromJSON(json, null));
+    // A decoder configured for deeper documents passes its config through.
+    assertNotNull(Header.fromJSON(deep, JSONHardening.customize(c -> c.maxNestingDepth(64))));
   }
 
   @Test
@@ -201,15 +185,6 @@ public class HeaderTest {
           "Header [crit] must not list the registered RFC 7515 parameter [" + name + "]"});
     }
     return rows.toArray(new Object[0][]);
-  }
-
-  /** Policy, then the key ID and the custom parameter value a header repeating both resolves to. */
-  @DataProvider(name = "duplicateResolutions")
-  public Object[][] duplicateResolutions() {
-    return new Object[][]{
-        {DuplicateKeyPolicy.KEEP_FIRST, "first", "first"},
-        {DuplicateKeyPolicy.KEEP_LAST, "second", "second"}
-    };
   }
 
   /** Every registered parameter other than the algorithm, which is required. */
@@ -382,23 +357,6 @@ public class HeaderTest {
     assertNotNull(e.getCause());
   }
 
-  @Test(dataProvider = "duplicateResolutions")
-  public void fromJSON_resolves_repeated_parameters_by_the_configured_policy(DuplicateKeyPolicy policy, String kid, String custom) {
-    // Use case: Under a policy that keeps one occurrence, a repeated typed parameter and a repeated custom parameter
-    // both resolve to the occurrence the policy names.
-    JSONParserConfig config = JSONParserConfig.builder().duplicateKeyPolicy(policy).build();
-    Header header = Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "kid": "first",
-          "x": "first",
-          "kid": "second",
-          "x": "second"
-        }"""), config);
-    assertEquals(header.kid(), kid);
-    assertEquals(header.get("x"), custom);
-  }
-
   @Test
   public void fromJSON_a_repeated_custom_parameter_is_rejected_by_default() {
     // Use case: A header that repeats a custom parameter is rejected under the default parse configuration.
@@ -409,22 +367,6 @@ public class HeaderTest {
           "x": "second"
         }""")));
     assertNotNull(e.getCause());
-  }
-
-  @Test
-  public void fromJSON_a_later_null_clears_a_parameter_when_the_last_value_is_kept() {
-    // Use case: When the last occurrence of a repeated parameter wins and it is null, the parameter is absent, for
-    // typed and custom parameters alike.
-    JSONParserConfig keepLast = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build();
-    Header header = Header.fromJSON(bytes("""
-        {
-          "alg": "HS256",
-          "kid": "k",
-          "x": "v",
-          "kid": null,
-          "x": null
-        }"""), keepLast);
-    assertEquals(header.parameters(), Map.of("alg", Algorithm.HS256));
   }
 
   @Test

@@ -12,7 +12,6 @@ import java.util.*;
 import java.util.concurrent.atomic.*;
 
 import com.sun.net.httpserver.*;
-import org.lattejava.jwt.json.DuplicateKeyPolicy;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -113,8 +112,8 @@ public class OpenIDConnectDiscoverTest {
 
   @Test
   public void discover_applies_the_jsonParserConfig_from_FetchLimits() {
-    // Use case: A discovery document with a repeated member is rejected by default and accepted when the fetch
-    // limits allow duplicate keys.
+    // Use case: A discovery document with a repeated member is rejected, and fetch limits that lower a cap reject a
+    // document the default limits accept.
     serveJSON("/.well-known/openid-configuration", """
         {
           "issuer": "{{baseURL}}",
@@ -126,9 +125,14 @@ public class OpenIDConnectDiscoverTest {
     OpenIDConnectException e = expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL));
     assertNotNull(e.getCause());
 
-    // Limits that keep the last value accept it.
-    FetchLimits lenient = FetchLimits.builder().jsonParserConfig(c -> c.duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST)).build();
-    assertEquals(OpenIDConnect.discover(baseURL, lenient).jwksURI(), baseURL + "/jwks");
+    serveJSON("/valid/.well-known/openid-configuration", """
+        {
+          "issuer": "{{baseURL}}/valid",
+          "jwks_uri": "{{baseURL}}/jwks"
+        }""".replace("{{baseURL}}", baseURL));
+    FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxObjectMembers(1)).build();
+    assertEquals(OpenIDConnect.discover(baseURL + "/valid").jwksURI(), baseURL + "/jwks");
+    expectThrows(OpenIDConnectException.class, () -> OpenIDConnect.discover(baseURL + "/valid", tight));
   }
 
   @Test

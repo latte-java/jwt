@@ -19,6 +19,26 @@ import static org.testng.Assert.*;
 
 public class JSONBridgeTest extends BaseTest {
   @Test
+  public void drain_wraps_io_exception() {
+    // Use case: A read failure on the stream surfaces as the public JSON exception with the I/O failure as its cause.
+    IOException failure = new IOException("simulated");
+    InputStream broken = new InputStream() {
+      @Override
+      public int read() throws IOException {
+        throw failure;
+      }
+
+      @Override
+      public int read(byte[] b, int off, int len) throws IOException {
+        throw failure;
+      }
+    };
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.drain(broken));
+    assertEquals(e.getMessage(), "Failed to read response stream");
+    assertSame(e.getCause(), failure);
+  }
+
+  @Test
   public void parse_enforces_array_element_cap() {
     // Use case: An array with more elements than the fetch limits allow fails the parse with the public exception and
     // its cause.
@@ -30,7 +50,7 @@ public class JSONBridgeTest extends BaseTest {
     }
     sb.append("]}");
     FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxArrayElements(3)).build();
-    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(sb.toString()), tight));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(bytes(sb.toString()), tight.jsonParserConfig()));
     assertNotNull(e.getCause());
   }
 
@@ -49,52 +69,32 @@ public class JSONBridgeTest extends BaseTest {
           }
         }""";
     FetchLimits tight = FetchLimits.builder().jsonParserConfig(c -> c.maxNestingDepth(2)).build();
-    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(deep), tight));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(bytes(deep), tight.jsonParserConfig()));
     assertNotNull(e.getCause());
   }
 
   @Test
   public void parse_rejects_duplicate_keys_by_default() {
-    // Use case: A document with a repeated member fails the parse under the default fetch limits.
+    // Use case: A document with a repeated member fails the parse under the default caps.
     String dup = """
         {
           "k": 1,
           "k": 2
         }""";
-    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(dup), FetchLimits.defaults()));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(bytes(dup)));
     assertNotNull(e.getCause());
   }
 
   @Test
   public void parse_returns_top_level_object() {
     // Use case: A valid JSON object is returned as a map of its members.
-    Map<String, Object> map = JSONBridge.parse(stream("""
+    Map<String, Object> map = JSONBridge.parse(bytes("""
         {
           "k": "v",
           "n": 3
-        }"""), FetchLimits.defaults());
+        }"""));
     assertEquals(map.get("k"), "v");
     assertEquals(((Number) map.get("n")).intValue(), 3);
-  }
-
-  @Test
-  public void parse_wraps_io_exception() {
-    // Use case: A read failure on the stream surfaces as the public JSON exception with the I/O failure as its cause.
-    IOException failure = new IOException("simulated");
-    InputStream broken = new InputStream() {
-      @Override
-      public int read() throws IOException {
-        throw failure;
-      }
-
-      @Override
-      public int read(byte[] b, int off, int len) throws IOException {
-        throw failure;
-      }
-    };
-    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(broken, FetchLimits.defaults()));
-    assertEquals(e.getMessage(), "Failed to read response stream");
-    assertSame(e.getCause(), failure);
   }
 
   @Test
@@ -106,7 +106,7 @@ public class JSONBridgeTest extends BaseTest {
           "a\\u0007b": 1,
           "a\\u0007b": 2
         }""";
-    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(stream(dup), FetchLimits.defaults()));
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(bytes(dup)));
     assertNotNull(e.getCause());
     assertTrue(e.getMessage().contains("a?b"), e.getMessage());
     assertFalse(e.getMessage().contains("\u0007"), e.getMessage());
@@ -131,7 +131,7 @@ public class JSONBridgeTest extends BaseTest {
         {"k":"v","n":3,"list":[true]}""");
   }
 
-  private ByteArrayInputStream stream(String s) {
-    return new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8));
+  private byte[] bytes(String s) {
+    return s.getBytes(StandardCharsets.UTF_8);
   }
 }

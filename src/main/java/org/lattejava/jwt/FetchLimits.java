@@ -5,7 +5,6 @@
 
 package org.lattejava.jwt;
 
-import java.util.Objects;
 import java.util.function.Consumer;
 
 import org.lattejava.jwt.internal.JSONHardening;
@@ -50,8 +49,8 @@ public final class FetchLimits {
   }
 
   /**
-   * The parse-time caps applied to a fetched document: nesting depth, number length, object and array size, and
-   * duplicate-key handling.
+   * The parse-time caps applied to a fetched document: nesting depth, number length, and object and array size.
+   * Duplicate keys are always rejected.
    */
   public JSONParserConfig jsonParserConfig() {
     return jsonParserConfig;
@@ -105,13 +104,11 @@ public final class FetchLimits {
      *
      * @param customizer adjusts the caps; must not be {@code null}.
      * @return this builder.
-     * @throws IllegalArgumentException if a cap is set to zero or a negative value.
+     * @throws IllegalArgumentException if a cap is set to zero or a negative value, or the duplicate-key policy is
+     *                                  changed; duplicate keys are always rejected.
      */
     public Builder jsonParserConfig(Consumer<JSONParserConfig.Builder> customizer) {
-      Objects.requireNonNull(customizer, "customizer");
-      JSONParserConfig.Builder config = JSONHardening.builder();
-      customizer.accept(config);
-      this.jsonParserConfig = config.build();
+      this.jsonParserConfig = JSONHardening.customize(customizer);
       return this;
     }
 

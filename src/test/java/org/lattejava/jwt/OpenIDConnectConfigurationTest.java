@@ -9,8 +9,6 @@ import java.nio.charset.*;
 import java.util.*;
 
 import org.lattejava.jwt.internal.JSONBridge;
-import org.lattejava.jwt.json.DuplicateKeyPolicy;
-import org.lattejava.jwt.json.JSONParserConfig;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -282,23 +280,6 @@ public class OpenIDConnectConfigurationTest extends BaseTest {
                   "issuer": "https://b.example"
                 }""".getBytes(StandardCharsets.UTF_8)));
     assertNotNull(e.getCause());
-  }
-
-  @Test
-  public void fromJSON_honors_a_caller_supplied_policy() {
-    // Use case: A caller-supplied configuration that keeps the last value resolves a repeated member to its last
-    // occurrence, and a null configuration is rejected.
-    byte[] json = """
-        {
-          "issuer": "https://a.example",
-          "issuer": "https://b.example"
-        }""".getBytes(StandardCharsets.UTF_8);
-    JSONParserConfig lenient = JSONParserConfig.builder().duplicateKeyPolicy(DuplicateKeyPolicy.KEEP_LAST).build();
-
-    assertEquals(OpenIDConnectConfiguration.fromJSON(json, lenient).issuer(), "https://b.example");
-
-    NullPointerException e = expectThrows(NullPointerException.class, () -> OpenIDConnectConfiguration.fromJSON(json, null));
-    assertEquals(e.getMessage(), "config");
   }
 
   @Test
