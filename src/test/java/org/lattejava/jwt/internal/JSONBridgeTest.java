@@ -100,7 +100,7 @@ public class JSONBridgeTest extends BaseTest {
   @Test
   public void parse_failure_chains_the_cause_and_sanitizes_the_message() {
     // Use case: A parse failure reaches the caller as the public exception with the runtime's exception as its
-    // cause, and control characters from the document are stripped from the message.
+    // cause, and a control character from the document reaches the message only as an escape.
     String dup = """
         {
           "a\\u0007b": 1,
@@ -108,7 +108,7 @@ public class JSONBridgeTest extends BaseTest {
         }""";
     JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> JSONBridge.parse(bytes(dup)));
     assertNotNull(e.getCause());
-    assertTrue(e.getMessage().contains("a?b"), e.getMessage());
+    assertTrue(e.getMessage().contains("a\\u0007b"), e.getMessage());
     assertFalse(e.getMessage().contains("\u0007"), e.getMessage());
   }
 
