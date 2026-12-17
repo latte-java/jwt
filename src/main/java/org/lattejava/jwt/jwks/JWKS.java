@@ -828,7 +828,9 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
         }
 
         // Clear the slot before notifying awaiters. Otherwise a caller that runs after this future completes can still
-        // find it in the slot and get this finished refresh back instead of starting a new one.
+        // find it in the slot and get this finished refresh back instead of starting a new one. The thread is released
+        // first, so that this worker can't clear the thread of a refresh that starts once the slot is free.
+        refreshThread = null;
         inflight.compareAndSet(mine, null);
         if (failureCause != null) {
           mine.completeExceptionally(failureCause);
@@ -837,7 +839,10 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
           mine.complete(fresh);
         }
       } finally {
-        refreshThread = null;
+        // Reached with the thread still set only when the refresh failed before it released the slot.
+        if (refreshThread == Thread.currentThread()) {
+          refreshThread = null;
+        }
         inflight.compareAndSet(mine, null);
       }
     });
