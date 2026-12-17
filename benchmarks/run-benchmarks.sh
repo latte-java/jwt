@@ -112,8 +112,8 @@ fi
 # ── sanity check
 echo "→ sanity check"
 command -v latte >/dev/null || { echo "latte not on PATH" >&2; exit 1; }
-java -version 2>&1 | head -1 | grep -qE 'version "(2[1-9]|[3-9][0-9])' || {
-  echo "Java 21+ required" >&2
+java -version 2>&1 | head -1 | grep -qE 'version "(2[5-9]|[3-9][0-9])' || {
+  echo "Java 25+ required (latte-jwt targets Java 25)" >&2
   java -version >&2
   exit 1
 }
@@ -165,8 +165,10 @@ JMH_CORE_JAR="${M2_REPO}/org/openjdk/jmh/jmh-core/${JMH_VERSION}/jmh-core-${JMH_
 JOPT_JAR="${M2_REPO}/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar"
 MATH3_JAR="${M2_REPO}/org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar"
 
-# JAR for the latte-jwt library itself (only needed by the latte-jwt adapter).
-LATTE_JWT_JAR="${LATTE_CACHE}/org/lattejava/jwt/0.1.0-{integration}/jwt-0.1.0-{integration}.jar"
+# JAR for the latte-jwt library itself (only needed by the latte-jwt adapter). The version is read from the
+# adapter's project.latte so the two can't drift apart.
+LATTE_JWT_VERSION="$(grep -oE 'org\.lattejava:jwt:[^"]+' "$(lib_dir_for latte-jwt)/project.latte" | cut -d: -f3)"
+LATTE_JWT_JAR="${LATTE_CACHE}/org/lattejava/jwt/${LATTE_JWT_VERSION}/jwt-${LATTE_JWT_VERSION}.jar"
 
 # JARs for the auth0/java-jwt adapter and its Jackson 2.15.4 transitives.
 # auth0/java-jwt is a Maven Central artifact; Latte resolves it into ~/.m2/repository.
