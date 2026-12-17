@@ -769,7 +769,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
 
   /**
    * Returns the in-flight refresh future, dispatching a new one on a virtual thread if no refresh is currently active.
-   * Order on completion: snapshot updated first, then awaiters notified, then slot cleared.
+   * Order on completion: snapshot updated first, then slot cleared, then awaiters notified.
    *
    * <p>If the refresh fails, the future completes exceptionally with a
    * {@link JWKSFetchException} carrying the categorical reason. The operator-driven {@link #refresh()} surfaces it; the
@@ -822,6 +822,10 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
         if (!closed) {
           ref.set(fresh);
         }
+
+        // Clear the slot before notifying awaiters. Otherwise a caller that runs after this future completes can still
+        // find it in the slot and get this finished refresh back instead of starting a new one.
+        inflight.compareAndSet(mine, null);
         if (failureCause != null) {
           mine.completeExceptionally(failureCause);
         } else {
@@ -830,7 +834,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
         }
       } finally {
         refreshThread = null;
-        inflight.set(null);
+        inflight.compareAndSet(mine, null);
       }
     });
 

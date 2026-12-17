@@ -65,6 +65,16 @@ public class ObjectIdentifierTest extends BaseJWTTest {
   }
 
   @Test
+  public void decode_rejects_malformed() {
+    // Use case: an empty OID, an arc padded with 0x80, or bytes that end partway through an arc are not DER
+    assertThrows(DerDecodingException.class, () -> new ObjectIdentifier(new byte[0]).decode());
+    assertThrows(DerDecodingException.class, () -> decode(0x2B, 0x80, 0x65, 0x70));
+    assertThrows(DerDecodingException.class, () -> decode(0x80, 0x2B, 0x65, 0x70));
+    assertThrows(DerDecodingException.class, () -> decode(0x2B, 0x65, 0xF0));
+    assertThrows(DerDecodingException.class, () -> decode(0x80, 0x80));
+  }
+
+  @Test
   public void dn_attribute_constants() {
     // Use case: DN-attribute OID constants exist and have the expected values.
     assertEquals(ObjectIdentifier.X_520_DN_COMMON_NAME, "2.5.4.3");
@@ -126,6 +136,22 @@ public class ObjectIdentifierTest extends BaseJWTTest {
     assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("3.0.1"));
     assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("1.40"));
     assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("a.b.c"));
+    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("1.2."));
+    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("1..2"));
+    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("1.2.+3"));
+    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("1.2.-3"));
+    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("01.2"));
+    assertThrows(IllegalArgumentException.class, () -> ObjectIdentifier.encode("2.9223372036854775807"));
+  }
+
+  @Test
+  public void equals_ignoresDecodeCache() throws Exception {
+    // Use case: equality and hashing depend only on the bytes, not on whether decode() has been called
+    ObjectIdentifier decoded = new ObjectIdentifier(ObjectIdentifier.encode(ObjectIdentifier.EdDSA_25519));
+    decoded.decode();
+    ObjectIdentifier fresh = new ObjectIdentifier(ObjectIdentifier.encode(ObjectIdentifier.EdDSA_25519));
+    assertEquals(decoded, fresh);
+    assertEquals(decoded.hashCode(), fresh.hashCode());
   }
 
   private String decode(int... array) throws DerDecodingException {
