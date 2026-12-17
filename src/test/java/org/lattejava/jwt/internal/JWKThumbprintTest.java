@@ -95,6 +95,17 @@ public class JWKThumbprintTest {
     assertEquals(t1, t2);
   }
 
+  @DataProvider(name = "missingRequiredMember")
+  public Object[][] missingRequiredMember() {
+    return new Object[][]{
+        {JSONWebKey.builder().kty(KeyType.EC).crv("P-256").x("MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4").build(), "y"},
+        {JSONWebKey.builder().kty(KeyType.EC).x("MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4").y("4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM").build(), "crv"},
+        {JSONWebKey.builder().kty(KeyType.OKP).crv("Ed25519").build(), "x"},
+        {JSONWebKey.builder().kty(KeyType.RSA).n("0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw").build(), "e"},
+        {JSONWebKey.builder().kty(KeyType.OCT).build(), "k"},
+    };
+  }
+
   @Test
   public void jsonProcessorIndependence() {
     // Use case: JSONProcessor independence — thumbprint is computed via the
@@ -117,6 +128,15 @@ public class JWKThumbprintTest {
                               .build();
     String t2 = k2.thumbprintSHA256();
     assertEquals(t2, t1, "thumbprint must be insensitive to JSONWebKey field-set order");
+  }
+
+  @Test(dataProvider = "missingRequiredMember")
+  public void missingRequiredMember_rejected(JSONWebKey key, String member) {
+    // Use case: a key missing a member its type's RFC 7638 thumbprint requires has no thumbprint; hashing a null in its
+    // place would give every such key of that type the same, non-standard thumbprint
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, key::thumbprintSHA256);
+    assertTrue(e.getMessage().contains("[" + member + "]"), e.getMessage());
+    expectThrows(IllegalArgumentException.class, key::thumbprintSHA1);
   }
 
   @Test

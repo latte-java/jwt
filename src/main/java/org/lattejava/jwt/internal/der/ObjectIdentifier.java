@@ -136,40 +136,56 @@ public class ObjectIdentifier {
    */
   public static byte[] encode(String oid) {
     Objects.requireNonNull(oid, "oid");
-    String[] arcs = oid.split("\\.");
+    // A limit of -1 keeps trailing empty arcs, so "1.2." is rejected instead of read as "1.2"
+    String[] arcs = oid.split("\\.", -1);
     if (arcs.length < 2) {
       throw new IllegalArgumentException("OID must have at least [2] arcs but found [" + oid + "]");
     }
-    long first;
-    long second;
-    try {
-      first = Long.parseLong(arcs[0]);
-      second = Long.parseLong(arcs[1]);
-    } catch (NumberFormatException e) {
-      throw new IllegalArgumentException("Invalid arc in OID [" + oid + "]", e);
+
+    long[] values = new long[arcs.length];
+    for (int i = 0; i < arcs.length; i++) {
+      values[i] = parseArc(arcs[i], oid);
     }
-    if (first < 0 || first > 2) {
+
+    long first = values[0];
+    long second = values[1];
+    if (first > 2) {
       throw new IllegalArgumentException("First OID arc must be [0], [1], or [2] but found [" + oid + "]");
     }
-    if (second < 0 || (first < 2 && second > 39)) {
+
+    if ((first < 2 && second > 39) || (first == 2 && second > Long.MAX_VALUE - 80)) {
       throw new IllegalArgumentException("Second OID arc out of range [" + oid + "]");
     }
 
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     writeBase128(out, 40L * first + second);
-    for (int i = 2; i < arcs.length; i++) {
-      long arc;
-      try {
-        arc = Long.parseLong(arcs[i]);
-      } catch (NumberFormatException e) {
-        throw new IllegalArgumentException("Invalid arc in OID [" + oid + "]", e);
-      }
-      if (arc < 0) {
-        throw new IllegalArgumentException("Negative arc in OID [" + oid + "]");
-      }
-      writeBase128(out, arc);
+    for (int i = 2; i < values.length; i++) {
+      writeBase128(out, values[i]);
     }
+
     return out.toByteArray();
+  }
+
+  /**
+   * Parse one arc of a dot-notation OID: ASCII digits only, with no sign and no leading zero.
+   */
+  private static long parseArc(String arc, String oid) {
+    if (arc.isEmpty() || (arc.length() > 1 && arc.charAt(0) == '0')) {
+      throw new IllegalArgumentException("Invalid arc in OID [" + oid + "]");
+    }
+
+    for (int i = 0; i < arc.length(); i++) {
+      char c = arc.charAt(i);
+      if (c < '0' || c > '9') {
+        throw new IllegalArgumentException("Invalid arc in OID [" + oid + "]");
+      }
+    }
+
+    try {
+      return Long.parseLong(arc);
+    } catch (NumberFormatException e) {
+      throw new IllegalArgumentException("Invalid arc in OID [" + oid + "]", e);
+    }
   }
 
   /**
@@ -214,17 +230,21 @@ public class ObjectIdentifier {
 
   @Override
   public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof ObjectIdentifier that)) return false;
-    return Arrays.equals(value, that.value) &&
-        Objects.equals(decoded, that.decoded);
+    if (this == o) {
+      return true;
+    }
+
+    if (!(o instanceof ObjectIdentifier that)) {
+      return false;
+    }
+
+    // The decoded string is a lazily computed cache of value, so it takes no part in equality
+    return Arrays.equals(value, that.value);
   }
 
   @Override
   public int hashCode() {
-    int result = Objects.hash(decoded);
-    result = 31 * result + Arrays.hashCode(value);
-    return result;
+    return Arrays.hashCode(value);
   }
 
   @Override
@@ -237,10 +257,19 @@ public class ObjectIdentifier {
   }
 
   private void _decode() throws DerDecodingException {
+    if (value.length == 0) {
+      throw new DerDecodingException("Expected at least [1] Object Identifier content byte but found [0]");
+    }
+
     StringBuilder sb = new StringBuilder(value.length * 4);
     int index = 0;
 
     for (int i = 0; i < value.length; i++) {
+      // X.690 §8.19.2: an arc must not start with 0x80, which would only pad it with a leading zero
+      if (i == index && (value[i] & 0xFF) == 0x80) {
+        throw new DerDecodingException("Object identifier arc is not minimally encoded");
+      }
+
       // We are not currently handling OIDs that have a node larger than 4 bytes
       if (i - index + 1 > 4) {
         throw new DerDecodingException("Object identifier node larger than [4] bytes is not supported");
@@ -282,6 +311,11 @@ public class ObjectIdentifier {
       }
 
       index = i + 1;
+    }
+
+    // The last byte of an arc has its high bit clear, so a set bit here means the value ends partway through an arc
+    if (index != value.length) {
+      throw new DerDecodingException("Object identifier ends partway through an arc");
     }
 
     decoded = sb.toString();

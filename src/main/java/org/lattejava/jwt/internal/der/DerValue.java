@@ -16,7 +16,6 @@
 
 package org.lattejava.jwt.internal.der;
 
-import java.io.*;
 import java.math.*;
 import java.nio.charset.*;
 import java.time.*;
@@ -33,6 +32,11 @@ public class DerValue {
    * (4-digit year).
    */
   public static final Instant TIME_ENCODING_BOUNDARY = Instant.parse("2050-01-01T00:00:00Z");
+  /**
+   * The earliest instant UTCTime can represent. Its two-digit year reads 50 through 99 as 1950 through 1999, so an
+   * earlier date encodes as GeneralizedTime.
+   */
+  public static final Instant UTC_TIME_LOWER_BOUND = Instant.parse("1950-01-01T00:00:00Z");
   private static final DateTimeFormatter GENERALIZED_TIME_FORMATTER =
       DateTimeFormatter.ofPattern("yyyyMMddHHmmss'Z'").withZone(ZoneOffset.UTC);
   private static final DateTimeFormatter UTC_TIME_FORMATTER =
@@ -115,13 +119,32 @@ public class DerValue {
   }
 
   /**
+   * Create a time DerValue as RFC 5280 §4.1.2.5 requires: UTCTime for dates from 1950 through 2049, and GeneralizedTime
+   * otherwise.
+   *
+   * @param instant the UTC instant
+   * @return a {@code DerValue} carrying tag {@link Tag#UTCTime} or {@link Tag#GeneralizedTime}
+   */
+  public static DerValue newTime(Instant instant) {
+    Objects.requireNonNull(instant, "instant");
+    return instant.isBefore(UTC_TIME_LOWER_BOUND) || !instant.isBefore(TIME_ENCODING_BOUNDARY)
+        ? newGeneralizedTime(instant)
+        : newUTCTime(instant);
+  }
+
+  /**
    * Create a UTCTime DerValue (2-digit year, valid 1950-2049 per X.690 §11.8).
    *
    * @param instant the UTC instant
    * @return a {@code DerValue} carrying tag {@link Tag#UTCTime}
+   * @throws IllegalArgumentException if {@code instant} is outside 1950 through 2049
    */
   public static DerValue newUTCTime(Instant instant) {
     Objects.requireNonNull(instant, "instant");
+    if (instant.isBefore(UTC_TIME_LOWER_BOUND) || !instant.isBefore(TIME_ENCODING_BOUNDARY)) {
+      throw new IllegalArgumentException("UTCTime represents only the years [1950] through [2049] but found [" + instant + "]");
+    }
+
     String formatted = UTC_TIME_FORMATTER.format(instant);
     return new DerValue(Tag.UTCTime, formatted.getBytes(StandardCharsets.US_ASCII));
   }
@@ -139,27 +162,55 @@ public class DerValue {
 
   @Override
   public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof DerValue derValue)) return false;
-    return tag == derValue.tag &&
-        Arrays.equals(value.toByteArray(), derValue.value.toByteArray());
+    if (this == o) {
+      return true;
+    }
+
+    if (!(o instanceof DerValue derValue)) {
+      return false;
+    }
+
+    return tag.equals(derValue.tag) && value.equals(derValue.value);
   }
 
-  public BigInteger getBigInteger(boolean signed) {
-    return signed ? new BigInteger(value.toByteArray()) : new BigInteger(1, value.toByteArray());
+  /**
+   * Read the content as an INTEGER, which needs at least one content byte (X.690 §8.3.1). X.690 §8.3.2 also forbids a
+   * leading byte that only repeats the sign of the next byte, but that encoding is accepted here, as the JDK and OpenSSL
+   * accept it when they load a key: it decodes to the same value.
+   *
+   * @return the integer.
+   * @throws DerDecodingException if the content is empty.
+   */
+  public BigInteger getBigInteger() throws DerDecodingException {
+    byte[] bytes = value.toByteArray();
+    if (bytes.length == 0) {
+      throw new DerDecodingException("Expected at least [1] INTEGER content byte but found [0]");
+    }
+
+    return new BigInteger(bytes);
   }
 
-  public BigInteger getBigInteger() {
-    return getBigInteger(true);
-  }
-
-  public String getBitString() {
-    if (tag.value != Tag.BitString) {
+  /**
+   * Read the BIT STRING content as a string of {@code 0} and {@code 1} characters, leaving out the unused bits.
+   *
+   * @return the bits, or null if this DerValue is not a universal primitive BIT STRING.
+   * @throws DerDecodingException if the content has no pad byte or an invalid unused bit count.
+   */
+  public String getBitString() throws DerDecodingException {
+    if (!tag.is(Tag.BitString)) {
       return null;
     }
 
     StringBuilder sb = new StringBuilder();
     byte[] bytes = value.toByteArray();
+    if (bytes.length == 0) {
+      throw new DerDecodingException("Empty BIT STRING value, missing pad byte");
+    }
+
+    // X.690 §8.6.2.2 and §8.6.2.3: at most 7 unused bits, and none when there are no content bytes
+    if (bytes[0] < 0 || bytes[0] > 7 || (bytes.length == 1 && bytes[0] != 0)) {
+      throw new DerDecodingException("Invalid BIT STRING unused bit count [" + bytes[0] + "]");
+    }
 
     // Strip off the ignore byte and decode the Bit String
     int ignoreByte = bytes[0];
@@ -181,20 +232,23 @@ public class DerValue {
    * must ensure the bit string encodes whole bytes only (the pad byte must be 0).
    *
    * @return the raw bytes (without pad byte)
-   * @throws IllegalStateException    if this DerValue is not a BIT STRING
-   * @throws IllegalArgumentException if the leading pad byte is non-zero
+   * @throws DerDecodingException  if the content has no pad byte or the pad byte is non-zero
+   * @throws IllegalStateException if this DerValue is not a universal primitive BIT STRING
    */
-  public byte[] getBitStringBytes() {
-    if (tag.value != Tag.BitString) {
+  public byte[] getBitStringBytes() throws DerDecodingException {
+    if (!tag.is(Tag.BitString)) {
       throw new IllegalStateException("Expected BIT STRING but found tag [" + tag + "]");
     }
+
     byte[] bytes = value.toByteArray();
     if (bytes.length == 0) {
-      throw new IllegalStateException("Empty BIT STRING value, missing pad byte");
+      throw new DerDecodingException("Empty BIT STRING value, missing pad byte");
     }
+
     if (bytes[0] != 0) {
-      throw new IllegalArgumentException("Expected BIT STRING with whole-byte content but found [" + bytes[0] + "] unused bits");
+      throw new DerDecodingException("Expected BIT STRING with whole-byte content but found [" + bytes[0] + "] unused bits");
     }
+
     byte[] out = new byte[bytes.length - 1];
     System.arraycopy(bytes, 1, out, 0, out.length);
     return out;
@@ -202,14 +256,6 @@ public class DerValue {
 
   public int getLength() {
     return value.length;
-  }
-
-  public ObjectIdentifier getOID() throws IOException {
-    return value.getOID();
-  }
-
-  public BigInteger getPositiveBigInteger() {
-    return getBigInteger(false);
   }
 
   @Override
