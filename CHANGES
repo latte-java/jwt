@@ -36,12 +36,12 @@ Changes in 1.0.0
    decode as a different key. Both now fail with PEMDecoderException.
  * JSONWebKey.from(ECPrivateKey) wrote the curve generator G into x and y instead of the key's public point. G is the
    public key of the private scalar 1, so a public JWK derived from that private JWK would accept tokens anyone can
-   sign. The public point is now computed as d·G.
+   sign. The public point is now computed as d·G. An EC private JWK exported by an earlier version still carries the
+   wrong x and y and must be exported again.
 
  Bug fixes
 
- * DER INTEGERs that are empty or not minimally encoded are rejected (X.690 §8.3.2). An empty INTEGER used to escape
-   PEM.decode as a NumberFormatException.
+ * An empty DER INTEGER is rejected. It used to escape PEM.decode as a NumberFormatException.
  * Object identifiers that are empty, padded with 0x80, or end partway through an arc are rejected.
    ObjectIdentifier.encode rejects empty arcs, signs, leading zeros, and arcs that overflow.
  * Tag.is compares the whole tag byte. A context-specific or constructed tag no longer matches a universal primitive
@@ -56,5 +56,10 @@ Changes in 1.0.0
  * JWK thumbprints throw IllegalArgumentException when a required member is missing instead of hashing a null.
  * JSONWebKey.from(Certificate) throws JSONWebKeyException when the provider cannot read the certificate's public key
    instead of a NullPointerException.
- * DerValue.getOID, DerInputStream.toByteArray, equals, and hashCode no longer move the read position, and equals and
-   hashCode agree for DerValue, DerInputStream, and ObjectIdentifier.
+ * DerValue no longer has a read position. DerValue.getOID is removed, read a nested value through a DerInputStream.
+   DerInputStream.toByteArray, equals, and hashCode no longer move the read position, and equals and hashCode agree
+   for DerValue, DerInputStream, and ObjectIdentifier.
+ * DerValue.getBitString and getBitStringBytes compare the whole tag byte and throw DerDecodingException for malformed
+   content. DerValue.getPositiveBigInteger is removed.
+ * JWKS clears its in-flight refresh before completing it. A resolve that ran just after a refresh finished could get
+   that finished refresh back and skip fetching, so a stale key past maxStaleness was not refreshed.

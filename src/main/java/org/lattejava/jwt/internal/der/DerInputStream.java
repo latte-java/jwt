@@ -61,7 +61,7 @@ public class DerInputStream {
           + "but found [" + tag + " / " + Tag.hexString(tag) + "]");
     }
 
-    return new ObjectIdentifier(readContent(readLength(data)));
+    return new ObjectIdentifier(readContent(readLength()));
   }
 
   public DerValue[] getSequence() throws DerDecodingException {
@@ -71,7 +71,7 @@ public class DerInputStream {
           + "but found [" + tag + " / " + Tag.hexString(tag) + "]");
     }
 
-    DerInputStream contents = new DerInputStream(readContent(readLength(data)));
+    DerInputStream contents = new DerInputStream(readContent(readLength()));
     List<DerValue> result = new ArrayList<>();
     while (contents.data.available() > 0) {
       result.add(contents.readDerValue());
@@ -87,7 +87,7 @@ public class DerInputStream {
 
   public DerValue readDerValue() throws DerDecodingException {
     int tag = readTag();
-    return new DerValue(tag, readContent(readLength(data)));
+    return new DerValue(tag, readContent(readLength()));
   }
 
   /**
@@ -97,8 +97,8 @@ public class DerInputStream {
     return bytes.clone();
   }
 
-  private int readByte(ByteArrayInputStream inputStream, String expected) throws DerDecodingException {
-    int b = inputStream.read();
+  private int readByte(String expected) throws DerDecodingException {
+    int b = data.read();
     if (b == -1) {
       throw new DerDecodingException("Unexpected end of DER data, expected " + expected);
     }
@@ -116,8 +116,8 @@ public class DerInputStream {
     return content;
   }
 
-  private int readLength(ByteArrayInputStream inputStream) throws DerDecodingException {
-    int first = readByte(inputStream, "a length");
+  private int readLength() throws DerDecodingException {
+    int first = readByte("a length");
     if ((first & 0x80) == 0) {
       // Short form, the length is fully represented in the first byte
       return first;
@@ -133,13 +133,13 @@ public class DerInputStream {
       throw new DerDecodingException("Invalid DER encoding, length value too large");
     }
 
-    int length = readByte(inputStream, "a length");
+    int length = readByte("a length");
     if (length == 0) {
       throw new DerDecodingException("Redundant length bytes found");
     }
 
     for (int i = 1; i < count; i++) {
-      length = (length << 8) | readByte(inputStream, "a length");
+      length = (length << 8) | readByte("a length");
     }
 
     if (length < 0) {
@@ -154,7 +154,7 @@ public class DerInputStream {
   }
 
   private int readTag() throws DerDecodingException {
-    int tag = readByte(data, "a tag");
+    int tag = readByte("a tag");
     // A tag number of 31 signals the multi-byte high-tag-number form, which nothing this library reads uses
     if ((tag & 0x1F) == 0x1F) {
       throw new DerDecodingException("High-tag-number form is not supported, found tag [" + Tag.hexString(tag) + "]");
