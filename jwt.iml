@@ -16,11 +16,11 @@
     <orderEntry type="module-library" scope="PROVIDED">
       <library>
         <CLASSES>
-          <root url="jar://$USER_HOME$/.cache/latte/org/lattejava/json/0.5.0/json-0.5.0.jar!/" />
+          <root url="jar://$USER_HOME$/.cache/latte/org/lattejava/json/0.5.2/json-0.5.2.jar!/" />
         </CLASSES>
         <JAVADOC />
         <SOURCES>
-          <root url="jar://$USER_HOME$/.cache/latte/org/lattejava/json/0.5.0/json-0.5.0-src.jar!/" />
+          <root url="jar://$USER_HOME$/.cache/latte/org/lattejava/json/0.5.2/json-0.5.2-src.jar!/" />
         </SOURCES>
       </library>
     </orderEntry>
