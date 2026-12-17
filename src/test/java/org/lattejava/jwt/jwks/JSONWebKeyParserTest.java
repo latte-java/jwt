@@ -24,6 +24,7 @@ import java.security.interfaces.*;
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.KeyPair;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEM;
 import org.testng.annotations.*;
 
 import static org.lattejava.jwt.jwks.JWKUtils.*;
@@ -117,7 +118,7 @@ public class JSONWebKeyParserTest extends BaseJWTTest {
 
     UnsupportedOperationException e = expectThrows(UnsupportedOperationException.class,
         () -> new JSONWebKeyParser().containsPrivateKeyParams(jwk));
-    assertEquals(e.getMessage(), "Unsupported JWK [kty] [oct], expected [RSA], [EC], or [OKP]");
+    assertEquals(e.getMessage(), "Unsupported JWK [kty] [oct], expected [RSA], [EC], [OKP], or [AKP]");
   }
 
   /** Each elliptic curve certificate key whose certificate matches its coordinates. */
@@ -368,7 +369,7 @@ public class JSONWebKeyParserTest extends BaseJWTTest {
     JSONWebKey jwk = JSONWebKey.builder().kty(KeyType.OCT).build();
 
     UnsupportedOperationException e = expectThrows(UnsupportedOperationException.class, () -> JSONWebKey.parse(jwk));
-    assertEquals(e.getMessage(), "Unsupported JWK [kty] [oct], expected [RSA], [EC], or [OKP]");
+    assertEquals(e.getMessage(), "Unsupported JWK [kty] [oct], expected [RSA], [EC], [OKP], or [AKP]");
   }
 
   @Test

@@ -9,6 +9,7 @@ import java.security.*;
 
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEM;
 
 /**
  * Shared coercion helpers used by the asymmetric signer/verifier implementations. Each helper validates the key's

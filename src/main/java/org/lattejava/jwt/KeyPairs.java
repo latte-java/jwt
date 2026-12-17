@@ -19,6 +19,7 @@ package org.lattejava.jwt;
 import java.security.*;
 
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEM;
 
 /**
  * Static factories for generating asymmetric {@link KeyPair} values for use with JWT signing schemes.
@@ -72,6 +73,34 @@ public class KeyPairs {
    */
   public static KeyPair generateEd448() {
     return generate("ed448", null);
+  }
+
+  /**
+   * Generate a new public / private key pair for ML-DSA-44 (FIPS 204). The private key PEM uses the RFC 9881 seed-only
+   * encoding when the provider produces it (the JDK does by default).
+   *
+   * @return a public and private key PEM in their respective X.509 and PKCS#8 key formats.
+   */
+  public static KeyPair generateMLDSA_44() {
+    return generate("ML-DSA-44", null);
+  }
+
+  /**
+   * Generate a new public / private key pair for ML-DSA-65 (FIPS 204).
+   *
+   * @return a public and private key PEM in their respective X.509 and PKCS#8 key formats.
+   */
+  public static KeyPair generateMLDSA_65() {
+    return generate("ML-DSA-65", null);
+  }
+
+  /**
+   * Generate a new public / private key pair for ML-DSA-87 (FIPS 204).
+   *
+   * @return a public and private key PEM in their respective X.509 and PKCS#8 key formats.
+   */
+  public static KeyPair generateMLDSA_87() {
+    return generate("ML-DSA-87", null);
   }
 
   /**

@@ -53,6 +53,18 @@ public class ObjectIdentifier {
    */
   public static final String EdDSA_448 = "1.3.101.113";
   /**
+   * Module-Lattice-Based Digital Signature Algorithm (ML-DSA) ML-DSA-44, id-ml-dsa-44 (RFC 9881 §2)
+   */
+  public static final String ML_DSA_44 = "2.16.840.1.101.3.4.3.17";
+  /**
+   * Module-Lattice-Based Digital Signature Algorithm (ML-DSA) ML-DSA-65, id-ml-dsa-65 (RFC 9881 §2)
+   */
+  public static final String ML_DSA_65 = "2.16.840.1.101.3.4.3.18";
+  /**
+   * Module-Lattice-Based Digital Signature Algorithm (ML-DSA) ML-DSA-87, id-ml-dsa-87 (RFC 9881 §2)
+   */
+  public static final String ML_DSA_87 = "2.16.840.1.101.3.4.3.19";
+  /**
    * RSA Public Key cryptography Signature Scheme with Appendix - Probabilistic Signature Scheme
    */
   public static final String RSASSA_PSS_ENCRYPTION = "1.2.840.113549.1.1.10";

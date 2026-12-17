@@ -109,6 +109,7 @@ public class KeyTypeTest {
         {KeyType.EC, "EC"},
         {KeyType.OKP, "OKP"},
         {KeyType.OCT, "oct"},
+        {KeyType.AKP, "AKP"},
     };
   }
 

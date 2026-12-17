@@ -35,7 +35,7 @@ import java.util.*;
 public interface Algorithm {
   Algorithm ES256 = new StandardAlgorithm("ES256");
 
-  // --- Standard constants (15 total, ordered by family) ---
+  // --- Standard constants (18 total) ---
   Algorithm ES256K = new StandardAlgorithm("ES256K");
   Algorithm ES384 = new StandardAlgorithm("ES384");
   Algorithm ES512 = new StandardAlgorithm("ES512");
@@ -44,6 +44,19 @@ public interface Algorithm {
   Algorithm HS256 = new StandardAlgorithm("HS256");
   Algorithm HS384 = new StandardAlgorithm("HS384");
   Algorithm HS512 = new StandardAlgorithm("HS512");
+  /**
+   * ML-DSA-44 (FIPS 204, RFC 9964). A hyphen is not legal in a Java identifier, so the constant is spelled
+   * {@code ML_DSA_44}; {@link #name()} returns the registered JOSE name {@code "ML-DSA-44"}.
+   */
+  Algorithm ML_DSA_44 = new StandardAlgorithm("ML-DSA-44");
+  /**
+   * ML-DSA-65 (FIPS 204, RFC 9964). {@link #name()} returns {@code "ML-DSA-65"}.
+   */
+  Algorithm ML_DSA_65 = new StandardAlgorithm("ML-DSA-65");
+  /**
+   * ML-DSA-87 (FIPS 204, RFC 9964). {@link #name()} returns {@code "ML-DSA-87"}.
+   */
+  Algorithm ML_DSA_87 = new StandardAlgorithm("ML-DSA-87");
   Algorithm PS256 = new StandardAlgorithm("PS256");
   Algorithm PS384 = new StandardAlgorithm("PS384");
   Algorithm PS512 = new StandardAlgorithm("PS512");
@@ -88,6 +101,9 @@ public interface Algorithm {
       case "Ed25519" -> Ed25519;
       case "Ed448" -> Ed448;
       case "ES256K" -> ES256K;
+      case "ML-DSA-44" -> ML_DSA_44;
+      case "ML-DSA-65" -> ML_DSA_65;
+      case "ML-DSA-87" -> ML_DSA_87;
       default -> null;
     };
     if (direct != null) {
@@ -113,12 +129,15 @@ public interface Algorithm {
       case "SHA512WITHECDSAINP1363FORMAT" -> ES512;
       case "ED25519" -> Ed25519;
       case "ED448" -> Ed448;
+      case "ML-DSA-44" -> ML_DSA_44;
+      case "ML-DSA-65" -> ML_DSA_65;
+      case "ML-DSA-87" -> ML_DSA_87;
       default -> null;
     };
   }
 
   /**
-   * Look up an Algorithm by JWA name. Returns the pre-built standard constant if the name matches one of the 15
+   * Look up an Algorithm by JWA name. Returns the pre-built standard constant if the name matches one of the 18
    * standard algorithms (enabling reference equality via {@code ==}). Returns a new {@link StandardAlgorithm} instance
    * for unrecognized names.
    *
@@ -147,13 +166,16 @@ public interface Algorithm {
       case "Ed25519" -> Ed25519;
       case "Ed448" -> Ed448;
       case "ES256K" -> ES256K;
+      case "ML-DSA-44" -> ML_DSA_44;
+      case "ML-DSA-65" -> ML_DSA_65;
+      case "ML-DSA-87" -> ML_DSA_87;
       default -> new StandardAlgorithm(name);
     };
   }
 
   /**
-   * Returns an array of all 15 standard {@code Algorithm} constants in the order: HMAC family, RSA-PKCS1 family,
-   * RSASSA-PSS family, ECDSA family, Edwards-curve family, ES256K.
+   * Returns an array of all 18 standard {@code Algorithm} constants in the order: HMAC family, RSA-PKCS1 family,
+   * RSASSA-PSS family, ECDSA family, Edwards-curve family, ES256K, ML-DSA family.
    *
    * @return a fresh array of standard algorithm constants
    */
@@ -163,12 +185,13 @@ public interface Algorithm {
         RS256, RS384, RS512,
         PS256, PS384, PS512,
         ES256, ES384, ES512,
-        Ed25519, Ed448, ES256K
+        Ed25519, Ed448, ES256K,
+        ML_DSA_44, ML_DSA_65, ML_DSA_87
     };
   }
 
   /**
-   * The JWA algorithm name, e.g. {@code "RS256"}, {@code "ES384"}, {@code "Ed25519"}. This is the value placed in the
+   * The JWA algorithm name, e.g. {@code "RS256"}, {@code "ES384"}, {@code "Ed25519"}, {@code "ML-DSA-65"}. This is the value placed in the
    * JWT header {@code "alg"} parameter.
    *
    * @return the JWA algorithm name (never null for any built-in instance)

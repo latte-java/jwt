@@ -165,6 +165,9 @@ public class AlgorithmTest {
         {Algorithm.Ed25519, "Ed25519"},
         {Algorithm.Ed448, "Ed448"},
         {Algorithm.ES256K, "ES256K"},
+        {Algorithm.ML_DSA_44, "ML-DSA-44"},
+        {Algorithm.ML_DSA_65, "ML-DSA-65"},
+        {Algorithm.ML_DSA_87, "ML-DSA-87"},
     };
   }
 

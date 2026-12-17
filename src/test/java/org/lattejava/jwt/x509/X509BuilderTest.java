@@ -17,7 +17,9 @@ import java.util.function.*;
 
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEM;
 import org.lattejava.jwt.internal.pem.PEMDecoder;
+import org.lattejava.jwt.internal.pem.PEMEncoder;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
