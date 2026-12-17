@@ -10,7 +10,7 @@ The latest committed results are in [`BENCHMARKS.md`](BENCHMARKS.md).
 ## Running
 
 ```bash
-# Full run (~2.5 hours with the canonical config: 3 forks × 3×10s measurement)
+# Full run (~2.5 hours with the canonical config: 3 forks × 3×10s measurement, plus cooldowns on macOS)
 ./run-benchmarks.sh
 
 # Subset of libraries
@@ -62,6 +62,12 @@ JMH numbers depend on what else the CPU is doing. For results worth quoting:
 - **macOS:** connect AC power, disable Low Power Mode, close other applications. The
   orchestrator runs `pmset -g therm` and writes the result into the run-conditions sidecar JSON.
   If `CPU_Speed_Limit` is below 100, your CPU was throttled and absolute numbers are unreliable.
+- **Cooldown (macOS on Apple Silicon):** libraries run one after another, and a laptop slows down
+  as it heats, so the run order would favor the libraries that go first. Before each library the
+  orchestrator waits until the hottest CPU die sensor is back within 2°C of its reading before the
+  build, for up to 30 minutes, so every library starts from the same temperature. It reads the
+  sensors with `thermal/cpu-temp.swift`, compiled on first use. The temperature each library
+  started at is in the run-conditions sidecar JSON. `--quick` and `--no-cooldown` skip it.
 - **Linux:** set the `cpufreq` governor to `performance` and consider disabling Turbo Boost:
 
   ```bash

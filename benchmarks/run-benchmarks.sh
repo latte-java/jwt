@@ -21,6 +21,7 @@ NO_BUILD=0
 DO_UPDATE=0
 PROFILES=()
 INCLUDE=""
+COOLDOWN=1
 
 usage() {
   cat <<'EOF'
@@ -31,8 +32,10 @@ Usage: run-benchmarks.sh [options]
   --operations <list>   Subset of operations (comma-separated)
   --label      <name>   Appended to results filename
   --duration   <time>   Shortcut: sets warmup-time AND measurement-time (e.g. 5s)
-  --quick               Preset: 5s warmup, 10s measurement, 1 fork
+  --quick               Preset: 5s warmup, 10s measurement, 1 fork, no cooldown
   --no-build            Skip latte build, reuse existing JARs
+  --no-cooldown         Start each library right after the previous one instead of waiting
+                        for the CPU to cool to its starting temperature (macOS only)
   --update              Run update-benchmarks.sh after the run completes
   --profile    <name>   Enable a JMH profiler. Repeatable: --profile gc --profile stack.
                         Common choices: gc (allocation rate / B-per-op), stack (sampled
@@ -58,11 +61,43 @@ capture_run_conditions() {
         printf '  "cpufreq_governor": %s,\n' "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor | jq -Rs .)"
       fi
     fi
+    if (( COOLDOWN == 1 )); then
+      printf '  "cooldown": %s,\n' "$(printf 'limit %s°C\n%s' "${COOLDOWN_LIMIT_C}" "${COOLDOWN_LOG}" | jq -Rs .)"
+    fi
     printf '  "java": %s,\n' "$(java -XshowSettings:properties -version 2>&1 | grep -E "^[[:space:]]+(java\.version|os\.|sun\.arch|java\.vm)" | jq -Rs .)"
     printf '  "jmh_args": "%s",\n' "${JMH_ARGS[*]}"
     printf '  "captured_at": "%s"\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo '}'
   } > "${out}"
+}
+
+# Prints the hottest CPU die temperature in °C, or nothing when the machine has no reading. Only macOS on Apple
+# Silicon has one: thermal/cpu-temp.swift, compiled into thermal/build/ when the source is newer than the binary.
+cpu_temp() {
+  [[ "$(uname -s)" == "Darwin" ]] || return 0
+  local src="${BENCH_DIR}/thermal/cpu-temp.swift" tool="${BENCH_DIR}/thermal/build/cpu-temp"
+  if [[ ! "${tool}" -nt "${src}" ]]; then
+    mkdir -p "$(dirname "${tool}")"
+    swiftc -O -o "${tool}" "${src}" >/dev/null 2>&1 || return 0
+  fi
+  "${tool}" 2>/dev/null || true
+}
+
+# Waits until the CPU is back at or below COOLDOWN_LIMIT_C, for at most COOLDOWN_MAX_S, and records the temperature
+# the library starts at.
+cooldown() {
+  local lib="$1" start="${SECONDS}" temp
+  temp="$(cpu_temp)"
+  while awk -v t="${temp}" -v limit="${COOLDOWN_LIMIT_C}" 'BEGIN { exit !(t > limit) }'; do
+    if (( SECONDS - start >= COOLDOWN_MAX_S )); then
+      echo "    cooldown: still ${temp}°C after $(( SECONDS - start ))s, starting anyway" >&2
+      break
+    fi
+    sleep 15
+    temp="$(cpu_temp)"
+  done
+  echo "    cooldown: ${temp}°C after $(( SECONDS - start ))s"
+  COOLDOWN_LOG+="${lib}: started at ${temp}°C after $(( SECONDS - start ))s"$'\n'
 }
 
 # ── arg parsing
@@ -75,6 +110,7 @@ while [[ $# -gt 0 ]]; do
     --duration)   DURATION="$2";   shift 2 ;;
     --quick)      QUICK=1;         shift   ;;
     --no-build)   NO_BUILD=1;      shift   ;;
+    --no-cooldown) COOLDOWN=0;     shift   ;;
     --update)     DO_UPDATE=1;     shift   ;;
     --profile)    PROFILES+=("$2"); shift 2 ;;
     --include)    INCLUDE="$2";    shift 2 ;;
@@ -103,7 +139,7 @@ FORKS="$(yaml_jmh forks)"
 THREADS="$(yaml_jmh threads)"
 
 if (( QUICK == 1 )); then
-  WARMUP_TIME="5s"; MEASURE_TIME="10s"; FORKS=1
+  WARMUP_TIME="5s"; MEASURE_TIME="10s"; FORKS=1; COOLDOWN=0
 fi
 if [[ -n "${DURATION}" ]]; then
   WARMUP_TIME="${DURATION}"; MEASURE_TIME="${DURATION}"
@@ -124,6 +160,29 @@ for lib in "${LIBS_ARRAY[@]}"; do
   [[ -d "$(lib_dir_for "${lib}")" ]] || { echo "library dir missing: $(lib_dir_for "${lib}")" >&2; exit 1; }
 done
 echo "  ok"
+
+# ── cooldown limit
+# Libraries run one after another, and a fanless laptop slows down as it heats, so without a pause each library would
+# start on a machine the ones before it had heated. Before each library the run waits until the hottest CPU die sensor
+# is back within COOLDOWN_TOLERANCE_C of its reading here, before the build. Every library then starts from the same
+# temperature, and the order gives none of them an edge.
+COOLDOWN_TOLERANCE_C=2
+COOLDOWN_MAX_S=1800
+COOLDOWN_LIMIT_C=""
+COOLDOWN_LOG=""
+if (( COOLDOWN == 1 )); then
+  # The first call can compile the reader, so let that heat pass before the reference reading.
+  cpu_temp >/dev/null
+  sleep 15
+  start_temp="$(cpu_temp)"
+  if [[ -n "${start_temp}" ]]; then
+    COOLDOWN_LIMIT_C="$(awk -v t="${start_temp}" -v d="${COOLDOWN_TOLERANCE_C}" 'BEGIN { printf "%.1f", t + d }')"
+    echo "→ cooldown: CPU at ${start_temp}°C, so each library starts at or below ${COOLDOWN_LIMIT_C}°C"
+  else
+    echo "→ cooldown: no CPU temperature reading on this machine, so libraries run back to back" >&2
+    COOLDOWN=0
+  fi
+fi
 
 # ── build
 if (( NO_BUILD == 0 )); then
@@ -349,6 +408,9 @@ for lib in "${LIBS_ARRAY[@]}"; do
   cp="$(classpath_for_library "${lib}")"
   out="${TMP_DIR}/${lib}.json"
   echo "  ${lib} → ${out}"
+  if (( COOLDOWN == 1 )); then
+    cooldown "${lib}"
+  fi
   # When --include is set, bypass the harness BenchmarkRunner and call JMH's main
   # directly with the user-supplied regex as a positional arg. The harness wrapper
   # adds a class-level include that JMH ORs (rather than ANDs) with any other
