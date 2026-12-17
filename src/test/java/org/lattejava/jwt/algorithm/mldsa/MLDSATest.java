@@ -193,7 +193,7 @@ public class MLDSATest extends BaseJWTTest {
     // Use case: an AKP JWK serializes and deserializes without loss, and the parsed key verifies a token
     KeyPair keyPair = KeyPairs.generateMLDSA_87();
     JSONWebKey jwk = rebuild(JSONWebKey.from(keyPair.publicKey())).kid("key-1").build();
-    Map<String, Object> json = new LatteJSONProcessor().deserialize(jwk.toJSON().getBytes(StandardCharsets.UTF_8));
+    Map<String, Object> json = JSONBridge.parse(jwk.toJSON().getBytes(StandardCharsets.UTF_8));
     assertEquals(json.get("kty"), "AKP");
     assertEquals(json.get("alg"), "ML-DSA-87");
     assertFalse(json.containsKey("priv"));
@@ -372,7 +372,7 @@ public class MLDSATest extends BaseJWTTest {
   public void rfc9964_vectors(String file, Algorithm algorithm) throws Exception {
     // Use case: RFC 9964 Appendix A.1. The example JWK parses, its kid is its thumbprint, its seed derives its pub, the
     // example JWS verifies, and a key built from the example seed converts back to the same JWK.
-    Map<String, Object> vector = new LatteJSONProcessor().deserialize(readFile(file).getBytes(StandardCharsets.UTF_8));
+    Map<String, Object> vector = JSONBridge.parse(readFile(file).getBytes(StandardCharsets.UTF_8));
     @SuppressWarnings("unchecked")
     JSONWebKey jwk = JSONWebKey.fromMap((Map<String, Object>) vector.get("jwk"));
     assertSame(jwk.kty(), KeyType.AKP);

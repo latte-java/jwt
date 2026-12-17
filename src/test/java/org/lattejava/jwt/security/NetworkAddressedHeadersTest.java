@@ -35,8 +35,8 @@ public class NetworkAddressedHeadersTest extends BaseJWTTest {
 
   @Test
   public void inlineJwkHeader_parsedNotConsumed() throws Exception {
-    // Use case: JWT with inline jwk header parses the jwk map into
-    // Header.parameters() but does not construct a Verifier from it.
+    // Use case: A token carrying an inline key in its header decodes with the caller's verifier, exposes the key as a
+    // header parameter, and opens no network connection.
     Map<String, Object> jwk = new LinkedHashMap<>();
     jwk.put("kty", "oct");
     jwk.put("k", "wantToBeAVerifier");
@@ -49,22 +49,15 @@ public class NetworkAddressedHeadersTest extends BaseJWTTest {
 
     Verifier hmac = HMACVerifier.newVerifier(Algorithm.HS256, SECRET);
     JWT decoded = new JWTDecoder().decode(token, VerifierResolver.of(hmac));
-    assertNotNull(decoded);
-    Header header = decoded.header();
-    Object received = header.get("jwk");
-    assertTrue(received instanceof Map, "Inline jwk must be exposed as a Map");
-    @SuppressWarnings("unchecked")
-    Map<String, Object> receivedMap = (Map<String, Object>) received;
-    assertEquals(receivedMap.get("kty"), "oct");
-    assertEquals(receivedMap.get("k"), "wantToBeAVerifier");
+    assertEquals(decoded.subject(), "abc");
+    assertEquals(decoded.header().get("jwk"), jwk);
     assertEquals(connectionCount.get(), 0);
   }
 
   @Test
   public void inlineJwk_explicitOptInPath_works() throws Exception {
-    // Use case: Explicit opt-in -- VerifierResolver.from(h -> ...) lets the
-    // caller construct a Verifier from h.get("jwk"). The library does not do
-    // this on the caller's behalf; this test shows the supported escape hatch.
+    // Use case: A caller-supplied resolver that reads the inline key from the header decides the verifier, and the
+    // token decodes.
     Map<String, Object> jwk = new LinkedHashMap<>();
     jwk.put("kty", "oct");
     jwk.put("alg", "HS256");
@@ -75,25 +68,23 @@ public class NetworkAddressedHeadersTest extends BaseJWTTest {
         HMACSigner.newSHA256Signer(SECRET),
         b -> b.parameter("jwk", jwk));
 
-    // Explicit caller-side bridge from header.jwk to a Verifier. The library
-    // never does this automatically -- this is the documented opt-in path.
+    // The caller's resolver returns a verifier only when the header carries an inline key.
     VerifierResolver resolver = VerifierResolver.from(h -> {
       Object inline = h.get("jwk");
       if (inline == null) {
         return null;
       }
-      // For the test we ignore the inline content and use the known shared
-      // secret; the point is that the resolver is the explicit bridge.
+      // The inline content is ignored; the known shared secret is used.
       return HMACVerifier.newVerifier(Algorithm.HS256, SECRET);
     });
     JWT decoded = new JWTDecoder().decode(token, resolver);
-    assertNotNull(decoded);
+    assertEquals(decoded.subject(), "abc");
   }
 
   @Test
   public void jkuHeader_notDereferenced() throws Exception {
-    // Use case: JWT with jku header referencing localhost:<probe> decodes
-    // without issuing any network connection.
+    // Use case: A token whose header carries a key set URL decodes with the caller's verifier and the URL is never
+    // contacted.
     String jkuUrl = "http://127.0.0.1:" + probePort() + "/keys.json";
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(
@@ -103,9 +94,9 @@ public class NetworkAddressedHeadersTest extends BaseJWTTest {
 
     Verifier hmac = HMACVerifier.newVerifier(Algorithm.HS256, SECRET);
     JWT decoded = new JWTDecoder().decode(token, VerifierResolver.of(hmac));
-    assertNotNull(decoded);
-    assertEquals(connectionCount.get(), 0,
-        "Decoder must not dereference jku; observed " + connectionCount.get() + " connections");
+    assertEquals(decoded.subject(), "abc");
+    assertEquals(decoded.header().get("jku"), jkuUrl);
+    assertEquals(connectionCount.get(), 0, "Decoder must not dereference jku; observed [" + connectionCount.get() + "] connections");
   }
 
   @BeforeMethod
@@ -142,8 +133,8 @@ public class NetworkAddressedHeadersTest extends BaseJWTTest {
 
   @Test
   public void x5uHeader_notDereferenced() throws Exception {
-    // Use case: JWT with x5u header referencing a remote URL decodes without
-    // issuing any network connection.
+    // Use case: A token whose header carries a certificate URL decodes with the caller's verifier and the URL is never
+    // contacted.
     String x5uUrl = "http://127.0.0.1:" + probePort() + "/cert.pem";
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(
@@ -153,9 +144,9 @@ public class NetworkAddressedHeadersTest extends BaseJWTTest {
 
     Verifier hmac = HMACVerifier.newVerifier(Algorithm.HS256, SECRET);
     JWT decoded = new JWTDecoder().decode(token, VerifierResolver.of(hmac));
-    assertNotNull(decoded);
-    assertEquals(connectionCount.get(), 0,
-        "Decoder must not dereference x5u; observed " + connectionCount.get() + " connections");
+    assertEquals(decoded.subject(), "abc");
+    assertEquals(decoded.header().get("x5u"), x5uUrl);
+    assertEquals(connectionCount.get(), 0, "Decoder must not dereference x5u; observed [" + connectionCount.get() + "] connections");
   }
 
   private int probePort() {

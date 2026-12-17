@@ -8,6 +8,7 @@ package org.lattejava.jwt;
 import java.util.*;
 import java.util.concurrent.atomic.*;
 
+import org.lattejava.jwt.algorithm.hmac.*;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -19,12 +20,15 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class VerifierResolverTest {
+  private static Verifier hmacVerifier() {
+    return HMACVerifier.newVerifier(Algorithm.HS256, "super-secret-key-that-is-at-least-32-bytes-long!!");
+  }
 
   @Test
   public void byKid_kidMatch_returnsVerifier() {
-    // Use case: VerifierResolver.byKid resolves the verifier for the header's kid when present.
-    Verifier v1 = new RecordingVerifier(true);
-    Verifier v2 = new RecordingVerifier(true);
+    // Use case: A key ID resolver returns the verifier mapped to the key ID in the header.
+    Verifier v1 = hmacVerifier();
+    Verifier v2 = hmacVerifier();
     Map<String, Verifier> map = new HashMap<>();
     map.put("k1", v1);
     map.put("k2", v2);
@@ -35,9 +39,9 @@ public class VerifierResolverTest {
 
   @Test
   public void byKid_noKidInHeader_returnsNull() {
-    // Use case: VerifierResolver.byKid with a header that has no kid returns null.
+    // Use case: A key ID resolver returns no verifier for a header that carries no key ID.
     Map<String, Verifier> map = new HashMap<>();
-    map.put("k1", new RecordingVerifier(true));
+    map.put("k1", hmacVerifier());
     VerifierResolver resolver = VerifierResolver.byKid(map);
     Header header = Header.builder().alg(Algorithm.HS256).build();
     assertNull(resolver.resolve(header));
@@ -45,18 +49,31 @@ public class VerifierResolverTest {
 
   @Test
   public void byKid_unknownKid_returnsNull() {
-    // Use case: VerifierResolver.byKid with an unknown kid returns null.
+    // Use case: A key ID resolver returns no verifier for a key ID that is not in its map.
     Map<String, Verifier> map = new HashMap<>();
-    map.put("k1", new RecordingVerifier(true));
+    map.put("k1", hmacVerifier());
     VerifierResolver resolver = VerifierResolver.byKid(map);
     Header header = Header.builder().alg(Algorithm.HS256).kid("unknown").build();
     assertNull(resolver.resolve(header));
   }
 
   @Test
+  public void factories_reject_null() {
+    // Use case: Each factory rejects a null argument when it is called, naming the argument.
+    NullPointerException map = expectThrows(NullPointerException.class, () -> VerifierResolver.byKid(null));
+    assertEquals(map.getMessage(), "map");
+
+    NullPointerException fn = expectThrows(NullPointerException.class, () -> VerifierResolver.from(null));
+    assertEquals(fn.getMessage(), "fn");
+
+    NullPointerException verifier = expectThrows(NullPointerException.class, () -> VerifierResolver.of(null));
+    assertEquals(verifier.getMessage(), "verifier");
+  }
+
+  @Test
   public void from_arbitraryLambda_delegates() {
-    // Use case: VerifierResolver.from delegates to an arbitrary Function<Header, Verifier>.
-    Verifier v = new RecordingVerifier(true);
+    // Use case: A function resolver passes the header to the caller's function and returns the verifier it gives.
+    Verifier v = hmacVerifier();
     AtomicReference<Header> seen = new AtomicReference<>();
     VerifierResolver resolver = VerifierResolver.from(h -> {
       seen.set(h);
@@ -64,41 +81,24 @@ public class VerifierResolverTest {
     });
     Header header = Header.builder().alg(Algorithm.RS256).kid("issuer-1").build();
     assertSame(resolver.resolve(header), v);
-    assertNotNull(seen.get());
     assertSame(seen.get(), header);
   }
 
   @Test
   public void of_returnsNullWhenCannotVerify() {
-    // Use case: VerifierResolver.of re-checks canVerify; when false, returns null.
-    Verifier v = new RecordingVerifier(false);
-    VerifierResolver resolver = VerifierResolver.of(v);
-    Header header = Header.builder().alg(Algorithm.HS256).build();
+    // Use case: A single-verifier resolver returns no verifier when the verifier does not support the header's
+    // algorithm.
+    VerifierResolver resolver = VerifierResolver.of(hmacVerifier());
+    Header header = Header.builder().alg(Algorithm.RS256).build();
     assertNull(resolver.resolve(header));
   }
 
   @Test
   public void of_returnsVerifierWhenCanVerify() {
-    // Use case: VerifierResolver.of returns the verifier when canVerify is true.
-    Verifier v = new RecordingVerifier(true);
+    // Use case: A single-verifier resolver returns its verifier when the verifier supports the header's algorithm.
+    Verifier v = hmacVerifier();
     VerifierResolver resolver = VerifierResolver.of(v);
     Header header = Header.builder().alg(Algorithm.HS256).build();
     assertSame(resolver.resolve(header), v);
-  }
-
-  /**
-   * Minimal {@link Verifier} that reports a configurable {@code canVerify} value.
-   */
-  private record RecordingVerifier(boolean canVerify) implements Verifier {
-
-    @Override
-    public boolean canVerify(Algorithm algorithm) {
-      return canVerify;
-    }
-
-    @Override
-    public void verify(byte[] message, byte[] signature) {
-      // not exercised in this test
-    }
   }
 }

@@ -19,96 +19,135 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class CanonicalJSONWriterTest {
+  private static String write(Map<String, Object> input) {
+    return new String(CanonicalJSONWriter.write(input), StandardCharsets.UTF_8);
+  }
 
   @Test
   public void emptyObject() {
-    // Use case: Empty object writes "{}"
-    String out = new String(CanonicalJSONWriter.write(new LinkedHashMap<>()),
-        StandardCharsets.UTF_8);
-    assertEquals(out, "{}");
+    // Use case: A map with no members is written as an empty JSON object.
+    assertEquals(write(new LinkedHashMap<>()), "{}");
   }
 
   @Test
   public void lexOrderingByCodePoint() {
-    // Use case: Lex ordering by Unicode code point (NOT Unicode collation)
-    // ASCII lowercase 'a' (0x61) sorts before 'b' (0x62), and 'b' sorts before
-    // 'z' (0x7A). Uppercase letters (0x41-0x5A) sort before lowercase. Test with
-    // a non-ASCII key to confirm code-point semantics.
+    // Use case: Members are written in Unicode code point order, so uppercase sorts ahead of lowercase and non-ASCII
+    // names sort after ASCII ones, whatever the insertion order.
     Map<String, Object> input = new LinkedHashMap<>();
     input.put("z", "z");
     input.put("a", "a");
-    input.put("B", "B");          // uppercase 0x42 < lowercase 'a' 0x61
-    input.put("\u00e9", "eacute"); // U+00E9 0xE9 -- after ASCII
-    input.put("\u00e0", "agrave"); // U+00E0 0xE0 -- before eacute
+    input.put("B", "B");
+    input.put("é", "eacute");
+    input.put("à", "agrave");
 
-    String out = new String(CanonicalJSONWriter.write(input), StandardCharsets.UTF_8);
-    String expected = "{\"B\":\"B\",\"a\":\"a\",\"z\":\"z\",\"\u00e0\":\"agrave\",\"\u00e9\":\"eacute\"}";
-    assertEquals(out, expected);
+    assertEquals(write(input), """
+        {"B":"B","a":"a","z":"z","à":"agrave","é":"eacute"}""");
   }
 
   @Test
   public void noWhitespace() {
-    // Use case: Whitespace is absent in canonical output
+    // Use case: The canonical form carries no whitespace between tokens.
     Map<String, Object> jwk = new LinkedHashMap<>();
     jwk.put("kty", "oct");
     jwk.put("k", "secret");
 
-    String out = new String(CanonicalJSONWriter.write(jwk), StandardCharsets.UTF_8);
-    assertFalse(out.contains(" "), "no spaces");
-    assertFalse(out.contains("\t"), "no tabs");
-    assertFalse(out.contains("\n"), "no newlines");
-    assertFalse(out.contains("\r"), "no CR");
+    assertEquals(write(jwk), """
+        {"k":"secret","kty":"oct"}""");
+  }
+
+  @DataProvider(name = "nonFiniteNumbers")
+  public Object[][] nonFiniteNumbers() {
+    return new Object[][]{
+        {Double.NaN, "Non-finite number [NaN]"},
+        {Double.POSITIVE_INFINITY, "Non-finite number [Infinity]"},
+        {Double.NEGATIVE_INFINITY, "Non-finite number [-Infinity]"},
+        {Float.NaN, "Non-finite number [NaN]"}
+    };
+  }
+
+  @Test
+  public void numberValueTypes() {
+    // Use case: Integral, decimal and floating point numbers are written as plain JSON numbers, and a decimal never
+    // uses exponent notation.
+    Map<String, Object> input = new LinkedHashMap<>();
+    input.put("a", 1);
+    input.put("b", 2L);
+    input.put("c", (short) 3);
+    input.put("d", (byte) 4);
+    input.put("e", new BigDecimal("1E+3"));
+    input.put("f", 1.5d);
+    input.put("g", 2.5f);
+
+    assertEquals(write(input), """
+        {"a":1,"b":2,"c":3,"d":4,"e":1000,"f":1.5,"g":2.5}""");
   }
 
   @Test
   public void primitiveValueTypes() {
-    // Use case: Numbers, booleans, and null serialize as JSON primitives
+    // Use case: Big integers, booleans and null are written as JSON primitives.
     Map<String, Object> input = new LinkedHashMap<>();
     input.put("a", BigInteger.valueOf(1));
     input.put("b", Boolean.TRUE);
     input.put("c", Boolean.FALSE);
     input.put("d", null);
 
-    String out = new String(CanonicalJSONWriter.write(input), StandardCharsets.UTF_8);
-    assertEquals(out, "{\"a\":1,\"b\":true,\"c\":false,\"d\":null}");
+    assertEquals(write(input), """
+        {"a":1,"b":true,"c":false,"d":null}""");
   }
 
   @Test
   public void rejectsArbitraryObject() {
-    // Use case: Unsupported value type (arbitrary Object) throws IllegalArgumentException
+    // Use case: A value with no canonical JSON form is rejected with an error naming its type.
     Map<String, Object> input = new LinkedHashMap<>();
     input.put("a", new Object());
-    expectThrows(IllegalArgumentException.class, () -> CanonicalJSONWriter.write(input));
+
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> CanonicalJSONWriter.write(input));
+    assertEquals(e.getMessage(), "Unsupported value type for canonical JSON [java.lang.Object]");
   }
 
   @Test
   public void rejectsListValue() {
-    // Use case: Unsupported value type (List value) throws IllegalArgumentException
+    // Use case: An array value is rejected with an error naming its type, since no thumbprint member is an array.
     Map<String, Object> input = new LinkedHashMap<>();
-    input.put("a", java.util.Arrays.asList(1, 2, 3));
-    expectThrows(IllegalArgumentException.class, () -> CanonicalJSONWriter.write(input));
+    input.put("a", new ArrayList<>(List.of(1, 2, 3)));
+
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> CanonicalJSONWriter.write(input));
+    assertEquals(e.getMessage(), "Unsupported value type for canonical JSON [java.util.ArrayList]");
   }
 
   @Test
   public void rejectsNestedMapValue() {
-    // Use case: Unsupported value type (Map nested value) throws IllegalArgumentException
+    // Use case: A nested object value is rejected with an error naming its type, since no thumbprint member is an
+    // object.
     Map<String, Object> input = new LinkedHashMap<>();
     input.put("a", new LinkedHashMap<String, Object>());
-    expectThrows(IllegalArgumentException.class, () -> CanonicalJSONWriter.write(input));
+
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> CanonicalJSONWriter.write(input));
+    assertEquals(e.getMessage(), "Unsupported value type for canonical JSON [java.util.LinkedHashMap]");
+  }
+
+  @Test(dataProvider = "nonFiniteNumbers")
+  public void rejectsNonFiniteNumber(Number value, String message) {
+    // Use case: A floating point value that is not a finite number is rejected, since JSON cannot express it.
+    Map<String, Object> input = new LinkedHashMap<>();
+    input.put("a", value);
+
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> CanonicalJSONWriter.write(input));
+    assertEquals(e.getMessage(), message);
   }
 
   @Test
   public void rejectsNullInput() {
-    // Use case: null input throws IllegalArgumentException
-    expectThrows(IllegalArgumentException.class, () -> CanonicalJSONWriter.write(null));
+    // Use case: A null map is rejected.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> CanonicalJSONWriter.write(null));
+    assertEquals(e.getMessage(), "Input map is null");
   }
 
   @Test
   public void rfc7638RSAExample() {
-    // Use case: RFC 7638 §3.1 RSA example produces the documented canonical bytes
-    // even when the input map is in a non-lex insertion order.
+    // Use case: The RFC 7638 RSA example key, inserted out of order, is written as the canonical bytes the RFC
+    // documents.
     Map<String, Object> jwk = new LinkedHashMap<>();
-    // Insertion order intentionally NOT lex order:
     jwk.put("kty", "RSA");
     jwk.put("n", "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4"
         + "cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiF"
@@ -119,35 +158,36 @@ public class CanonicalJSONWriterTest {
         + "jF44-csFCur-kEgU8awapJzKnqDKgw");
     jwk.put("e", "AQAB");
 
-    String expected = "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw\"}";
+    String expected = """
+        {"e":"AQAB","kty":"RSA","n":"0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw"}""";
 
+    // Compare the text, then the bytes, which are pure ASCII for this key.
     byte[] out = CanonicalJSONWriter.write(jwk);
     assertEquals(new String(out, StandardCharsets.UTF_8), expected);
-    // Confirm bytes are pure ASCII (UTF-8 == ASCII for this input)
     assertEquals(out, expected.getBytes(StandardCharsets.UTF_8));
   }
 
   @Test
   public void rfc8037OKPExample() {
-    // Use case: RFC 8037 §A.3 OKP (Ed25519) example produces the documented bytes
+    // Use case: The RFC 8037 Ed25519 example key, inserted out of order, is written as the canonical text the RFC
+    // documents.
     Map<String, Object> jwk = new LinkedHashMap<>();
-    // Insertion order intentionally NOT lex order:
     jwk.put("kty", "OKP");
     jwk.put("crv", "Ed25519");
     jwk.put("x", "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo");
 
-    String expected = "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\"}";
-
-    byte[] out = CanonicalJSONWriter.write(jwk);
-    assertEquals(new String(out, StandardCharsets.UTF_8), expected);
+    assertEquals(write(jwk), """
+        {"crv":"Ed25519","kty":"OKP","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}""");
   }
 
   @Test
   public void stringEscaping() {
-    // Use case: String values with special chars are escaped per RFC 8259
+    // Use case: Quotes, backslashes and control characters in a member name or value are escaped per RFC 8259.
     Map<String, Object> input = new LinkedHashMap<>();
     input.put("k", "a\"b\\c\nd");
-    String out = new String(CanonicalJSONWriter.write(input), StandardCharsets.UTF_8);
-    assertEquals(out, "{\"k\":\"a\\\"b\\\\c\\nd\"}");
+    input.put("l\t", "\b\f\r\t\u0001");
+
+    assertEquals(write(input), """
+        {"k":"a\\"b\\\\c\\nd","l\\t":"\\b\\f\\r\\t\\u0001"}""");
   }
 }

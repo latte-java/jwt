@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-project(group: "org.lattejava", name: "jwt", version: "1.0.0", licenses: ["MIT"]) {
+project(group: "org.lattejava", name: "jwt", version: "0.3.0", licenses: ["MIT"]) {
   workflow {
     standard()
   }
@@ -16,9 +16,12 @@ project(group: "org.lattejava", name: "jwt", version: "1.0.0", licenses: ["MIT"]
     group(name: "compile") {
       // Ha! Just kidding. This is pure Java - no dependencies.
     }
+    
+    group(name: "compile-processors") {
+      dependency(id: "org.lattejava:json:0.5.0")
+    }
+
     group(name: "test-compile", export: false) {
-      dependency(id: "com.fasterxml.jackson.core:jackson-core:2.21.2")
-      dependency(id: "com.fasterxml.jackson.core:jackson-databind:2.21.2")
       dependency(id: "org.bouncycastle:bc-fips:2.1.2")
       dependency(id: "org.testng:testng:7.12.0")
       // Gets rid of SLF warnings on test run

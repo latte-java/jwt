@@ -168,7 +168,7 @@ public final class MLDSAKeys {
       if (sequence.length <= index || !sequence[index].tag.is(Tag.Sequence)) {
         return null;
       }
-      ParameterSet set = BY_OID.get(sequence[index].getOID().decode());
+      ParameterSet set = BY_OID.get(new DerInputStream(sequence[index]).getOID().decode());
       return set == null ? null : set.name();
     } catch (IOException e) {
       return null;
