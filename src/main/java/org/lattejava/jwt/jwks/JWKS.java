@@ -71,7 +71,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
     this.staticMode = false;
     this.url = b.url();
     this.ref.set(new Snapshot(List.of(), Map.of(), Map.of(), Instant.EPOCH, Instant.EPOCH, 0, null, Instant.EPOCH));
-    CompletableFuture<Snapshot> initial = singleflightRefresh();
+    CompletableFuture<Snapshot> initial = singleflightRefresh(null);
     try {
       initial.get(refreshTimeout.toMillis(), TimeUnit.MILLISECONDS);
     } catch (TimeoutException ignored) {
@@ -469,7 +469,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
       if (logger.isDebugEnabled()) logger.debug("refresh() called on closed JWKS");
       return;
     }
-    CompletableFuture<Snapshot> fut = singleflightRefresh();
+    CompletableFuture<Snapshot> fut = singleflightRefresh(null);
     try {
       fut.get(refreshTimeout.toMillis(), TimeUnit.MILLISECONDS);
     } catch (TimeoutException te) {
@@ -504,8 +504,9 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
       return null;
     }
 
-    Instant now = Instant.now(clock);
+    // The snapshot is read before the clock so that JWKSTest can pause a resolve between the two.
     Snapshot snapshot = ref.get();
+    Instant now = Instant.now(clock);
     boolean stale = isStale(snapshot, now);
     Verifier v = snapshot.byKid().get(kid);
     if (v != null && !stale) {
@@ -523,7 +524,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
       return null;
     }
 
-    CompletableFuture<Snapshot> fut = singleflightRefresh();
+    CompletableFuture<Snapshot> fut = singleflightRefresh(snapshot);
     try {
       // The returned snapshot is intentionally discarded in favor of ref.get() below, which reads the latest
       // regardless of whether this inline refresh is the one that succeeded or another completed after it.
@@ -758,7 +759,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
     Instant now = Instant.now(clock);
     if (now.isBefore(s.nextDueAt())) return;
     // Fire-and-forget: singleflightRefresh dispatches on a virtual thread; we do not await.
-    singleflightRefresh();
+    singleflightRefresh(null);
   }
 
   private String resolveJWKSURIFromIssuer(String issuer) {
@@ -778,8 +779,12 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
    * <p>If the refresh fails, the future completes exceptionally with a
    * {@link JWKSFetchException} carrying the categorical reason. The operator-driven {@link #refresh()} surfaces it; the
    * on-miss path swallows the exception.</p>
+   *
+   * @param seen The snapshot the caller decided to refresh from, or {@code null} to fetch regardless. When a refresh has
+   *             replaced it by the time this caller wins the slot, no fetch is made and the future completes with the
+   *             current snapshot.
    */
-  private CompletableFuture<Snapshot> singleflightRefresh() {
+  private CompletableFuture<Snapshot> singleflightRefresh(Snapshot seen) {
     CompletableFuture<Snapshot> existing = inflight.get();
     if (existing != null) return existing;
 
@@ -790,6 +795,16 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
       // this read; in that case the snapshot has already been installed, so
       // hand the loser a completed future over the latest snapshot.
       return winner != null ? winner : CompletableFuture.completedFuture(ref.get());
+    }
+
+    // A refresh that finished after the caller read seen installed its snapshot before it released the slot, so it is
+    // visible here. Had the caller read that snapshot, the minRefreshInterval check would have stopped it, so it gets
+    // that snapshot instead of a second fetch.
+    Snapshot current = ref.get();
+    if (seen != null && current != seen) {
+      inflight.compareAndSet(mine, null);
+      mine.complete(current);
+      return mine;
     }
 
     if (logger.isDebugEnabled()) {
