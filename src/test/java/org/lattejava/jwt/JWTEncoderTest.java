@@ -8,9 +8,11 @@ package org.lattejava.jwt;
 // HeaderCustomizer compiles without .alg() -- type-system enforcement that
 // the encoded header's algorithm always matches the Signer's algorithm.
 
+import java.nio.charset.*;
 import java.nio.file.*;
 import java.time.*;
 import java.time.temporal.*;
+import java.util.*;
 import java.util.function.*;
 
 import org.lattejava.jwt.algorithm.ec.*;
@@ -88,7 +90,7 @@ public class JWTEncoderTest {
 
   @Test
   public void customizer_kidNull_clears() {
-    // Use case: HeaderCustomizer.kid(null) clears the signer-derived kid.
+    // Use case: A customizer that sets a null key ID removes the one the signer supplied from the encoded header.
     JWT jwt = JWT.builder().subject("abc").build();
     Signer signer = HMACSigner.newSHA256Signer(HMAC_SECRET_32.getBytes(), "key-1");
     String encoded = new JWTEncoder().encode(jwt, signer, b -> b.kid(null));
@@ -99,7 +101,7 @@ public class JWTEncoderTest {
 
   @Test
   public void customizer_kidOverride() {
-    // Use case: HeaderCustomizer.kid("override") replaces signer-derived kid.
+    // Use case: A key ID set by the customizer replaces the one the signer supplied.
     JWT jwt = JWT.builder().subject("abc").build();
     Signer signer = HMACSigner.newSHA256Signer(HMAC_SECRET_32.getBytes(), "key-1");
     String encoded = new JWTEncoder().encode(jwt, signer, b -> b.kid("override"));
@@ -110,23 +112,19 @@ public class JWTEncoderTest {
 
   @Test
   public void customizer_parameterAlg_rejected() {
-    // Use case: HeaderCustomizer.parameter("alg", x) is rejected at runtime as
-    // defense-in-depth (the type system already prevents .alg(...) calls).
+    // Use case: A customizer that tries to set the algorithm through the generic setter is rejected, so the header
+    // always carries the signer's algorithm.
     JWT jwt = JWT.builder().subject("abc").build();
     Signer signer = HMACSigner.newSHA256Signer(HMAC_SECRET_32);
-    try {
-      new JWTEncoder().encode(jwt, signer, b -> b.parameter("alg", "none"));
-      fail("Expected IllegalArgumentException for parameter(\"alg\", ...)");
-    } catch (IllegalArgumentException expected) {
-      // good
-    }
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class,
+        () -> new JWTEncoder().encode(jwt, signer, b -> b.parameter("alg", "none")));
+    assertEquals(e.getMessage(), "HeaderCustomizer cannot set [alg] -- the algorithm is determined by the Signer");
   }
 
   @Test
   public void customizer_setsTypAndParameter_butNotAlg() {
-    // Use case: HeaderCustomizer can set typ and arbitrary parameters; the encoded header's
-    // alg still equals signer.algorithm() (both as a runtime check and because HeaderCustomizer
-    // has no .alg() method -- compile-time guarantee).
+    // Use case: A type and a custom parameter set by the customizer appear in the encoded header, and the algorithm
+    // is still the signer's.
     JWT jwt = JWT.builder().subject("abc").build();
     Signer signer = HMACSigner.newSHA256Signer(HMAC_SECRET_32);
 
@@ -139,23 +137,72 @@ public class JWTEncoderTest {
     Header h = decoded.header();
     assertEquals(h.typ(), "at+jwt");
     assertEquals(h.get("cty"), "application/json");
-    // Invariant: header.alg().name() == signer.algorithm().name()
-    assertEquals(h.alg().name(), signer.algorithm().name());
+    assertSame(h.alg(), signer.algorithm());
   }
 
   @Test
   public void encoded_threeSegments() {
-    // Use case: the encoded JWT is exactly three '.'-separated segments.
+    // Use case: An encoded token is the Base64URL header JSON, the Base64URL claims JSON and a signature the
+    // signer's key verifies, joined by separators.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(HMAC_SECRET_32));
-    assertNotNull(encoded);
-    long dots = encoded.chars().filter(c -> c == '.').count();
-    assertEquals(dots, 2L);
+
+    // Split into segments, keeping any empty ones.
+    String[] parts = encoded.split("\\.", -1);
+    assertEquals(parts.length, 3);
+
+    // The first two segments are the header and claims JSON.
+    Base64.Decoder decoder = Base64.getUrlDecoder();
+    assertEquals(new String(decoder.decode(parts[0]), StandardCharsets.UTF_8), """
+        {"alg":"HS256","typ":"JWT"}""");
+    assertEquals(new String(decoder.decode(parts[1]), StandardCharsets.UTF_8), """
+        {"sub":"abc"}""");
+
+    // The third segment verifies over the first two.
+    byte[] message = (parts[0] + "." + parts[1]).getBytes(StandardCharsets.UTF_8);
+    HMACVerifier.newVerifier(Algorithm.HS256, HMAC_SECRET_32).verify(message, decoder.decode(parts[2]));
+  }
+
+  @Test
+  public void encode_rejects_null_arguments() {
+    // Use case: Encoding without a token or without a signer fails with a null pointer error that names the argument.
+    JWT jwt = JWT.builder().subject("abc").build();
+    Signer signer = HMACSigner.newSHA256Signer(HMAC_SECRET_32);
+
+    NullPointerException noJWT = expectThrows(NullPointerException.class, () -> new JWTEncoder().encode(null, signer));
+    assertEquals(noJWT.getMessage(), "jwt");
+
+    NullPointerException noSigner = expectThrows(NullPointerException.class, () -> new JWTEncoder().encode(jwt, null));
+    assertEquals(noSigner.getMessage(), "signer");
+  }
+
+  @Test
+  public void encode_rejects_a_signer_with_no_algorithm() {
+    // Use case: Encoding with a signer that reports no algorithm fails with a null pointer error that names it, before
+    // anything is signed.
+    List<byte[]> signed = new ArrayList<>();
+    Signer signer = new Signer() {
+      @Override
+      public Algorithm algorithm() {
+        return null;
+      }
+
+      @Override
+      public byte[] sign(byte[]... segments) {
+        signed.add(segments[0]);
+        return new byte[0];
+      }
+    };
+
+    NullPointerException e = expectThrows(NullPointerException.class,
+        () -> new JWTEncoder().encode(JWT.builder().subject("abc").build(), signer));
+    assertEquals(e.getMessage(), "signer.algorithm()");
+    assertEquals(signed, List.of());
   }
 
   @Test
   public void encoder_preserves_signerKid() {
-    // Use case: encoder pre-populates kid from signer.kid() when the signer has one.
+    // Use case: A signer's key ID is written to the encoded header when no customizer changes it.
     JWT jwt = JWT.builder().subject("abc").build();
     Signer signer = HMACSigner.newSHA256Signer(HMAC_SECRET_32.getBytes(), "key-1");
     String encoded = new JWTEncoder().encode(jwt, signer);
@@ -166,7 +213,8 @@ public class JWTEncoderTest {
 
   @Test(dataProvider = "algorithms")
   public void roundTrip(Algorithm alg, Supplier<Signer> signerFactory, Supplier<Verifier> verifierFactory) {
-    // Use case: every supported algorithm round-trips encode -> decode and preserves all claims.
+    // Use case: A token signed with each supported algorithm decodes with the matching verifier to the same claims
+    // and names the signer's algorithm in its header.
     Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     JWT original = JWT.builder()
                       .subject("subject-" + alg.name())
@@ -181,8 +229,7 @@ public class JWTEncoderTest {
     String encoded = new JWTEncoder().encode(original, signerFactory.get());
     JWT decoded = new JWTDecoder().decode(encoded, VerifierResolver.of(verifierFactory.get()));
 
-    assertEquals(decoded.header().alg().name(), alg.name(),
-        "encoded header.alg must equal signer.algorithm()");
+    assertSame(decoded.header().alg(), alg);
     assertTrue(original.claimsEquals(decoded),
         "round-trip claims should match: original=" + original + " decoded=" + decoded);
   }

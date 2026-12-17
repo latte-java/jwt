@@ -20,9 +20,19 @@ final class RSAFamily {
   }
 
   /**
-   * RFC 8017 §3: the RSA public exponent {@code e} must satisfy {@code 2 < e < n} and, per PKCS#1 practice, be odd.
-   * The upper bound is the FIPS 186-5 §A.1.1 ceiling of {@code 2^256}, since an oversized {@code e} makes each
-   * verification a proportionally expensive modular exponentiation.
+   * Bounds the RSA public exponent {@code e} from both directions.
+   *
+   * <p>Below: RFC 8017 §3 requires {@code 2 < e < n}, and PKCS#1 practice requires {@code e} odd. Tiny exponents are
+   * cryptographically broken -- {@code e = 0} maps every message to 1 and {@code e = 1} makes RSA the identity
+   * function -- and an even {@code e} shares a factor with {@code phi(n)}, so no valid {@code d} exists. Most JCA
+   * providers reject these in {@code KeyFactory}; this is the defense in depth for an {@code RSAPublicKey} handed to
+   * us directly, which never passed through one.
+   *
+   * <p>Above: {@code e} is capped at 256 bits, the FIPS 186-5 §A.1.1 ceiling of {@code 2^256}. An oversized exponent
+   * is not insecure so much as expensive -- verification cost scales with the bit length of {@code e}, so a key
+   * chosen by a hostile JWKS could make every signature check arbitrarily slow. FIPS 186-5 also sets a floor of
+   * {@code 2^16}, which is deliberately not enforced here: {@code e = 3} is valid, still widely deployed, and
+   * rejecting it would break real tokens.
    */
   static void assertAcceptablePublicExponent(BigInteger e) {
     if (e == null) {

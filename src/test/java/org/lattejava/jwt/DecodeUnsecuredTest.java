@@ -28,67 +28,81 @@ public class DecodeUnsecuredTest {
     return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
   }
 
-  // ---- defenses that DO run ----
-
   @Test
   public void base64UrlStrictness_fires() {
-    // Use case: base64URL strictness still enforced under decodeUnsecured.
-    String header = b64("{\"alg\":\"none\"}") + "+";
-    String payload = b64("{\"sub\":\"abc\"}");
+    // Use case: A segment with a character outside the Base64URL alphabet is rejected by the unsecured decode.
+    String header = b64("""
+        {"alg":"none"}""") + "+";
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
-    try {
-      new JWTDecoder().decodeUnsecured(token);
-      fail("Expected InvalidJWTException for '+' in segment");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> new JWTDecoder().decodeUnsecured(token));
+    assertEquals(e.getMessage(), "JWT [header] segment is not valid base64URL");
+    assertTrue(e.getCause() instanceof IllegalArgumentException);
   }
 
   @Test
   public void crit_doesNotRun() {
-    // Use case: crit understood-parameters check is NOT applied under decodeUnsecured
-    // (decodeUnsecured returns successfully even when crit lists an unknown name).
-    String header = b64("{\"alg\":\"none\",\"crit\":[\"unknown-ext\"],\"unknown-ext\":1}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    // Use case: The unsecured decode returns the token even when its critical parameter list names a parameter the
+    // decoder does not understand.
+    String header = b64("""
+        {
+          "alg": "none",
+          "crit": ["unknown-ext"],
+          "unknown-ext": 1
+        }""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
 
     JWT jwt = new JWTDecoder().decodeUnsecured(token);
-    assertNotNull(jwt);
+    assertEquals(jwt.subject(), "abc");
+    assertEquals(jwt.header().get("crit"), List.of("unknown-ext"));
   }
 
   @Test
   public void duplicateJsonKeys_defaultRejection_fires() {
-    // Use case: duplicate JSON keys rejected by default under decodeUnsecured.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\",\"sub\":\"def\"}");
+    // Use case: The unsecured decode rejects a repeated claim under the default parse configuration.
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "sub": "def"
+        }""");
     String token = header + "." + payload + ".";
-    try {
-      new JWTDecoder().decodeUnsecured(token);
-      fail("Expected JSONProcessingException for duplicate JSON key");
-    } catch (JSONProcessingException expected) {
-      // good
-    }
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> new JWTDecoder().decodeUnsecured(token));
+    assertNotNull(e.getCause());
   }
 
   @Test
   public void expectedAlgorithms_doesNotRun() {
-    // Use case: expectedAlgorithms whitelist is NOT applied under decodeUnsecured.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    // Use case: The unsecured decode returns a token whose algorithm is outside the decoder's expected algorithms.
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
 
     JWTDecoder decoder = JWTDecoder.builder()
                                    .expectedAlgorithms(new HashSet<>(Collections.singletonList(Algorithm.RS256)))
                                    .build();
     JWT jwt = decoder.decodeUnsecured(token);
-    assertNotNull(jwt);
+    assertEquals(jwt.subject(), "abc");
+    assertEquals(jwt.header().alg().name(), "none");
   }
 
   @Test
   public void expectedType_notEnforcedOnUnsecured() {
-    // Use case: decodeUnsecured intentionally skips configured policy checks (typ, alg, crit, time). A typ mismatch on the configured expectedType MUST NOT prevent the unsecured path from returning the parsed JWT — callers opted out of authenticated decoding and own whatever inspection follows.
-    String header = b64("{\"alg\":\"none\",\"typ\":\"JWT\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    // Use case: The unsecured decode returns a token whose type differs from the decoder's expected type, with the
+    // header type as sent.
+    String header = b64("""
+        {
+          "alg": "none",
+          "typ": "JWT"
+        }""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
 
     JWTDecoder decoder = JWTDecoder.builder().expectedType("at+jwt").build();
@@ -99,150 +113,150 @@ public class DecodeUnsecuredTest {
 
   @Test
   public void headerShapeValidation_fires() {
-    // Use case: Header.fromMap shape validation still runs (e.g. crit not an array).
-    String header = b64("{\"alg\":\"none\",\"crit\":\"notAnArray\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    // Use case: The unsecured decode rejects a header whose registered parameter has the wrong shape.
+    String header = b64("""
+        {
+          "alg": "none",
+          "crit": "notAnArray"
+        }""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
-    try {
-      new JWTDecoder().decodeUnsecured(token);
-      fail("Expected InvalidJWTException for malformed crit");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> new JWTDecoder().decodeUnsecured(token));
+    assertEquals(e.getMessage(), "Header [crit] must be a JSON array of strings");
   }
 
   @Test
   public void maxInputBytes_fires() {
-    // Use case: maxInputBytes still enforced under decodeUnsecured.
-    String header = b64("{\"alg\":\"none\"}");
+    // Use case: The unsecured decode rejects a token longer than the decoder's input size limit.
+    String header = b64("""
+        {"alg":"none"}""");
     StringBuilder big = new StringBuilder();
     while (big.length() < 1024) big.append("aaaaaaaaaa");
-    String payload = b64("{\"sub\":\"" + big + "\"}");
+    String payload = b64("""
+        {"sub":"{{big}}"}""".replace("{{big}}", big));
     String token = header + "." + payload + ".";
 
     JWTDecoder decoder = JWTDecoder.builder().maxInputBytes(64).build();
-    try {
-      decoder.decodeUnsecured(token);
-      fail("Expected InvalidJWTException for oversize token");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> decoder.decodeUnsecured(token));
+    assertEquals(e.getMessage(), "Encoded JWT exceeds maxInputBytes [64]");
   }
 
   @Test
   public void maxNestingDepth_fires() {
-    // Use case: maxNestingDepth still enforced under decodeUnsecured.
+    // Use case: The unsecured decode rejects claims nested deeper than the decoder's configured depth.
     StringBuilder nested = new StringBuilder();
-    for (int i = 0; i < 30; i++) nested.append("{\"a\":");
+    for (int i = 0; i < 30; i++) nested.append("""
+        {"a":""");
     nested.append("1");
     for (int i = 0; i < 30; i++) nested.append("}");
 
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\",\"deep\":" + nested + "}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "deep": {{nested}}
+        }""".replace("{{nested}}", nested));
     String token = header + "." + payload + ".";
 
-    JWTDecoder decoder = JWTDecoder.builder().maxNestingDepth(8).build();
-    try {
-      decoder.decodeUnsecured(token);
-      fail("Expected JSONProcessingException for excessive depth");
-    } catch (JSONProcessingException expected) {
-      // good
-    }
+    JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(c -> c.maxNestingDepth(8)).build();
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> decoder.decodeUnsecured(token));
+    assertNotNull(e.getCause());
   }
 
   @Test
   public void maxNumberLength_fires() {
-    // Use case: maxNumberLength still enforced under decodeUnsecured.
+    // Use case: The unsecured decode rejects a number longer than the decoder's configured number length.
     StringBuilder digits = new StringBuilder();
     for (int i = 0; i < 1500; i++) digits.append('1');
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\",\"big\":" + digits + "}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "big": {{digits}}
+        }""".replace("{{digits}}", digits));
     String token = header + "." + payload + ".";
 
-    JWTDecoder decoder = JWTDecoder.builder().maxNumberLength(100).build();
-    try {
-      decoder.decodeUnsecured(token);
-      fail("Expected JSONProcessingException for over-long number");
-    } catch (JSONProcessingException expected) {
-      // good
-    }
+    JWTDecoder decoder = JWTDecoder.builder().jsonParserConfig(c -> c.maxNumberLength(100)).build();
+    JSONProcessingException e = expectThrows(JSONProcessingException.class, () -> decoder.decodeUnsecured(token));
+    assertNotNull(e.getCause());
   }
 
   @Test
   public void segmentCount_emptyThirdSegment_accepted() {
-    // Use case: 3-segment "header.payload." (empty signature) is accepted.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    // Use case: A token with an empty signature segment is accepted by the unsecured decode and its claims are
+    // returned.
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".";
     JWT jwt = new JWTDecoder().decodeUnsecured(token);
-    assertNotNull(jwt);
     assertEquals(jwt.subject(), "abc");
   }
 
-  // ---- defenses that DO NOT run ----
-
   @Test
   public void segmentCount_fourSegments_invalid() {
-    // Use case: 4+-segment input -> InvalidJWTException.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    // Use case: A token with more than three segments is rejected by the unsecured decode.
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload + ".s.x";
-    try {
-      new JWTDecoder().decodeUnsecured(token);
-      fail("Expected InvalidJWTException for 4-segment input");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> new JWTDecoder().decodeUnsecured(token));
+    assertEquals(e.getMessage(), "Encoded JWT has more than three segments; expected exactly two [.] separators. Note, JWE compact serialization is not supported");
   }
 
   @Test
   public void segmentCount_twoSegments_missingSignature() {
-    // Use case: 3-segment split still enforced; 2-segment input -> MissingSignatureException.
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    // Use case: A token with no signature segment is rejected by the unsecured decode as missing its signature.
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     String token = header + "." + payload;
-    try {
-      new JWTDecoder().decodeUnsecured(token);
-      fail("Expected MissingSignatureException for 2-segment input");
-    } catch (MissingSignatureException expected) {
-      // good
-    }
+    MissingSignatureException e = expectThrows(MissingSignatureException.class, () -> new JWTDecoder().decodeUnsecured(token));
+    assertEquals(e.getMessage(), "Encoded JWT is missing a signature; expected three dot-separated segments");
   }
 
   @Test
   public void signatureVerification_doesNotRun() {
-    // Use case: signature verification is skipped -- a real signed token with
-    // a tampered signature still parses under decodeUnsecured.
+    // Use case: The unsecured decode returns the claims of a signed token whose signature has been replaced.
     JWT jwt = JWT.builder().subject("abc").build();
     String real = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(SECRET));
-    String tampered = real.substring(0, real.lastIndexOf('.') + 1) + "Zm9vYmFy"; // bogus sig
+    String tampered = real.substring(0, real.lastIndexOf('.') + 1) + "Zm9vYmFy";
 
     JWT decoded = new JWTDecoder().decodeUnsecured(tampered);
-    assertNotNull(decoded);
     assertEquals(decoded.subject(), "abc");
   }
 
   @Test
   public void timeValidation_doesNotRun() {
-    // Use case: time validation does NOT run -- an expired token still parses.
+    // Use case: The unsecured decode returns an expired token with its expiration intact.
     long pastEpoch = Instant.parse("2000-01-01T00:00:00Z").getEpochSecond();
-    String header = b64("{\"alg\":\"none\"}");
-    String payload = b64("{\"sub\":\"abc\",\"exp\":" + pastEpoch + "}");
+    String header = b64("""
+        {"alg":"none"}""");
+    String payload = b64("""
+        {
+          "sub": "abc",
+          "exp": {{pastEpoch}}
+        }""".replace("{{pastEpoch}}", String.valueOf(pastEpoch)));
     String token = header + "." + payload + ".";
 
     JWT jwt = new JWTDecoder().decodeUnsecured(token);
-    assertNotNull(jwt);
     assertEquals(jwt.expiresAt(), Instant.ofEpochSecond(pastEpoch));
   }
 
   @Test
   public void verifierResolution_doesNotRun() {
-    // Use case: verifier resolution does NOT run -- decodeUnsecured needs no resolver.
+    // Use case: The unsecured decode needs no verifier and returns the header and claims of a signed token.
     JWT jwt = JWT.builder().subject("abc").build();
     String token = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(SECRET));
     JWT decoded = new JWTDecoder().decodeUnsecured(token);
-    // Header is populated; no verifier was consulted.
-    assertNotNull(decoded.header());
+    assertSame(decoded.header().alg(), Algorithm.HS256);
     assertNull(decoded.header().kid());
+    assertEquals(decoded.subject(), "abc");
   }
 }

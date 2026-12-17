@@ -22,6 +22,7 @@ import java.security.*;
 import java.security.KeyPair;
 import java.security.interfaces.*;
 import java.security.spec.*;
+import java.util.function.*;
 
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.pem.*;
@@ -33,24 +34,39 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class ECSignerTest extends BaseJWTTest {
+  /** A signer factory, the key file for a different curve, and the algorithms the key and the factory belong to. */
+  @DataProvider(name = "mismatchedCurves")
+  public Object[][] mismatchedCurves() {
+    Function<String, ECSigner> sha256 = ECSigner::newSHA256Signer;
+    Function<String, ECSigner> sha384 = ECSigner::newSHA384Signer;
+    Function<String, ECSigner> sha512 = ECSigner::newSHA512Signer;
+    return new Object[][]{
+        {sha256, "ec_private_key_p_384.pem", "ES384", "ES256"},
+        {sha256, "ec_private_key_p_521.pem", "ES512", "ES256"},
+        {sha384, "ec_private_key_p_256.pem", "ES256", "ES384"},
+        {sha384, "ec_private_key_p_521.pem", "ES512", "ES384"},
+        {sha512, "ec_private_key_p_256.pem", "ES256", "ES512"},
+        {sha512, "ec_private_key_p_384.pem", "ES384", "ES512"}
+    };
+  }
+
   @Test
   public void round_trip_raw1() throws Exception {
-    // Generate a key-pair and sign and verify a message
+    // Use case: A signature the provider produces with a generated key verifies with the paired public key.
+    // Generate a key pair.
     KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
     ECGenParameterSpec parameterSpec = new ECGenParameterSpec("secp256r1");
     g.initialize(parameterSpec);
     KeyPair pair = g.generateKeyPair();
 
-    // Instance of signature class with SHA256withECDSA algorithm
+    // Sign a message.
     Signature signature = Signature.getInstance("SHA256withECDSA");
     signature.initSign(pair.getPrivate());
-
-    // Sign a message
     String message = "text ecdsa with sha256";
     signature.update((message).getBytes(StandardCharsets.UTF_8));
     byte[] signatureBytes = signature.sign();
 
-    // Validation
+    // Verify the signature.
     Signature verifier = Signature.getInstance("SHA256withECDSA");
     verifier.initVerify(pair.getPublic());
     verifier.update(message.getBytes(StandardCharsets.UTF_8));
@@ -59,20 +75,20 @@ public class ECSignerTest extends BaseJWTTest {
 
   @Test
   public void round_trip_raw2() throws Exception {
-    // Use a real public / private key in PEM format to sign a verify a message
+    // Use case: A signature the provider produces with a private key decoded from PEM verifies with the public key
+    // decoded from PEM.
+    // Decode the key pair.
     ECPublicKey publicKey = PEM.decode(new String(Files.readAllBytes(Paths.get("src/test/resources/ec_public_key_p_256.pem")))).getPublicKey();
     ECPrivateKey privateKey = PEM.decode(new String(Files.readAllBytes(Paths.get("src/test/resources/ec_private_key_p_256.pem")))).getPrivateKey();
 
-    // Instance of signature class with SHA256withECDSA algorithm
+    // Sign a message.
     Signature signature = Signature.getInstance("SHA256withECDSA");
     signature.initSign(privateKey);
-
-    // Sign a message
     String message = "text ecdsa with sha256";
     signature.update((message).getBytes(StandardCharsets.UTF_8));
     byte[] signatureBytes = signature.sign();
 
-    // Validation
+    // Verify the signature.
     Signature verifier = Signature.getInstance("SHA256withECDSA");
     verifier.initVerify(publicKey);
     verifier.update(message.getBytes(StandardCharsets.UTF_8));
@@ -81,38 +97,39 @@ public class ECSignerTest extends BaseJWTTest {
 
   @Test
   public void test_invalidKey() {
-    // RSA private key cannot be used for an EC signer
-    try {
-      ECSigner.newSHA256Signer(readFile("rsa_private_key_2048.pem"));
-      fail("Expected exception.");
-    } catch (InvalidKeyTypeException e) {
-      assertTrue(e.getMessage().startsWith("Expected private key of type [ECPrivateKey] but found ["));
-    }
+    // Use case: A private key from another key family is rejected, given as PEM or as a key object, with a message
+    // naming the expected and actual key types.
+    PrivateKey rsa = PEM.decode(readFile("rsa_private_key_2048.pem")).privateKey;
+    String message = "Expected private key of type [ECPrivateKey] but found [" + rsa.getClass().getSimpleName() + "]";
 
-    try {
-      ECSigner.newSHA256Signer(PEM.decode(readFile("rsa_private_key_2048.pem")).privateKey);
-      fail("Expected exception.");
-    } catch (InvalidKeyTypeException e) {
-      assertTrue(e.getMessage().startsWith("Expected private key of type [ECPrivateKey] but found ["));
-    }
+    InvalidKeyTypeException pem = expectThrows(InvalidKeyTypeException.class,
+        () -> ECSigner.newSHA256Signer(readFile("rsa_private_key_2048.pem")));
+    assertEquals(pem.getMessage(), message);
+
+    InvalidKeyTypeException key = expectThrows(InvalidKeyTypeException.class, () -> ECSigner.newSHA256Signer(rsa));
+    assertEquals(key.getMessage(), message);
+  }
+
+  @Test(dataProvider = "mismatchedCurves")
+  public void test_private_pem_curve_mismatch(Function<String, ECSigner> factory, String fileName, String keyAlgorithm, String requestedAlgorithm) {
+    // Use case: A private key on a curve that does not belong to the requested algorithm is rejected with a message
+    // naming both algorithms.
+    InvalidKeyTypeException e = expectThrows(InvalidKeyTypeException.class, () -> factory.apply(readFile(fileName)));
+    assertEquals(e.getMessage(), "EC key uses curve for algorithm [" + keyAlgorithm + "] but requested algorithm [" + requestedAlgorithm + "]");
   }
 
   @Test
   public void test_private_pem_parsing() {
-    // Each algorithm only works with the matching curve
-    assertNotNull(ECSigner.newSHA256Signer(readFile("ec_private_key_p_256.pem")));
-    assertNotNull(ECSigner.newSHA384Signer(readFile("ec_private_key_p_384.pem")));
-    assertNotNull(ECSigner.newSHA512Signer(readFile("ec_private_key_p_521.pem")));
+    // Use case: A private key in PEM builds a signer for the algorithm that matches its curve, bound to that algorithm
+    // and carrying the key ID it was given.
+    assertEquals(ECSigner.newSHA256Signer(readFile("ec_private_key_p_256.pem")).algorithm(), Algorithm.ES256);
+    assertEquals(ECSigner.newSHA384Signer(readFile("ec_private_key_p_384.pem")).algorithm(), Algorithm.ES384);
+    assertEquals(ECSigner.newSHA512Signer(readFile("ec_private_key_p_521.pem")).algorithm(), Algorithm.ES512);
 
-    // Mismatched curve/algorithm should throw
-    expectException(InvalidKeyTypeException.class, () -> ECSigner.newSHA256Signer(readFile("ec_private_key_p_384.pem")));
-    expectException(InvalidKeyTypeException.class, () -> ECSigner.newSHA256Signer(readFile("ec_private_key_p_521.pem")));
-    expectException(InvalidKeyTypeException.class, () -> ECSigner.newSHA384Signer(readFile("ec_private_key_p_256.pem")));
-    expectException(InvalidKeyTypeException.class, () -> ECSigner.newSHA384Signer(readFile("ec_private_key_p_521.pem")));
-    expectException(InvalidKeyTypeException.class, () -> ECSigner.newSHA512Signer(readFile("ec_private_key_p_256.pem")));
-    expectException(InvalidKeyTypeException.class, () -> ECSigner.newSHA512Signer(readFile("ec_private_key_p_384.pem")));
+    // A signer built without a key ID has none.
+    assertNull(ECSigner.newSHA256Signer(readFile("ec_private_key_p_256.pem")).kid());
 
-    // With kid — only matching curve/algorithm
+    // A signer built with a key ID returns it.
     assertEquals(ECSigner.newSHA256Signer(readFile("ec_private_key_p_256.pem"), "abc").kid(), "abc");
     assertEquals(ECSigner.newSHA384Signer(readFile("ec_private_key_p_384.pem"), "abc").kid(), "abc");
     assertEquals(ECSigner.newSHA512Signer(readFile("ec_private_key_p_521.pem"), "abc").kid(), "abc");

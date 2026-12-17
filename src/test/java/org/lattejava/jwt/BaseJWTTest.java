@@ -29,8 +29,6 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public abstract class BaseJWTTest extends BaseTest {
-  private static final LatteJSONProcessor JSON = new LatteJSONProcessor();
-
   @SuppressWarnings({"unchecked", "rawtypes"})
   private static Map<String, Object> deepSort(Map<String, Object> response) {
     Map<String, Object> sorted = new TreeMap<>();
@@ -70,13 +68,13 @@ public abstract class BaseJWTTest extends BaseTest {
       return "";
     }
     if (value instanceof Map) {
-      return new String(JSON.serialize((Map<String, Object>) value));
+      return org.lattejava.jwt.internal.JSONBridge.write((Map<String, Object>) value);
     }
     return String.valueOf(value);
   }
 
   /**
-   * LatteJSONProcessor only deals in {@link Map} structures. Convert the given test fixture object to a Map suitable
+   * The comparison works on {@link Map} structures. Convert the given test fixture object to a Map suitable
    * for round-trip comparison.
    */
   @SuppressWarnings("unchecked")
@@ -92,14 +90,14 @@ public abstract class BaseJWTTest extends BaseTest {
 
   protected void assertJSONEquals(Object object, String jsonFile) throws IOException {
     Map<String, Object> actual = toMap(object);
-    Map<String, Object> expected = JSON.deserialize(Files.readAllBytes(Paths.get(jsonFile)));
+    Map<String, Object> expected = org.lattejava.jwt.internal.JSONBridge.parse(Files.readAllBytes(Paths.get(jsonFile)));
 
     actual = deepSort(actual);
     expected = deepSort(expected);
 
     if (!actual.equals(expected)) {
-      String actualString = new String(JSON.serialize(actual));
-      String expectedString = new String(JSON.serialize(expected));
+      String actualString = org.lattejava.jwt.internal.JSONBridge.write(actual);
+      String expectedString = org.lattejava.jwt.internal.JSONBridge.write(expected);
       throw new AssertionError("The actual JSON doesn't match the expected JSON output. expected [" + expectedString + "] but found [" + actualString + "]");
     }
   }

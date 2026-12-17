@@ -57,8 +57,14 @@ final class ECFamily {
   /**
    * Validate that a provider can verify on the key's curve, not merely represent it. SunEC supplies secp256k1
    * parameters but no ECDSA over that curve, so the key builds and only verification fails -- as
-   * {@link InvalidJWTSignatureException}, indistinguishable from a forged token. A provider that has the curve returns
-   * false for the probe signature; one that does not throws. Only ES256K needs this; the NIST curves are universal.
+   * {@link InvalidJWTSignatureException}, indistinguishable from a forged token. Only ES256K needs this; the NIST
+   * curves are universal.
+   *
+   * <p>Two outcomes mean the curve is unusable: no provider offers the ECDSA algorithm at all
+   * ({@link NoSuchAlgorithmException}), or one does but will not accept a key on this curve
+   * ({@link InvalidKeyException}). A {@link SignatureException} is deliberately not among them -- reaching it means
+   * a provider accepted the key and ran the verification, which is exactly what this is checking for. Treating it
+   * as a failure would reject working keys on any provider that raises rather than returns false for the probe.
    */
   static void assertCurveIsUsable(Algorithm algorithm, PublicKey publicKey) {
     if (algorithm != Algorithm.ES256K) {
@@ -69,8 +75,11 @@ final class ECFamily {
       Signature probe = Signature.getInstance(toJCA(algorithm));
       probe.initVerify(publicKey);
       probe.verify(PROBE_SIGNATURE);
-    } catch (GeneralSecurityException e) {
+    } catch (NoSuchAlgorithmException | InvalidKeyException e) {
       throw new InvalidKeyTypeException("EC curve [secp256k1] is not usable for [ES256K] with the installed JCE providers", e);
+    } catch (SignatureException e) {
+      // The provider verified against the curve and rejected the probe, which is the expected result for a
+      // deliberately-wrong signature. The curve is usable.
     }
   }
 

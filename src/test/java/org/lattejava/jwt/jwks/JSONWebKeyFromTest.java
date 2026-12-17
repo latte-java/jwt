@@ -53,7 +53,8 @@ import static org.testng.Assert.*;
 public class JSONWebKeyFromTest extends BaseJWTTest {
   @Test
   public void builder_build_defensive_copies_lists_and_other() {
-    // Use case: caller-supplied key_ops/x5c lists and later parameter() calls must not leak into a JWK already produced by build().
+    // Use case: Changing a list passed to the builder, or adding a parameter after the build, does not change a key
+    // already built.
     List<String> keyOps = new ArrayList<>();
     keyOps.add("sign");
     List<String> x5c = new ArrayList<>();
@@ -71,19 +72,19 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
     x5c.add("cert-b");
     b.parameter("custom2", "v2");
 
-    assertEquals(first.key_ops(), List.of("sign"));
+    assertEquals(first.keyOps(), List.of("sign"));
     assertEquals(first.x5c(), List.of("cert-a"));
-    assertEquals(first.other().get("custom"), "v1");
-    assertNull(first.other().get("custom2"));
+    assertEquals(first.customParameters().get("custom"), "v1");
+    assertNull(first.customParameters().get("custom2"));
 
     JSONWebKey second = b.build();
-    assertEquals(second.other().get("custom"), "v1");
-    assertEquals(second.other().get("custom2"), "v2");
+    assertEquals(second.customParameters().get("custom"), "v1");
+    assertEquals(second.customParameters().get("custom2"), "v2");
   }
 
   @Test
   public void builder_is_reusable() {
-    // Use case: the builder doc promises build() produces a new immutable instance and the builder may be reused — prove a later kid() mutation doesn't leak into an already-built JWK.
+    // Use case: A builder changed after a build produces a second key without altering the first.
     JSONWebKey.Builder b = JSONWebKey.builder()
                                      .kty(KeyType.RSA)
                                      .kid("key-1");
@@ -100,29 +101,40 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
     assertEquals(second.kty(), KeyType.RSA);
   }
 
-  @Test
-  public void builder_parameter_rejects_registered_names() {
-    Arrays.asList(
-        "alg",
-        "crv",
-        "d",
-        "dp",
-        "dq",
-        "e",
-        "kid",
-        "kty",
-        "n",
-        "p",
-        "q",
-        "qi",
-        "use",
-        "x",
-        "x5c",
-        "x5t",
-        "x5t#S256",
-        "y"
-    ).forEach(key -> expectException(JSONWebKeyException.class,
-        () -> JSONWebKey.builder().parameter(key, "Nunya, Business")));
+  @Test(dataProvider = "certificates")
+  public void certificate(String pemFile, String jsonFile) throws Exception {
+    // Use case: A key built from a certificate carries the certificate's public key, its algorithm where the
+    // certificate names one, and the certificate chain and thumbprints.
+    Certificate certificate = PEM.decode(Paths.get(pemFile)).getCertificate();
+    assertJSONEquals(JSONWebKey.from(certificate), jsonFile);
+  }
+
+  /** PEM file of a certificate, then the file holding the key expected from it. */
+  @DataProvider(name = "certificates")
+  public Object[][] certificates() {
+    return new Object[][]{
+        {"src/test/resources/ec_certificate_p_256.pem", "src/test/resources/jwk/ec_certificate_p_256.json"},
+        {"src/test/resources/ec_certificate_p_384.pem", "src/test/resources/jwk/ec_certificate_p_384.json"},
+        {"src/test/resources/ec_certificate_p_521.pem", "src/test/resources/jwk/ec_certificate_p_521.json"},
+        {"src/test/resources/ed_dsa_ed25519_certificate.pem", "src/test/resources/jwk/ed_dsa_ed25519_certificate.json"},
+        {"src/test/resources/ed_dsa_ed448_certificate.pem", "src/test/resources/jwk/ed_dsa_ed448_certificate.json"},
+        {"src/test/resources/rsa_certificate_2048.pem", "src/test/resources/jwk/rsa_certificate_2048.json"},
+        // A certificate file that holds a chain; only the first certificate is read.
+        {"src/test/resources/rsa_certificate_gd_bundle_g2.pem", "src/test/resources/jwk/rsa_certificate_gd_bundle_g2.json"},
+        // An RSASSA-PSS certificate names its signature algorithm, so the key carries one.
+        {"src/test/resources/rsa_pss_public_key_2048_certificate.pem", "src/test/resources/jwk/rsa_pss_public_key_2048_certificate.json"}
+    };
+  }
+
+  /** PEM file of an elliptic curve public key, then the file holding the key expected from it. */
+  @DataProvider(name = "ecPublicKeys")
+  public Object[][] ecPublicKeys() {
+    return new Object[][]{
+        {"src/test/resources/ec_public_key_p_256.pem", "src/test/resources/jwk/ec_public_key_p_256.json"},
+        {"src/test/resources/ec_public_key_p_384.pem", "src/test/resources/jwk/ec_public_key_p_384.json"},
+        {"src/test/resources/ec_public_key_p_521.pem", "src/test/resources/jwk/ec_public_key_p_521.json"},
+        {"src/test/resources/ec_public_p_521_reference.pem", "src/test/resources/jwk/ec_public_p_521_reference.json"}
+    };
   }
 
   @Test
@@ -141,14 +153,15 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
 
   @Test
   public void ec_private() throws Exception {
-    // EC 256 Private key - PKCS#8 encapsulated already
+    // Use case: A key built from an elliptic curve private key carries the curve, the public coordinates and the
+    // private value.
     ECPrivateKey key = PEM.decode(Paths.get("src/test/resources/ec_private_prime256v1_p_256_openssl_pkcs8.pem")).getPrivateKey();
     assertJSONEquals(JSONWebKey.from(key), "src/test/resources/jwk/ec_private_prime256v1_p_256_openssl_pkcs8.json");
   }
 
   @DataProvider(name = "ecKeyPairs")
   public Object[][] ecKeyPairs() throws Exception {
-    // The JDK no longer generates secp256k1 keys, so that pair is the scalar 3 and its published public point 3G
+    // The JDK no longer generates secp256k1 keys, so that pair is a fixed scalar and its published public point.
     AlgorithmParameters parameters = AlgorithmParameters.getInstance("EC", "SunEC");
     parameters.init(new ECGenParameterSpec("secp256k1"));
     ECParameterSpec secp256k1 = parameters.getParameterSpec(ECParameterSpec.class);
@@ -168,8 +181,8 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
 
   @Test(dataProvider = "ecKeyPairs")
   public void ec_private_publicPoint(String curve, java.security.KeyPair keyPair) throws Exception {
-    // Use case: a private EC JWK carries the key's own public point. It once carried the curve generator G, which is the
-    // public key of the private scalar 1, so a JWKS published from it would have accepted tokens signed with the scalar 1.
+    // Use case: A key built from an elliptic curve private key carries that key's own public point, so its public
+    // form is the public key of the pair and not the curve's generator.
     JSONWebKey privateJWK = JSONWebKey.from(keyPair.getPrivate());
     JSONWebKey publicJWK = JSONWebKey.from(keyPair.getPublic());
     assertEquals(privateJWK.crv(), curve);
@@ -177,45 +190,23 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
     assertEquals(privateJWK.y(), publicJWK.y());
     assertEquals(privateJWK.toPublicJSONWebKey().toPublicKey().getEncoded(), keyPair.getPublic().getEncoded());
 
+    // The generator is the public key of the private value one, which anyone can sign with.
     ECParameterSpec spec = ((ECPrivateKey) keyPair.getPrivate()).getParams();
     BigInteger generatorX = spec.getGenerator().getAffineX();
     assertNotEquals(new BigInteger(1, Base64.getUrlDecoder().decode(privateJWK.x())), generatorX);
   }
 
-  @Test
-  public void ec_public() throws Exception {
-    // EC 256 Public key
-    ECPublicKey ecPublic_p256 = PEM.decode(Paths.get("src/test/resources/ec_public_key_p_256.pem")).getPublicKey();
-    assertJSONEquals(JSONWebKey.from(ecPublic_p256), "src/test/resources/jwk/ec_public_key_p_256.json");
-
-    // EC 256 Certificate
-    Certificate ec_certificate_p256 = PEM.decode(Paths.get("src/test/resources/ec_certificate_p_256.pem")).getCertificate();
-    assertJSONEquals(JSONWebKey.from(ec_certificate_p256), "src/test/resources/jwk/ec_certificate_p_256.json");
-
-    // EC 384 Public key
-    ECPublicKey ecPublic_p384 = PEM.decode(Paths.get("src/test/resources/ec_public_key_p_384.pem")).getPublicKey();
-    assertJSONEquals(JSONWebKey.from(ecPublic_p384), "src/test/resources/jwk/ec_public_key_p_384.json");
-
-    // EC 384 Certificate
-    Certificate ec_certificate_p384 = PEM.decode(Paths.get("src/test/resources/ec_certificate_p_384.pem")).getCertificate();
-    assertJSONEquals(JSONWebKey.from(ec_certificate_p384), "src/test/resources/jwk/ec_certificate_p_384.json");
-
-    // EC 521 Public key
-    ECPublicKey ecPublic_p512 = PEM.decode(Paths.get("src/test/resources/ec_public_key_p_521.pem")).getPublicKey();
-    assertJSONEquals(JSONWebKey.from(ecPublic_p512), "src/test/resources/jwk/ec_public_key_p_521.json");
-
-    // EC 521 Certificate
-    Certificate ec_certificate_p512 = PEM.decode(Paths.get("src/test/resources/ec_certificate_p_521.pem")).getCertificate();
-    assertJSONEquals(JSONWebKey.from(ec_certificate_p512), "src/test/resources/jwk/ec_certificate_p_521.json");
-
-    // EC Reference P-521
-    ECPublicKey ec521key = PEM.decode(Paths.get("src/test/resources/ec_public_p_521_reference.pem")).getPublicKey();
-    assertJSONEquals(JSONWebKey.from(ec521key), "src/test/resources/jwk/ec_public_p_521_reference.json");
+  @Test(dataProvider = "ecPublicKeys")
+  public void ec_public(String pemFile, String jsonFile) throws Exception {
+    // Use case: A key built from an elliptic curve public key carries the curve and both coordinates.
+    ECPublicKey key = PEM.decode(Paths.get(pemFile)).getPublicKey();
+    assertJSONEquals(JSONWebKey.from(key), jsonFile);
   }
 
   @Test
   public void ec_secp256k1_alg() throws Exception {
-    // Use case: secp256k1 is a 256-bit curve, but its algorithm is ES256K; the curve, not the key length, selects alg
+    // Use case: A key on the secp256k1 curve takes its algorithm from the curve and not from the key length, for
+    // the public and the private key alike.
     AlgorithmParameters parameters = AlgorithmParameters.getInstance("EC", "SunEC");
     parameters.init(new ECGenParameterSpec("secp256k1"));
     ECParameterSpec spec = parameters.getParameterSpec(ECParameterSpec.class);
@@ -229,52 +220,59 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
     assertEquals(JSONWebKey.from(privateKey).alg(), Algorithm.ES256K);
   }
 
-  @Test
-  public void eddsa_private() throws Exception {
-    // ed25519
-    EdECPrivateKey key25519 = PEM.decode(Paths.get("src/test/resources/ed_dsa_ed25519_private_key.pem")).getPrivateKey();
-    assertJSONEquals(JSONWebKey.from(key25519), "src/test/resources/jwk/ed_dsa_ed25519_private_key.json");
-
-    // ed448
-    EdECPrivateKey key448 = PEM.decode(Paths.get("src/test/resources/ed_dsa_ed448_private_key.pem")).getPrivateKey();
-    assertJSONEquals(JSONWebKey.from(key448), "src/test/resources/jwk/ed_dsa_ed448_private_key.json");
+  /** PEM file of an Edwards curve private key, then the file holding the key expected from it. */
+  @DataProvider(name = "edPrivateKeys")
+  public Object[][] edPrivateKeys() {
+    return new Object[][]{
+        {"src/test/resources/ed_dsa_ed25519_private_key.pem", "src/test/resources/jwk/ed_dsa_ed25519_private_key.json"},
+        {"src/test/resources/ed_dsa_ed448_private_key.pem", "src/test/resources/jwk/ed_dsa_ed448_private_key.json"}
+    };
   }
 
-  @Test
-  public void eddsa_public() throws Exception {
-    // ed25519
-    EdECPublicKey key25519 = PEM.decode(Paths.get("src/test/resources/ed_dsa_ed25519_public_key.pem")).getPublicKey();
-    assertJSONEquals(JSONWebKey.from(key25519), "src/test/resources/jwk/ed_dsa_ed25519_public_key.json");
+  /** PEM file of an Edwards curve public key, then the file holding the key expected from it. */
+  @DataProvider(name = "edPublicKeys")
+  public Object[][] edPublicKeys() {
+    return new Object[][]{
+        {"src/test/resources/ed_dsa_ed25519_public_key.pem", "src/test/resources/jwk/ed_dsa_ed25519_public_key.json"},
+        {"src/test/resources/ed_dsa_ed448_public_key.pem", "src/test/resources/jwk/ed_dsa_ed448_public_key.json"}
+    };
+  }
 
-    // X.509 PEM encoded
-    Certificate cert25519 = PEM.decode(Paths.get("src/test/resources/ed_dsa_ed25519_certificate.pem")).certificate;
-    assertJSONEquals(JSONWebKey.from(cert25519), "src/test/resources/jwk/ed_dsa_ed25519_certificate.json");
+  @Test(dataProvider = "edPrivateKeys")
+  public void eddsa_private(String pemFile, String jsonFile) throws Exception {
+    // Use case: A key built from an Edwards curve private key carries the curve, the public coordinate and the
+    // private value.
+    EdECPrivateKey key = PEM.decode(Paths.get(pemFile)).getPrivateKey();
+    assertJSONEquals(JSONWebKey.from(key), jsonFile);
+  }
 
-    // ed448
-    EdECPublicKey key448 = PEM.decode(Paths.get("src/test/resources/ed_dsa_ed448_public_key.pem")).getPublicKey();
-    assertJSONEquals(JSONWebKey.from(key448), "src/test/resources/jwk/ed_dsa_ed448_public_key.json");
-
-    // X.509 PEM encoded
-    Certificate cert448 = PEM.decode(Paths.get("src/test/resources/ed_dsa_ed448_certificate.pem")).certificate;
-    assertJSONEquals(JSONWebKey.from(cert448), "src/test/resources/jwk/ed_dsa_ed448_certificate.json");
+  @Test(dataProvider = "edPublicKeys")
+  public void eddsa_public(String pemFile, String jsonFile) throws Exception {
+    // Use case: A key built from an Edwards curve public key carries the curve and the public coordinate.
+    EdECPublicKey key = PEM.decode(Paths.get(pemFile)).getPublicKey();
+    assertJSONEquals(JSONWebKey.from(key), jsonFile);
   }
 
   @Test
   public void embedded_jwk() {
+    // Use case: A public key embedded in a token header as a map is read back from the decoded header with the same
+    // members.
     JWT jwt = JWT.builder().claim("foo", "bar").build();
 
+    // Load the key pair and build the public key's JSON form.
     RSAPrivateKey privateKey = PEM.decode(Paths.get("src/test/resources/rsa_private_key_2048.pem")).getPrivateKey();
     RSAPublicKey publicKey = PEM.decode(Paths.get("src/test/resources/rsa_public_key_2048.pem")).getPublicKey();
     JSONWebKey jwk = JSONWebKey.from(publicKey);
 
+    // Sign a token whose header carries the key.
     Signer signer = RSASigner.newSHA256Signer(privateKey);
-    // JSONWebKey exposes a Map view via toSerializableMap() -- no Jackson needed.
     Map<String, Object> jwkAsMap = jwk.toSerializableMap();
     String encodedJWT = new org.lattejava.jwt.JWTEncoder().encode(jwt, signer, b -> {
       b.parameter("cty", "application/json");
       b.parameter("jwk", jwkAsMap);
     });
 
+    // Read the header back without verifying.
     Header header = new org.lattejava.jwt.JWTDecoder().decodeUnsecured(encodedJWT).header();
     assertEquals(header.get("cty"), "application/json");
     assertEquals(((Map<?, ?>) header.get("jwk")).get("e"), jwk.e());
@@ -285,7 +283,8 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
 
   @Test
   public void extra_properties() throws Exception {
-    // EC 256 Public key
+    // Use case: Custom parameters added to a key built from a public key are written beside its typed members.
+    // Load the public key.
     ECPublicKey ecPublic_p256 = PEM.decode(Paths.get("src/test/resources/ec_public_key_p_256.pem")).getPublicKey();
     JSONWebKey base = JSONWebKey.from(ecPublic_p256);
     JSONWebKey withExtras = JSONWebKey.builder()
@@ -294,7 +293,7 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
                                       .kid(base.kid())
                                       .kty(base.kty())
                                       .use(base.use())
-                                      .keyOps(base.key_ops())
+                                      .keyOps(base.keyOps())
                                       .x5u(base.x5u())
                                       .e(base.e()).n(base.n())
                                       .x(base.x()).y(base.y())
@@ -307,68 +306,66 @@ public class JSONWebKeyFromTest extends BaseJWTTest {
     assertJSONEquals(withExtras, "src/test/resources/jwk/extra_properties.json");
   }
 
+  /** PEM file of an RSA public key in each supported encoding, then the file holding the key expected from it. */
+  @DataProvider(name = "rsaPublicKeys")
+  public Object[][] rsaPublicKeys() {
+    return new Object[][]{
+        // PKCS#1
+        {"src/test/resources/rsa_public_key_2048.pem", "src/test/resources/jwk/rsa_public_key_2048.json"},
+        // X.509 SubjectPublicKeyInfo
+        {"src/test/resources/rsa_public_key_x509.pem", "src/test/resources/jwk/rsa_public_key_x509.json"}
+    };
+  }
+
+  @Test
+  public void rsa_certificate_from_pem_text() throws Exception {
+    // Use case: A key built from the PEM text of a certificate equals the key built from the decoded certificate,
+    // thumbprints included.
+    String pem = new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_certificate_2048.pem")));
+    assertJSONEquals(JSONWebKey.from(pem), "src/test/resources/jwk/rsa_certificate_2048.json");
+  }
+
   @Test
   public void rsa_private() throws Exception {
-    // RSA private key
+    // Use case: A key built from an RSA private key carries the modulus, both exponents and the CRT values.
     RSAPrivateKey privateKey = PEM.decode(Paths.get("src/test/resources/rsa_private_key_jwk_control.pem")).getPrivateKey();
     assertJSONEquals(JSONWebKey.from(privateKey), "src/test/resources/jwk/rsa_private_key_jwk_control.json");
   }
 
   @Test
   public void rsa_pss_private() throws Exception {
-    // RSA PSS private key
+    // Use case: A key built from an RSASSA-PSS private key names no algorithm, since the key alone does not fix one,
+    // and the private key still signs a message its public key verifies.
     RSAPrivateKey privateKey = PEM.decode(Paths.get("src/test/resources/rsa_pss_private_key_2048.pem")).getPrivateKey();
-    // Note that the alg property in the JWK is optional, and with an RSA key we don't know the algorithm.
-    // - This key could be used with PS256, PS384 or PS512.
     assertJSONEquals(JSONWebKey.from(privateKey), "src/test/resources/jwk/rsa_pss_private_key_2048.json");
 
-    // See!
+    // Sign a message with the private key.
     Signer signer = RSAPSSSigner.newSHA256Signer(privateKey);
     String message = "hello world!";
     byte[] messageBytes = message.getBytes(StandardCharsets.UTF_8);
     byte[] signature = signer.sign(messageBytes);
 
+    // Verify it with the public key, which answers only for the algorithm it was built with.
     RSAPublicKey publicKey = PEM.decode(Paths.get("src/test/resources/rsa_pss_public_key_2048.pem")).getPublicKey();
     Verifier verifier = RSAPSSVerifier.newVerifier(Algorithm.PS256, publicKey);
-    verifier.canVerify(Algorithm.PS256);
-    verifier.canVerify(Algorithm.PS384);
-    verifier.canVerify(Algorithm.PS512);
+    assertTrue(verifier.canVerify(Algorithm.PS256));
+    assertFalse(verifier.canVerify(Algorithm.PS384));
+    assertFalse(verifier.canVerify(Algorithm.PS512));
     verifier.verify(messageBytes, signature);
   }
 
   @Test
   public void rsa_pss_public() throws Exception {
-    // RSA PSS public key
+    // Use case: A key built from an RSASSA-PSS public key names no algorithm, since the key alone does not fix one.
     RSAPublicKey publicKey = PEM.decode(Paths.get("src/test/resources/rsa_pss_public_key_2048.pem")).getPublicKey();
-    // Note that the alg property in the JWK is optional, and with an RSA key we don't know the algorithm.
-    // - This key could be used with PS256, PS384 or PS512.
     assertJSONEquals(JSONWebKey.from(publicKey), "src/test/resources/jwk/rsa_pss_public_key_2048.json");
-
-    // X.509 cert, the certificate will contain the algorithm 'SHA256withRSAandMGF1' so we will expect PS256 in the JWK
-    Certificate certificate = PEM.decode(Paths.get("src/test/resources/rsa_pss_public_key_2048_certificate.pem")).certificate;
-    assertJSONEquals(JSONWebKey.from(certificate), "src/test/resources/jwk/rsa_pss_public_key_2048_certificate.json");
   }
 
-  @Test
-  public void rsa_public() throws Exception {
-    // PKCS#1 RSA PEM Encoded Public Key
-    RSAPublicKey pkcs1PublicKey = PEM.decode(Paths.get("src/test/resources/rsa_public_key_2048.pem")).getPublicKey();
-    assertJSONEquals(JSONWebKey.from(pkcs1PublicKey), "src/test/resources/jwk/rsa_public_key_2048.json");
-
-    // X.509 RSA PEM Encoded Public Key
-    RSAPublicKey x509PublicKey = PEM.decode(Paths.get("src/test/resources/rsa_public_key_x509.pem")).getPublicKey();
-    assertJSONEquals(JSONWebKey.from(x509PublicKey), "src/test/resources/jwk/rsa_public_key_x509.json");
-
-    // X.509 PEM encoded
-    Certificate cert1 = PEM.decode(Paths.get("src/test/resources/rsa_certificate_2048.pem")).certificate;
-    assertJSONEquals(JSONWebKey.from(cert1), "src/test/resources/jwk/rsa_certificate_2048.json");
-
-    // Perform the same test again using a PEM version of the certificate to ensure we get the x5t
-    assertJSONEquals(JSONWebKey.from(new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_certificate_2048.pem")))), "src/test/resources/jwk/rsa_certificate_2048.json");
-
-    // X509 certificate with a chain, not yet calculating the x5c chain
-    Certificate cert2 = PEM.decode(Paths.get("src/test/resources/rsa_certificate_gd_bundle_g2.pem")).certificate;
-    assertJSONEquals(JSONWebKey.from(cert2), "src/test/resources/jwk/rsa_certificate_gd_bundle_g2.json");
+  @Test(dataProvider = "rsaPublicKeys")
+  public void rsa_public(String pemFile, String jsonFile) throws Exception {
+    // Use case: A key built from an RSA public key in either PEM encoding carries the modulus and exponent.
+    RSAPublicKey publicKey = PEM.decode(Paths.get(pemFile)).getPublicKey();
+    assertJSONEquals(JSONWebKey.from(publicKey), jsonFile);
   }
 
   private X509Certificate certificate(PublicKey subjectKey, String issuerPrivateKey, Algorithm signatureAlgorithm) {

@@ -18,7 +18,6 @@ package org.lattejava.jwt.algorithm;
 
 import java.io.*;
 import java.nio.file.*;
-import java.util.*;
 
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.algorithm.ec.*;
@@ -26,7 +25,6 @@ import org.lattejava.jwt.algorithm.ed.*;
 import org.lattejava.jwt.algorithm.hmac.*;
 import org.lattejava.jwt.algorithm.rsa.*;
 import org.testng.annotations.*;
-import org.testng.internal.collections.*;
 
 import static org.testng.Assert.*;
 
@@ -34,54 +32,36 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class VerifierTest {
-  static List<Pair<Pair<Signer, Verifier>, String>> algorithms = new ArrayList<>();
-
-  static {
-    try {
-      String hmacSecret = "super-secret-key-that-is-at-least-32-bytes-long!!";
-      JWT jwt = JWT.builder().subject("123456789").build();
-      JWTEncoder encoder = new JWTEncoder();
-
-      String hmacToken = encoder.encode(jwt, HMACSigner.newSHA256Signer(hmacSecret));
-      algorithms.add(new Pair<>(new Pair<>(HMACSigner.newSHA256Signer(hmacSecret), HMACVerifier.newVerifier(Algorithm.HS256, hmacSecret)), hmacToken));
-
-      String rsaPrivateKey = new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_private_key_4096.pem")));
-      String rsaPublicKey = new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_public_key_4096.pem")));
-      String rsaToken = encoder.encode(jwt, RSASigner.newSHA256Signer(rsaPrivateKey));
-      algorithms.add(new Pair<>(new Pair<>(RSASigner.newSHA256Signer(rsaPrivateKey), RSAVerifier.newVerifier(Algorithm.RS256, rsaPublicKey)), rsaToken));
-
-      // RSA-PSS
-      String rsaPssToken = encoder.encode(jwt, RSAPSSSigner.newSHA256Signer(rsaPrivateKey));
-      algorithms.add(new Pair<>(new Pair<>(RSAPSSSigner.newSHA256Signer(rsaPrivateKey), RSAPSSVerifier.newVerifier(Algorithm.PS256, rsaPublicKey)), rsaPssToken));
-
-      // EC
-      String ecPrivateKey = new String(Files.readAllBytes(Paths.get("src/test/resources/ec_private_key_p_256.pem")));
-      String ecPublicKey = new String(Files.readAllBytes(Paths.get("src/test/resources/ec_public_key_p_256.pem")));
-      String ecToken = encoder.encode(jwt, ECSigner.newSHA256Signer(ecPrivateKey));
-      algorithms.add(new Pair<>(new Pair<>(ECSigner.newSHA256Signer(ecPrivateKey), ECVerifier.newVerifier(ecPublicKey)), ecToken));
-
-      // EdDSA Ed25519
-      String ed25519PrivateKey = new String(Files.readAllBytes(Paths.get("src/test/resources/ed_dsa_ed25519_private_key.pem")));
-      String ed25519Token = encoder.encode(jwt, EdDSASigner.newSigner(ed25519PrivateKey));
-      algorithms.add(new Pair<>(new Pair<>(EdDSASigner.newSigner(ed25519PrivateKey), EdDSAVerifier.newVerifier(Paths.get("src/test/resources/ed_dsa_ed25519_public_key.pem"))), ed25519Token));
-    } catch (IOException e) {
-      throw new RuntimeException(e);
-    }
+  private static String read(String fileName) throws IOException {
+    return new String(Files.readAllBytes(Paths.get("src/test/resources/" + fileName)));
   }
 
-  @Test
-  public void verify() {
-    // JWT Subject : 123456789
-    for (Pair<Pair<Signer, Verifier>, String> algorithm : algorithms) {
+  @Test(dataProvider = "verifiers")
+  public void verify(Verifier verifier, String token) {
+    // Use case: A token signed by each algorithm family decodes with the matching verifier and yields its claims.
+    JWT jwt = new JWTDecoder().decode(token, VerifierResolver.of(verifier));
+    assertEquals(jwt.subject(), "123456789");
+  }
 
-      // Implicit call to verifier.verify and get a JWT back
-      try {
-        JWT jwt = new JWTDecoder().decode(algorithm.second(), VerifierResolver.of(algorithm.first().second()));
-        assertNotNull(jwt);
-        assertEquals(jwt.subject(), "123456789");
-      } catch (Exception e) {
-        fail("Failed to validate signature.", e);
-      }
-    }
+  /** A verifier for each algorithm family, and a token signed with the matching key. */
+  @DataProvider(name = "verifiers")
+  public Object[][] verifiers() throws IOException {
+    String hmacSecret = "super-secret-key-that-is-at-least-32-bytes-long!!";
+    JWT jwt = JWT.builder().subject("123456789").build();
+    JWTEncoder encoder = new JWTEncoder();
+
+    String rsaPrivateKey = read("rsa_private_key_4096.pem");
+    String rsaPublicKey = read("rsa_public_key_4096.pem");
+    String ecPrivateKey = read("ec_private_key_p_256.pem");
+    String ecPublicKey = read("ec_public_key_p_256.pem");
+    String ed25519PrivateKey = read("ed_dsa_ed25519_private_key.pem");
+
+    return new Object[][]{
+        {HMACVerifier.newVerifier(Algorithm.HS256, hmacSecret), encoder.encode(jwt, HMACSigner.newSHA256Signer(hmacSecret))},
+        {RSAVerifier.newVerifier(Algorithm.RS256, rsaPublicKey), encoder.encode(jwt, RSASigner.newSHA256Signer(rsaPrivateKey))},
+        {RSAPSSVerifier.newVerifier(Algorithm.PS256, rsaPublicKey), encoder.encode(jwt, RSAPSSSigner.newSHA256Signer(rsaPrivateKey))},
+        {ECVerifier.newVerifier(ecPublicKey), encoder.encode(jwt, ECSigner.newSHA256Signer(ecPrivateKey))},
+        {EdDSAVerifier.newVerifier(Paths.get("src/test/resources/ed_dsa_ed25519_public_key.pem")), encoder.encode(jwt, EdDSASigner.newSigner(ed25519PrivateKey))}
+    };
   }
 }

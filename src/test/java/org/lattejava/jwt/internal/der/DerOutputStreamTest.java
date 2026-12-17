@@ -16,8 +16,7 @@
 
 package org.lattejava.jwt.internal.der;
 
-import java.nio.*;
-import java.nio.charset.*;
+import java.util.*;
 
 import org.testng.annotations.*;
 
@@ -27,47 +26,53 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class DerOutputStreamTest {
-  @Test
-  public void long_binaryString() throws Exception {
-    // Test each threshold to get 1, 2, 3, and 4 byte lengths
-    for (int length : new int[]{127, 255, 65_535, 16_777_215, 167_77_217}) {
-      String input = new String(new char[length]).replace('\0', '$');
-      byte[] bytes = input.getBytes(StandardCharsets.UTF_8);
-      DerValue value = new DerValue(Tag.BitString, bytes);
+  @DataProvider(name = "lengths")
+  public Object[][] lengths() {
+    return new Object[][]{
+        // Short form, a single length byte.
+        {0, new int[]{0x00}},
+        {127, new int[]{0x7F}},
+        // Long form with one length byte to follow.
+        {128, new int[]{0x81, 0x80}},
+        {255, new int[]{0x81, 0xFF}},
+        // Long form with two length bytes to follow.
+        {256, new int[]{0x82, 0x01, 0x00}},
+        {65_535, new int[]{0x82, 0xFF, 0xFF}},
+        // Long form with three length bytes to follow.
+        {65_536, new int[]{0x83, 0x01, 0x00, 0x00}},
+        {16_777_215, new int[]{0x83, 0xFF, 0xFF, 0xFF}},
+        // Long form with four length bytes to follow.
+        {16_777_216, new int[]{0x84, 0x01, 0x00, 0x00, 0x00}},
+        {16_777_217, new int[]{0x84, 0x01, 0x00, 0x00, 0x01}}
+    };
+  }
 
-      DerOutputStream os = new DerOutputStream();
-      os.writeValue(value);
-      byte[] output = os.toByteArray();
+  @Test(dataProvider = "lengths")
+  public void long_binaryString(int length, int[] expectedLengthBytes) throws Exception {
+    // Use case: A value is written as its tag, the shortest length encoding that holds its size, and its bytes
+    // unchanged, on either side of each point where the length encoding grows.
+    byte[] bytes = new byte[length];
+    Arrays.fill(bytes, (byte) '$');
 
-      assertNotNull(output);
-      if (length < 128) {
-        // 1 byte used for size
-        assertEquals(output.length, length + 2);
-        assertEquals(output[1], bytes.length, "For length length [" + length + "]");
-      } else if (length < 256) {
-        // 1 additional byte used for size
-        assertEquals(output.length, length + 3);
-        assertEquals(ByteBuffer.wrap(new byte[]{0, output[2]}).getShort(), bytes.length, "For length length [" + length + "]");
-      } else if (length < 65_536) {
-        // 2 additional bytes used for size
-        assertEquals(output.length, length + 4);
-        assertEquals(ByteBuffer.wrap(new byte[]{0, 0, output[2], output[3]}).getInt(), bytes.length, "For length length [" + length + "]");
-      } else if (length < 16_777_216) {
-        // 3 additional bytes used for size
-        assertEquals(output.length, length + 5);
-        assertEquals(ByteBuffer.wrap(new byte[]{0, output[2], output[3], output[4]}).getInt(), bytes.length, "For length length [" + length + "]");
-      } else {
-        // 4 additional bytes used for size
-        assertEquals(output.length, length + 6);
-        assertEquals(ByteBuffer.wrap(new byte[]{output[2], output[3], output[4], output[5]}).getInt(), bytes.length, "For length length [" + length + "]");
-      }
+    DerOutputStream os = new DerOutputStream();
+    os.writeValue(new DerValue(Tag.BitString, bytes));
+    byte[] output = os.toByteArray();
+
+    // The tag, then the length bytes.
+    assertEquals(output.length, 1 + expectedLengthBytes.length + length);
+    assertEquals(output[0], (byte) Tag.BitString);
+    for (int i = 0; i < expectedLengthBytes.length; i++) {
+      assertEquals(output[1 + i], (byte) expectedLengthBytes[i], "Length byte [" + i + "] for length [" + length + "]");
     }
+
+    // The value follows unchanged.
+    assertTrue(Arrays.equals(output, 1 + expectedLengthBytes.length, output.length, bytes, 0, bytes.length));
   }
 
   @Test
   public void writeValue_rawBytes() throws Exception {
-    // Use case: writeValue(byte[]) injects raw, already-DER-encoded bytes verbatim.
-    byte[] raw = new byte[]{0x02, 0x01, 0x05}; // INTEGER 5
+    // Use case: Bytes that are already DER encoded are written as they are, with no tag or length added.
+    byte[] raw = new byte[]{0x02, 0x01, 0x05};
     DerOutputStream os = new DerOutputStream();
     os.writeValue(raw);
     assertEquals(os.toByteArray(), raw);
@@ -75,7 +80,7 @@ public class DerOutputStreamTest {
 
   @Test
   public void writeValue_zeroLength() throws Exception {
-    // Use case: zero-length value (NULL) writes as [tag, 0x00] with no body.
+    // Use case: A value with no content is written as its tag and a zero length.
     DerOutputStream os = new DerOutputStream();
     os.writeValue(DerValue.newNull());
     assertEquals(os.toByteArray(), new byte[]{0x05, 0x00});
