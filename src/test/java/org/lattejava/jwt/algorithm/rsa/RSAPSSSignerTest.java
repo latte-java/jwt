@@ -16,6 +16,8 @@
 
 package org.lattejava.jwt.algorithm.rsa;
 
+import java.security.PrivateKey;
+
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.pem.*;
 import org.testng.annotations.*;
@@ -26,61 +28,58 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class RSAPSSSignerTest extends BaseJWTTest {
-  @Test
-  public void test_invalidKey() {
-    // EC private key cannot be used for an RSA-PSS signer
-    try {
-      RSAPSSSigner.newSHA256Signer(readFile("ec_private_key_p_256.pem"));
-      fail("Expected exception.");
-    } catch (InvalidKeyTypeException e) {
-      assertTrue(e.getMessage().startsWith("Expected private key of type [RSAPrivateKey] but found ["));
-    }
-
-    try {
-      RSAPSSSigner.newSHA256Signer(PEM.decode(readFile("ec_private_key_p_256.pem")).privateKey);
-      fail("Expected exception.");
-    } catch (InvalidKeyTypeException e) {
-      assertTrue(e.getMessage().startsWith("Expected private key of type [RSAPrivateKey] but found ["));
-    }
+  /** Private key files, both plain RSA keys and keys restricted to RSASSA-PSS. */
+  @DataProvider(name = "privateKeys")
+  public Object[][] privateKeys() {
+    return new Object[][]{
+        {"rsa_private_key_2048.pem"},
+        {"rsa_private_key_2048_with_meta.pem"},
+        {"rsa_private_key_3072.pem"},
+        {"rsa_private_key_4096.pem"},
+        {"rsa_pss_private_key_2048.pem"},
+        {"rsa_pss_private_key_3072.pem"},
+        {"rsa_pss_private_key_4096.pem"}
+    };
   }
 
   @Test
-  public void test_private_pem_parsing() {
-    // No kid
-    assertNotNull(RSAPSSSigner.newSHA256Signer(readFile("rsa_private_key_2048.pem")));
-    assertNotNull(RSAPSSSigner.newSHA256Signer(readFile("rsa_private_key_2048_with_meta.pem")));
-    assertNotNull(RSAPSSSigner.newSHA256Signer(readFile("rsa_private_key_3072.pem")));
-    assertNotNull(RSAPSSSigner.newSHA256Signer(readFile("rsa_private_key_4096.pem")));
+  public void test_invalidKey() {
+    // Use case: A private key from another key family is rejected, given as PEM or as a key object, with a message
+    // naming the expected and actual key types.
+    PrivateKey ec = PEM.decode(readFile("ec_private_key_p_256.pem")).privateKey;
+    String message = "Expected private key of type [RSAPrivateKey] but found [" + ec.getClass().getSimpleName() + "]";
 
-    assertNotNull(RSAPSSSigner.newSHA384Signer(readFile("rsa_private_key_2048.pem")));
-    assertNotNull(RSAPSSSigner.newSHA384Signer(readFile("rsa_private_key_2048_with_meta.pem")));
-    assertNotNull(RSAPSSSigner.newSHA384Signer(readFile("rsa_private_key_3072.pem")));
-    assertNotNull(RSAPSSSigner.newSHA384Signer(readFile("rsa_private_key_4096.pem")));
+    InvalidKeyTypeException pem = expectThrows(InvalidKeyTypeException.class,
+        () -> RSAPSSSigner.newSHA256Signer(readFile("ec_private_key_p_256.pem")));
+    assertEquals(pem.getMessage(), message);
 
-    assertNotNull(RSAPSSSigner.newSHA512Signer(readFile("rsa_private_key_2048.pem")));
-    assertNotNull(RSAPSSSigner.newSHA512Signer(readFile("rsa_private_key_2048_with_meta.pem")));
-    assertNotNull(RSAPSSSigner.newSHA512Signer(readFile("rsa_private_key_3072.pem")));
-    assertNotNull(RSAPSSSigner.newSHA512Signer(readFile("rsa_private_key_4096.pem")));
+    InvalidKeyTypeException key = expectThrows(InvalidKeyTypeException.class, () -> RSAPSSSigner.newSHA256Signer(ec));
+    assertEquals(key.getMessage(), message);
+  }
 
-    // RSA PSS keys
-    assertNotNull(RSAPSSSigner.newSHA256Signer(readFile("rsa_pss_private_key_2048.pem")));
-    assertNotNull(RSAPSSSigner.newSHA384Signer(readFile("rsa_pss_private_key_3072.pem")));
-    assertNotNull(RSAPSSSigner.newSHA512Signer(readFile("rsa_pss_private_key_4096.pem")));
+  @Test(dataProvider = "privateKeys")
+  public void test_private_pem_parsing(String fileName) {
+    // Use case: A private key in PEM builds a signer for each hash size, bound to the matching algorithm and carrying
+    // the key ID it was given or none.
+    String pem = readFile(fileName);
 
-    // With kid
-    assertEquals(RSAPSSSigner.newSHA256Signer(readFile("rsa_private_key_2048.pem"), "abc").kid(), "abc");
-    assertEquals(RSAPSSSigner.newSHA256Signer(readFile("rsa_private_key_2048_with_meta.pem"), "abc").kid(), "abc");
-    assertEquals(RSAPSSSigner.newSHA256Signer(readFile("rsa_private_key_3072.pem"), "abc").kid(), "abc");
-    assertEquals(RSAPSSSigner.newSHA256Signer(readFile("rsa_private_key_4096.pem"), "abc").kid(), "abc");
+    // Build without a key ID.
+    assertEquals(RSAPSSSigner.newSHA256Signer(pem).algorithm(), Algorithm.PS256);
+    assertEquals(RSAPSSSigner.newSHA384Signer(pem).algorithm(), Algorithm.PS384);
+    assertEquals(RSAPSSSigner.newSHA512Signer(pem).algorithm(), Algorithm.PS512);
+    assertNull(RSAPSSSigner.newSHA256Signer(pem).kid());
 
-    assertEquals(RSAPSSSigner.newSHA384Signer(readFile("rsa_private_key_2048.pem"), "abc").kid(), "abc");
-    assertEquals(RSAPSSSigner.newSHA384Signer(readFile("rsa_private_key_2048_with_meta.pem"), "abc").kid(), "abc");
-    assertEquals(RSAPSSSigner.newSHA384Signer(readFile("rsa_private_key_3072.pem"), "abc").kid(), "abc");
-    assertEquals(RSAPSSSigner.newSHA384Signer(readFile("rsa_private_key_4096.pem"), "abc").kid(), "abc");
+    // Build with a key ID.
+    assertEquals(RSAPSSSigner.newSHA256Signer(pem, "abc").kid(), "abc");
+    assertEquals(RSAPSSSigner.newSHA384Signer(pem, "abc").kid(), "abc");
+    assertEquals(RSAPSSSigner.newSHA512Signer(pem, "abc").kid(), "abc");
+  }
 
-    assertEquals(RSAPSSSigner.newSHA512Signer(readFile("rsa_private_key_2048.pem"), "abc").kid(), "abc");
-    assertEquals(RSAPSSSigner.newSHA512Signer(readFile("rsa_private_key_2048_with_meta.pem"), "abc").kid(), "abc");
-    assertEquals(RSAPSSSigner.newSHA512Signer(readFile("rsa_private_key_3072.pem"), "abc").kid(), "abc");
-    assertEquals(RSAPSSSigner.newSHA512Signer(readFile("rsa_private_key_4096.pem"), "abc").kid(), "abc");
+  @Test
+  public void test_rsa_1024_pem() {
+    // Use case: A private key below the minimum modulus size is rejected with a message stating its length.
+    InvalidKeyLengthException e = expectThrows(InvalidKeyLengthException.class,
+        () -> RSAPSSSigner.newSHA256Signer(readFile("rsa_private_key_1024.pem")));
+    assertEquals(e.getMessage(), "Key length [1024] bits is less than required 2048 bits");
   }
 }

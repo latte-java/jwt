@@ -32,15 +32,15 @@ public class X509FingerprintTest extends BaseJWTTest {
 
   @Test
   public void encodingConversion() {
-    // Use case: a configuration file or log line carries a hex SHA-1
-    // fingerprint and you need the JOSE x5t form to put in a header.
+    // Use case: A hex fingerprint converts to the Base64URL thumbprint of the same digest and back, for both digest
+    // sizes.
+    // Convert a hex fingerprint to a thumbprint.
     assertEquals(X509.fingerprintToThumbprint("BC34F6D776BF005E5E45D12529995AF7EF5DA5CF"),
         "vDT213a_AF5eRdElKZla9-9dpc8");
     assertEquals(X509.fingerprintToThumbprint("B4814D2DF3D8635E2C3340CB4E9E93F81677C8F68F50F29CF079E1E9EBD74DE3"),
         "tIFNLfPYY14sM0DLTp6T-BZ3yPaPUPKc8Hnh6evXTeM");
 
-    // Use case: reverse direction -- received an x5t value, want to display
-    // it as a hex fingerprint to a human.
+    // Convert a thumbprint to a hex fingerprint.
     assertEquals(X509.thumbprintToFingerprint("vDT213a_AF5eRdElKZla9-9dpc8"),
         "BC34F6D776BF005E5E45D12529995AF7EF5DA5CF");
     assertEquals(X509.thumbprintToFingerprint("tIFNLfPYY14sM0DLTp6T-BZ3yPaPUPKc8Hnh6evXTeM"),
@@ -49,10 +49,10 @@ public class X509FingerprintTest extends BaseJWTTest {
 
   @Test
   public void fingerprint_byteInput() {
+    // Use case: The encoded bytes of a certificate produce its uppercase hex fingerprint for both digests, without
+    // parsing the certificate.
     byte[] der = Base64.getDecoder().decode(BASE64_DER.getBytes(StandardCharsets.UTF_8));
 
-    // Use case: caller has raw DER bytes (e.g., already decoded from a JWKS
-    // x5c element) and wants the fingerprint without re-parsing the cert.
     assertEquals(X509.fingerprintSHA256(der),
         "B4814D2DF3D8635E2C3340CB4E9E93F81677C8F68F50F29CF079E1E9EBD74DE3");
     assertEquals(X509.fingerprintSHA1(der),
@@ -61,30 +61,29 @@ public class X509FingerprintTest extends BaseJWTTest {
 
   @Test
   public void fingerprint_certInput() throws Exception {
+    // Use case: A parsed certificate produces the same uppercase hex fingerprint as other tools report, for both
+    // digests.
     X509Certificate cert = parseCert(BASE64_DER);
 
-    // Use case: get the modern (SHA-256) hex fingerprint of a cert, like
-    // what `openssl x509 -fingerprint -sha256` shows.
     assertEquals(X509.fingerprintSHA256(cert),
         "B4814D2DF3D8635E2C3340CB4E9E93F81677C8F68F50F29CF079E1E9EBD74DE3");
-
-    // Use case: get the legacy (SHA-1) hex fingerprint, equivalent to what
-    // older Windows cert dialogs and `openssl x509 -fingerprint -sha1` show.
     assertEquals(X509.fingerprintSHA1(cert),
         "BC34F6D776BF005E5E45D12529995AF7EF5DA5CF");
   }
 
   @Test
   public void thumbprint_certAndByteInput() throws Exception {
+    // Use case: A parsed certificate and its encoded bytes produce the same unpadded Base64URL thumbprint, for both
+    // digests.
     X509Certificate cert = parseCert(BASE64_DER);
     byte[] der = Base64.getDecoder().decode(BASE64_DER.getBytes(StandardCharsets.UTF_8));
 
-    // Use case: produce the JWS-header `x5t#S256` (SHA-256, base64URL-no-pad).
+    // The thumbprint a header carries for the larger digest.
     String expectedS256 = "tIFNLfPYY14sM0DLTp6T-BZ3yPaPUPKc8Hnh6evXTeM";
     assertEquals(X509.thumbprintSHA256(cert), expectedS256);
     assertEquals(X509.thumbprintSHA256(der), expectedS256);
 
-    // Use case: produce the legacy JWS-header `x5t` (SHA-1, base64URL-no-pad).
+    // The thumbprint a header carries for the legacy digest.
     String expectedS1 = "vDT213a_AF5eRdElKZla9-9dpc8";
     assertEquals(X509.thumbprintSHA1(cert), expectedS1);
     assertEquals(X509.thumbprintSHA1(der), expectedS1);

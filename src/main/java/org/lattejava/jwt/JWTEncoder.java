@@ -81,7 +81,8 @@ public class JWTEncoder {
     Objects.requireNonNull(signer, "signer");
 
     // Step 1: build header. Pre-populate alg from signer.algorithm() and kid from signer.kid().
-    Header.Builder builder = Header.builder().alg(signer.algorithm()).kid(signer.kid());
+    Algorithm algorithm = Objects.requireNonNull(signer.algorithm(), "signer.algorithm()");
+    Header.Builder builder = Header.builder().alg(algorithm).kid(signer.kid());
 
     if (customizer != null) {
       // The HeaderCustomizer view intentionally lacks .alg() -- the type system
@@ -93,9 +94,9 @@ public class JWTEncoder {
 
     // Defense-in-depth: even if a custom Header.Builder mutation slipped through,
     // the encoded header MUST advertise the signer's algorithm.
-    if (header.alg() == null || !header.alg().name().equals(signer.algorithm().name())) {
+    if (header.alg() == null || !header.alg().name().equals(algorithm.name())) {
       throw new IllegalStateException(
-          "Encoder invariant violated: expected header.alg [" + signer.algorithm().name()
+          "Encoder invariant violated: expected header.alg [" + algorithm.name()
               + "] but found [" + (header.alg() == null ? "null" : header.alg().name()) + "]");
     }
 

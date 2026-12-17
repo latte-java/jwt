@@ -16,8 +16,10 @@
 
 package org.lattejava.jwt.pem;
 
+import java.io.*;
 import java.math.*;
 import java.nio.file.*;
+import java.security.InvalidParameterException;
 import java.security.KeyPair;
 import java.security.interfaces.*;
 import java.security.cert.*;
@@ -37,31 +39,37 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class PEMDecoderTest {
-  @Test
-  public void certificates() throws Exception {
-    List<String> files = Arrays.asList(
-        "rsa_certificate_1024.pem",
-        "rsa_certificate_2048.pem"
-    );
+  private static String read(String file) throws Exception {
+    return new String(Files.readAllBytes(Paths.get("src/test/resources/" + file)));
+  }
 
-    for (String f : files) {
-      String message = "For file [" + f + "]";
-      String encodedPEM = new String(Files.readAllBytes(Paths.get("src/test/resources/" + f)));
-      assertTrue(encodedPEM.contains(PEM.X509_CERTIFICATE_PREFIX), message);
+  @DataProvider(name = "certificateFiles")
+  public Object[][] certificateFiles() {
+    return new Object[][]{
+        {"rsa_certificate_1024.pem"},
+        {"rsa_certificate_2048.pem"}
+    };
+  }
 
-      PEM pem = PEM.decode(encodedPEM);
-      assertNull(pem.privateKey, message);
-      assertNotNull(pem.certificate, message);
-      assertNotNull(pem.publicKey, message);
-      assertEquals(pem.publicKey.getFormat(), "X.509", message);
-      assertEquals(pem.certificate.getType(), "X.509", message);
-    }
+  @Test(dataProvider = "certificateFiles")
+  public void certificates(String file) throws Exception {
+    // Use case: A certificate PEM decodes to the certificate and its public key, with no private key.
+    String encodedPEM = read(file);
+    assertTrue(encodedPEM.contains(PEM.X509_CERTIFICATE_PREFIX));
+
+    PEM pem = PEM.decode(encodedPEM);
+    assertNull(pem.privateKey);
+    assertNotNull(pem.certificate);
+    assertNotNull(pem.publicKey);
+    assertEquals(pem.publicKey.getFormat(), "X.509");
+    assertEquals(pem.certificate.getType(), "X.509");
   }
 
   @Test
   public void decodeTBSCertificateFields_roundTrip() throws Exception {
-    // Use case: decodeTBSCertificateFields parses serial / validity / issuer / subject from a
-    // DER-encoded cert without going through CertificateFactory.
+    // Use case: The serial number, validity window, issuer and subject are read straight from a certificate's DER
+    // encoding and match the values the certificate was built with.
+    // Build a certificate with known fields.
     KeyPair kp = X509BuilderTest.generateKeyPair(Algorithm.RS256);
     Instant notBefore = Instant.parse("2024-06-01T12:00:00Z");
     Instant notAfter = notBefore.plus(180, ChronoUnit.DAYS);
@@ -75,23 +83,26 @@ public class PEMDecoderTest {
                                .signatureAlgorithm(Algorithm.RS256)
                                .build();
 
+    // Read the fields back from its encoding.
     PEMDecoder.TBSFields tbs = new PEMDecoder().decodeTBSCertificateFields(cert.getEncoded());
     assertEquals(tbs.serialNumber(), BigInteger.valueOf(424242));
     assertEquals(tbs.notBefore(), notBefore);
     assertEquals(tbs.notAfter(), notAfter);
-    assertNotNull(tbs.issuerDer());
-    assertNotNull(tbs.subjectDer());
-    // Issuer and subject DERs differ because the CN strings differ.
-    assertTrue(tbs.issuerDer().length > 0);
-    assertTrue(tbs.subjectDer().length > 0);
+    assertEquals(tbs.issuerDer(), cert.getIssuerX500Principal().getEncoded());
+    assertEquals(tbs.subjectDer(), cert.getSubjectX500Principal().getEncoded());
   }
 
   @Test
   public void inputs() throws Exception {
-    // Ensure there are no explosions, loading the PEM from a Path, bytes and a String
-    assertNotNull(PEM.decode(Paths.get("src/test/resources/ec_public_key_p_256.pem")));
-    assertNotNull(PEM.decode(Files.readAllBytes(Paths.get("src/test/resources/ec_public_key_p_256.pem"))));
-    assertNotNull(PEM.decode(new String(Files.readAllBytes(Paths.get("src/test/resources/ec_public_key_p_256.pem")))));
+    // Use case: The same PEM decodes to the same public key whether it is given as a path, as bytes or as a string.
+    Path path = Paths.get("src/test/resources/ec_public_key_p_256.pem");
+    PEM fromPath = PEM.decode(path);
+    PEM fromBytes = PEM.decode(Files.readAllBytes(path));
+    PEM fromString = PEM.decode(new String(Files.readAllBytes(path)));
+
+    assertNotNull(fromPath.publicKey);
+    assertEquals(fromBytes.publicKey, fromPath.publicKey);
+    assertEquals(fromString.publicKey, fromPath.publicKey);
   }
 
   @DataProvider(name = "malformed")
@@ -141,30 +152,71 @@ public class PEMDecoderTest {
   }
 
   @Test
-  public void private_ec() throws Exception {
-    // not encapsulated in PKCS#8, the PEM decoder should do this for us.
-    List<String> filesIncludingPublicKey = Arrays.asList(
-        "ec_private_prime256v1_p_256_openssl.pem",
-        "ec_private_secp384r1_p_384_openssl.pem",
-        "ec_private_secp521r1_p_512_openssl.pem");
+  public void missing_file_is_rejected() {
+    // Use case: A path that cannot be read fails with an error naming the path as given and the I/O failure as its
+    // cause.
+    Path path = Paths.get("src/test/resources/does_not_exist.pem");
 
-    for (String f : filesIncludingPublicKey) {
-      String message = "For file [" + f + "]";
-      String encodedPEM = new String(Files.readAllBytes(Paths.get("src/test/resources/" + f)));
-      assertTrue(encodedPEM.contains(PEM.EC_PRIVATE_KEY_PREFIX), message);
+    PEMDecoderException e = expectThrows(PEMDecoderException.class, () -> PEM.decode(path));
+    assertEquals(e.getMessage(), "Unable to read file from path [src/test/resources/does_not_exist.pem]");
+    assertTrue(e.getCause() instanceof IOException);
+  }
 
-      PEM pem = PEM.decode(encodedPEM);
-      assertNotNull(pem.privateKey, message);
-      assertEquals(pem.privateKey.getFormat(), "PKCS#8", message);
-      assertNotNull(pem.publicKey, message);
-      assertEquals(pem.publicKey.getFormat(), "X.509", message);
-    }
+  @DataProvider(name = "pkcs1PrivateKeyFiles")
+  public Object[][] pkcs1PrivateKeyFiles() {
+    return new Object[][]{
+        {"rsa_private_key_2048.pem"},
+        {"rsa_private_key_2048_pkcs_1.pem"},
+        {"rsa_private_key_4096_pkcs_1.pem"},
+        {"rsa_private_key_2048_pkcs_1_control.pem"},
+        {"rsa_private_key_2048_with_meta.pem"},
+        {"rsa_private_key_4096.pem"},
+        {"rsa_private_key_2048_RS256_control.pem"}
+    };
+  }
+
+  @DataProvider(name = "pkcs8PrivateKeyFilesWithPublicKey")
+  public Object[][] pkcs8PrivateKeyFilesWithPublicKey() {
+    return new Object[][]{
+        {"ec_private_key_control.pem"},
+        {"ec_private_prime256v1_p_256_openssl_pkcs8.pem"},
+        {"ec_private_secp384r1_p_384_openssl_pkcs8.pem"},
+        {"ec_private_secp521r1_p_512_openssl_pkcs8.pem"},
+        {"rsa_private_key_2048_pkcs_8_control.pem"},
+        {"rsa_private_key_3072.pem"},
+        {"rsa_pss_private_key_2048.pem"},
+        {"rsa_pss_private_key_3072.pem"},
+        {"rsa_pss_private_key_4096.pem"}
+    };
+  }
+
+  @DataProvider(name = "pkcs8PrivateKeyFilesWithoutPublicKey")
+  public Object[][] pkcs8PrivateKeyFilesWithoutPublicKey() {
+    return new Object[][]{
+        {"ec_private_key_p_256.pem"},
+        {"ec_private_key_p_384.pem"},
+        {"ec_private_key_p_521.pem"}
+    };
+  }
+
+  @Test(dataProvider = "sec1PrivateKeyFiles")
+  public void private_ec(String file) throws Exception {
+    // Use case: An EC private key that is not wrapped in PKCS#8 decodes to a PKCS#8 private key and the public key
+    // it carries.
+    String encodedPEM = read(file);
+    assertTrue(encodedPEM.contains(PEM.EC_PRIVATE_KEY_PREFIX));
+
+    PEM pem = PEM.decode(encodedPEM);
+    assertNotNull(pem.privateKey);
+    assertEquals(pem.privateKey.getFormat(), "PKCS#8");
+    assertNotNull(pem.publicKey);
+    assertEquals(pem.publicKey.getFormat(), "X.509");
   }
 
   @Test
   public void private_ec_withoutPublicKey() throws Exception {
-    // Use case: the [1] publicKey field of an RFC 5915 EC private key is optional; without it the PEM holds only the
-    // private key
+    // Use case: An EC private key that leaves out its optional public key decodes to the private key alone.
+    // Rebuild a key file without its public key field.
     PEM full = PEM.decode(Paths.get("src/test/resources/ec_private_prime256v1_p_256_openssl.pem"));
     byte[] encoded = Base64.getMimeDecoder().decode(Files.readString(Paths.get("src/test/resources/ec_private_prime256v1_p_256_openssl.pem"))
                                                          .replaceAll("-----[A-Z ]+-----", ""));
@@ -179,78 +231,48 @@ public class PEMDecoderTest {
     assertNull(pem.publicKey);
   }
 
-  @Test
-  public void private_pkcs_8() throws Exception {
-    List<String> filesIncludingPublicKey = Arrays.asList(
-        "ec_private_key_control.pem",
-        "ec_private_prime256v1_p_256_openssl_pkcs8.pem",
-        "ec_private_secp384r1_p_384_openssl_pkcs8.pem",
-        "ec_private_secp521r1_p_512_openssl_pkcs8.pem",
-        "rsa_private_key_2048_pkcs_8_control.pem",
-        "rsa_private_key_3072.pem",
-        "rsa_pss_private_key_2048.pem",
-        "rsa_pss_private_key_3072.pem",
-        "rsa_pss_private_key_4096.pem"
-    );
+  @Test(dataProvider = "pkcs8PrivateKeyFilesWithPublicKey")
+  public void private_pkcs_8(String file) throws Exception {
+    // Use case: A PKCS#8 private key that carries its public key decodes to both keys.
+    String encodedPEM = read(file);
+    assertTrue(encodedPEM.contains(PEM.PKCS_8_PRIVATE_KEY_PREFIX));
 
-    for (String f : filesIncludingPublicKey) {
-      String message = "For file [" + f + "]";
-      String encodedPEM = new String(Files.readAllBytes(Paths.get("src/test/resources/" + f)));
-      assertTrue(encodedPEM.contains(PEM.PKCS_8_PRIVATE_KEY_PREFIX), message);
-
-      PEM pem = PEM.decode(encodedPEM);
-      assertNotNull(pem.privateKey, message);
-      assertEquals(pem.privateKey.getFormat(), "PKCS#8", message);
-      assertNotNull(pem.publicKey, message);
-      assertEquals(pem.publicKey.getFormat(), "X.509", message);
-    }
-
-    // These keys do not contain a public key
-    List<String> filesDoNotIncludePublicKey = Arrays.asList(
-        "ec_private_key_p_256.pem",
-        "ec_private_key_p_384.pem",
-        "ec_private_key_p_521.pem");
-
-    for (String f : filesDoNotIncludePublicKey) {
-      String message = "For file [" + f + "]";
-      String encodedPEM = new String(Files.readAllBytes(Paths.get("src/test/resources/" + f)));
-      assertTrue(encodedPEM.contains(PEM.PKCS_8_PRIVATE_KEY_PREFIX), message);
-
-      PEM pem = PEM.decode(encodedPEM);
-      assertNotNull(pem.privateKey, message);
-      assertNull(pem.publicKey, message);
-    }
+    PEM pem = PEM.decode(encodedPEM);
+    assertNotNull(pem.privateKey);
+    assertEquals(pem.privateKey.getFormat(), "PKCS#8");
+    assertNotNull(pem.publicKey);
+    assertEquals(pem.publicKey.getFormat(), "X.509");
   }
 
-  @Test
-  public void private_rsa_pkcs_1() throws Exception {
-    List<String> files = Arrays.asList(
-        "rsa_private_key_2048.pem",
-        "rsa_private_key_2048_pkcs_1.pem",
-        "rsa_private_key_4096_pkcs_1.pem",
-        "rsa_private_key_2048_pkcs_1_control.pem",
-        "rsa_private_key_2048_with_meta.pem",
-        "rsa_private_key_4096.pem",
-        "rsa_private_key_2048_RS256_control.pem");
+  @Test(dataProvider = "pkcs8PrivateKeyFilesWithoutPublicKey")
+  public void private_pkcs_8_without_public_key(String file) throws Exception {
+    // Use case: A PKCS#8 EC private key that does not carry its public key decodes to the private key alone.
+    String encodedPEM = read(file);
+    assertTrue(encodedPEM.contains(PEM.PKCS_8_PRIVATE_KEY_PREFIX));
 
-    for (String f : files) {
-      String message = "For file [" + f + "]";
-      String encodedPEM = new String(Files.readAllBytes(Paths.get("src/test/resources/" + f)));
-      assertTrue(encodedPEM.contains(PEM.PKCS_1_PRIVATE_KEY_PREFIX), message);
+    PEM pem = PEM.decode(encodedPEM);
+    assertNotNull(pem.privateKey);
+    assertNull(pem.publicKey);
+  }
 
-      PEM pem = PEM.decode(encodedPEM);
-      assertNotNull(pem.privateKey, message);
-      // The result will always be in a PKCS#8 format even when the input is PKCS#1
-      assertEquals(pem.privateKey.getFormat(), "PKCS#8", message);
-      assertNotNull(pem.publicKey, message);
-      assertEquals(pem.publicKey.getFormat(), "X.509", message);
-    }
+  @Test(dataProvider = "pkcs1PrivateKeyFiles")
+  public void private_rsa_pkcs_1(String file) throws Exception {
+    // Use case: A PKCS#1 RSA private key decodes to a private key in PKCS#8 format and the public key derived from
+    // it.
+    String encodedPEM = read(file);
+    assertTrue(encodedPEM.contains(PEM.PKCS_1_PRIVATE_KEY_PREFIX));
+
+    PEM pem = PEM.decode(encodedPEM);
+    assertNotNull(pem.privateKey);
+    assertEquals(pem.privateKey.getFormat(), "PKCS#8");
+    assertNotNull(pem.publicKey);
+    assertEquals(pem.publicKey.getFormat(), "X.509");
   }
 
   @Test
   public void public_pkcs_1_nonMinimalModulus() throws Exception {
-    // Use case: a PKCS#1 public key whose modulus has one more leading 0x00 than its sign needs loads as the same key.
-    // The JDK and OpenSSL load this encoding too.
+    // Use case: A PKCS#1 public key whose modulus carries a redundant leading zero byte decodes to the same key, as
+    // it does in the JDK and OpenSSL.
     RSAPublicKey expected = (RSAPublicKey) PEM.decode(Paths.get("src/test/resources/rsa_public_key_2048.pem")).publicKey;
     byte[] modulus = expected.getModulus().toByteArray();
     byte[] paddedModulus = new byte[modulus.length + 1];
@@ -265,25 +287,57 @@ public class PEMDecoderTest {
   }
 
   @Test
-  public void public_x509() throws Exception {
-    List<String> files = Arrays.asList(
-        "ec_public_key_p_256.pem",
-        "ec_public_key_p_256_control.pem",
-        "rsa_public_key_2048_x509.pem",
-        "rsa_public_key_4096_x509.pem",
-        "rsa_public_key_2048_x509_control.pem",
-        "rsa_public_key_2048_RS256_control.pem");
+  public void public_rsa_pkcs_1() throws Exception {
+    // Use case: A PKCS#1 RSA public key decodes to a public key in X.509 format, with no private key.
+    String encodedPEM = read("rsa_public_key_2048.pem");
+    assertTrue(encodedPEM.contains(PEM.PKCS_1_PUBLIC_KEY_PREFIX));
 
-    for (String f : files) {
-      String message = "For file [" + f + "]";
-      String encodedPEM = new String(Files.readAllBytes(Paths.get("src/test/resources/" + f)));
-      assertTrue(encodedPEM.contains(PEM.X509_PUBLIC_KEY_PREFIX), message);
+    PEM pem = PEM.decode(encodedPEM);
+    assertNull(pem.privateKey);
+    assertNotNull(pem.publicKey);
+    assertEquals(pem.publicKey.getFormat(), "X.509");
+    assertEquals(pem.publicKey.getAlgorithm(), "RSA");
+  }
 
-      PEM pem = PEM.decode(encodedPEM);
-      assertNull(pem.privateKey, message);
-      assertNotNull(pem.publicKey, message);
-      assertEquals(pem.publicKey.getFormat(), "X.509", message);
-    }
+  @Test(dataProvider = "x509PublicKeyFiles")
+  public void public_x509(String file) throws Exception {
+    // Use case: An X.509 public key PEM decodes to the public key, with no private key.
+    String encodedPEM = read(file);
+    assertTrue(encodedPEM.contains(PEM.X509_PUBLIC_KEY_PREFIX));
+
+    PEM pem = PEM.decode(encodedPEM);
+    assertNull(pem.privateKey);
+    assertNotNull(pem.publicKey);
+    assertEquals(pem.publicKey.getFormat(), "X.509");
+  }
+
+  @DataProvider(name = "sec1PrivateKeyFiles")
+  public Object[][] sec1PrivateKeyFiles() {
+    return new Object[][]{
+        {"ec_private_prime256v1_p_256_openssl.pem"},
+        {"ec_private_secp384r1_p_384_openssl.pem"},
+        {"ec_private_secp521r1_p_512_openssl.pem"}
+    };
+  }
+
+  @Test
+  public void unrecognized_format_is_rejected() {
+    // Use case: Text that carries none of the supported PEM markers is rejected, with the reason as the cause.
+    PEMDecoderException e = expectThrows(PEMDecoderException.class, () -> PEM.decode("not a PEM"));
+    assertEquals(e.getCause().getClass(), InvalidParameterException.class);
+    assertEquals(e.getCause().getMessage(), "Unexpected PEM format");
+  }
+
+  @DataProvider(name = "x509PublicKeyFiles")
+  public Object[][] x509PublicKeyFiles() {
+    return new Object[][]{
+        {"ec_public_key_p_256.pem"},
+        {"ec_public_key_p_256_control.pem"},
+        {"rsa_public_key_2048_x509.pem"},
+        {"rsa_public_key_4096_x509.pem"},
+        {"rsa_public_key_2048_x509_control.pem"},
+        {"rsa_public_key_2048_RS256_control.pem"}
+    };
   }
 
   private String pem(String type, byte[] der) {

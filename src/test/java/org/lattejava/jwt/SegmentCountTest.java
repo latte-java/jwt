@@ -20,157 +20,130 @@ import static org.testng.Assert.*;
  */
 public class SegmentCountTest {
   private static final String SECRET = "super-secret-key-that-is-at-least-32-bytes-long!!";
+  private static final String TOO_MANY_SEGMENTS = "Encoded JWT has more than three segments; expected exactly two [.] separators. Note, JWE compact serialization is not supported";
 
   private static String b64(String raw) {
     return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
   }
 
-  /**
-   * Build a header b64 segment for the given alg, and a payload b64 segment with subject.
-   */
+  /** The Base64URL header and payload segments of a well-formed token. */
   private static String[] validHeaderAndPayload() {
-    String header = b64("{\"alg\":\"HS256\",\"typ\":\"JWT\"}");
-    String payload = b64("{\"sub\":\"abc\"}");
+    String header = b64("""
+        {"alg":"HS256","typ":"JWT"}""");
+    String payload = b64("""
+        {"sub":"abc"}""");
     return new String[]{header, payload};
   }
 
+  /** Token, then the exception type and message the authenticated decode rejects it with. */
   @DataProvider(name = "segmentCases")
   public Object[][] segmentCases() {
     String[] hp = validHeaderAndPayload();
     String header = hp[0];
     String payload = hp[1];
     return new Object[][]{
-        // input, expected exception class for authenticated decode, description
-        {header + "." + payload,
-            MissingSignatureException.class,
-            "two segments (no trailing dot)"},
-        {header + "." + payload + ".",
-            InvalidJWTSignatureException.class,
-            "three segments with empty signature -> verifier rejects"},
-        {header + "." + payload + ".badbutvalidb64",
-            InvalidJWTSignatureException.class,
-            "three segments with bogus signature -> verifier rejects"},
-        {header + "." + payload + ".sig.extra",
-            InvalidJWTException.class,
-            "four segments"},
-        {header + "." + payload + ".sig.extra.more",
-            InvalidJWTException.class,
-            "five segments (JWE-looking)"},
-        {"." + payload + ".sig",
-            InvalidJWTException.class,
-            "empty first segment"},
-        {header + ".." + "sig",
-            InvalidJWTException.class,
-            "empty middle segment"},
+        // Two segments with no trailing separator
+        {header + "." + payload, MissingSignatureException.class, "Encoded JWT is missing a signature; expected three dot-separated segments"},
+        // Three segments with an empty signature, which the verifier rejects
+        {header + "." + payload + ".", InvalidJWTSignatureException.class, null},
+        // Three segments with a signature that does not match, which the verifier rejects
+        {header + "." + payload + ".badbutvalidb64", InvalidJWTSignatureException.class, null},
+        // Four segments
+        {header + "." + payload + ".sig.extra", InvalidJWTException.class, TOO_MANY_SEGMENTS},
+        // Five segments, the JWE compact shape
+        {header + "." + payload + ".sig.extra.more", InvalidJWTException.class, TOO_MANY_SEGMENTS},
+        // Empty first segment
+        {"." + payload + ".sig", InvalidJWTException.class, "Encoded JWT header segment is empty"},
+        // Empty middle segment
+        {header + ".." + "sig", InvalidJWTException.class, "Encoded JWT payload segment is empty"},
     };
   }
 
   @Test(dataProvider = "segmentCases")
-  public void segmentCounts(String input, Class<? extends Exception> expected, String description) {
-    // Use case: segment-count matrix -- authenticated decode path.
-    JWTDecoder decoder = new JWTDecoder();
+  public void segmentCounts(String input, Class<? extends Exception> expected, String message) {
+    // Use case: A token with the wrong number of segments, an empty segment or a signature that does not verify is
+    // rejected by the authenticated decode with the error for that defect.
     Verifier verifier = HMACVerifier.newVerifier(Algorithm.HS256, SECRET);
-    try {
-      decoder.decode(input, VerifierResolver.of(verifier));
-      fail("Expected [" + expected.getSimpleName() + "] for [" + description + "], no exception thrown");
-    } catch (Exception e) {
-      if (!expected.isAssignableFrom(e.getClass())) {
-        throw new AssertionError("Expected [" + expected.getSimpleName() + "] for [" + description
-            + "], got [" + e.getClass().getSimpleName() + "]", e);
-      }
-    }
+
+    Exception e = expectThrows(expected, () -> new JWTDecoder().decode(input, VerifierResolver.of(verifier)));
+    assertSame(e.getClass(), expected);
+    assertEquals(e.getMessage(), message);
   }
 
   @Test
   public void threeSegmentsEmptySig_decodeUnsecured_succeeds() {
-    // Use case: "a.b." (empty signature) is structurally valid for decodeUnsecured.
+    // Use case: A token whose signature segment is empty is structurally valid, so the unsecured decode returns its
+    // claims.
     String[] hp = validHeaderAndPayload();
     String token = hp[0] + "." + hp[1] + ".";
     JWT decoded = new JWTDecoder().decodeUnsecured(token);
-    assertNotNull(decoded);
+    assertEquals(decoded.subject(), "abc");
+    assertSame(decoded.header().alg(), Algorithm.HS256);
   }
 
   @Test
   public void threeSegments_realToken_succeeds() {
-    // Use case: "a.b.c" proceeds through the full sig flow on a real signed token.
+    // Use case: A signed three-segment token passes verification and returns its claims.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(SECRET));
     JWT decoded = new JWTDecoder().decode(encoded, VerifierResolver.of(HMACVerifier.newVerifier(Algorithm.HS256, SECRET)));
-    assertNotNull(decoded);
+    assertEquals(decoded.subject(), "abc");
   }
 
   @Test
   public void decodeClaimsUnsecured_fiveSegments_jweShape_rejected() {
-    // Use case: JWE compact serialization (header.cek.iv.ciphertext.tag) MUST be rejected. Without this guard the
-    // method would extract the encrypted CEK and feed it to the JSON parser, producing the wrong exception type and
-    // silently treating a JWE as if it were a JWS.
+    // Use case: A token in the JWE compact shape is rejected by the unsecured claims helper as an invalid token, so an
+    // encrypted key is never fed to the JSON parser.
     String[] hp = validHeaderAndPayload();
     String token = hp[0] + "." + hp[1] + ".iv.ciphertext.tag";
-    try {
-      new JWTDecoder().decodeClaimsUnsecured(token);
-      fail("Expected InvalidJWTException for 5-segment input");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> new JWTDecoder().decodeClaimsUnsecured(token));
+    assertEquals(e.getMessage(), TOO_MANY_SEGMENTS);
   }
 
   @Test
   public void decodeClaimsUnsecured_fourSegments_rejected() {
-    // Use case: 4-segment input MUST be rejected on the unsecured claims path, mirroring parseSegments.
+    // Use case: A token with one segment too many is rejected by the unsecured claims helper.
     String[] hp = validHeaderAndPayload();
     String token = hp[0] + "." + hp[1] + ".sig.extra";
-    try {
-      new JWTDecoder().decodeClaimsUnsecured(token);
-      fail("Expected InvalidJWTException for 4-segment input");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> new JWTDecoder().decodeClaimsUnsecured(token));
+    assertEquals(e.getMessage(), TOO_MANY_SEGMENTS);
   }
 
   @Test
   public void decodeClaimsUnsecured_threeSegments_succeeds() {
-    // Use case: well-formed 3-segment JWS still decodes claims on the unsecured path.
+    // Use case: The unsecured claims helper returns the claims of a well-formed signed token.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(SECRET));
     Map<String, Object> claims = new JWTDecoder().decodeClaimsUnsecured(encoded);
-    assertNotNull(claims);
-    assertEquals(claims.get("sub"), "abc");
+    assertEquals(claims, Map.of("sub", "abc"));
   }
 
   @Test
   public void decodeHeaderUnsecured_fiveSegments_jweShape_rejected() {
-    // Use case: a JWE protected header parses cleanly as a JWS Header (it carries alg/enc), so without an upfront
-    // segment-count check the caller would receive a Header that silently belongs to a different token shape.
+    // Use case: A token in the JWE compact shape is rejected by the unsecured header helper, so a JWE protected header
+    // is never returned as a JWS header.
     String[] hp = validHeaderAndPayload();
     String token = hp[0] + "." + hp[1] + ".iv.ciphertext.tag";
-    try {
-      new JWTDecoder().decodeHeaderUnsecured(token);
-      fail("Expected InvalidJWTException for 5-segment input");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> new JWTDecoder().decodeHeaderUnsecured(token));
+    assertEquals(e.getMessage(), TOO_MANY_SEGMENTS);
   }
 
   @Test
   public void decodeHeaderUnsecured_fourSegments_rejected() {
-    // Use case: 4-segment input MUST be rejected on the unsecured header path, mirroring parseSegments.
+    // Use case: A token with one segment too many is rejected by the unsecured header helper.
     String[] hp = validHeaderAndPayload();
     String token = hp[0] + "." + hp[1] + ".sig.extra";
-    try {
-      new JWTDecoder().decodeHeaderUnsecured(token);
-      fail("Expected InvalidJWTException for 4-segment input");
-    } catch (InvalidJWTException expected) {
-      // good
-    }
+    InvalidJWTException e = expectThrows(InvalidJWTException.class, () -> new JWTDecoder().decodeHeaderUnsecured(token));
+    assertEquals(e.getMessage(), TOO_MANY_SEGMENTS);
   }
 
   @Test
   public void decodeHeaderUnsecured_threeSegments_succeeds() {
-    // Use case: well-formed 3-segment JWS still decodes the header on the unsecured path.
+    // Use case: The unsecured header helper returns the header of a well-formed signed token.
     JWT jwt = JWT.builder().subject("abc").build();
     String encoded = new JWTEncoder().encode(jwt, HMACSigner.newSHA256Signer(SECRET));
     Header header = new JWTDecoder().decodeHeaderUnsecured(encoded);
-    assertNotNull(header);
-    assertEquals(header.alg().name(), "HS256");
+    assertSame(header.alg(), Algorithm.HS256);
+    assertEquals(header.typ(), "JWT");
   }
 }

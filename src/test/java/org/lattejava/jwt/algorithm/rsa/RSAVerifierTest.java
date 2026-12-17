@@ -16,14 +16,14 @@
 
 package org.lattejava.jwt.algorithm.rsa;
 
+import java.io.*;
 import java.nio.charset.*;
-import java.nio.file.*;
+import java.security.PublicKey;
 import java.security.interfaces.*;
 import java.util.*;
 
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.pem.*;
-import org.testng.*;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -32,67 +32,89 @@ import static org.testng.Assert.*;
  * @author Daniel DeGroff
  */
 public class RSAVerifierTest extends BaseJWTTest {
-  @Test
-  public void test_public_pem_parsing() {
-    Arrays.asList(
-              "rsa_certificate_2048.pem",
-              "rsa_public_key_2047.pem",
-              "rsa_public_key_2048.pem",
-              "rsa_public_key_2048_with_meta.pem",
-              "rsa_public_key_3072.pem",
-              "rsa_public_key_4096.pem",
-              "rsa_pss_public_key_2048.pem",
-              "rsa_pss_public_key_3072.pem",
-              "rsa_pss_public_key_4096.pem")
-          .forEach(fileName -> {
-            for (Algorithm alg : new Algorithm[]{Algorithm.RS256, Algorithm.RS384, Algorithm.RS512}) {
-              // Take a Path arg
-              assertRSAVerifier(RSAVerifier.newVerifier(alg, getPath(fileName)), alg);
-              // Take a String arg
-              assertRSAVerifier(RSAVerifier.newVerifier(alg, readFile(fileName)), alg);
-              // Take a byte[] arg
-              assertRSAVerifier(RSAVerifier.newVerifier(alg, readFile(fileName).getBytes(StandardCharsets.UTF_8)), alg);
-              // Take a public key arg
-              assertRSAVerifier(RSAVerifier.newVerifier(alg, (RSAPublicKey) PEM.decode(readFile(fileName)).getPublicKey()), alg);
-            }
-          });
+  /** Every supported algorithm paired with every PEM file that holds a public key, alone or inside a private key. */
+  @DataProvider(name = "publicKeys")
+  public Object[][] publicKeys() {
+    List<String> fileNames = List.of(
+        "rsa_certificate_2048.pem",
+        "rsa_public_key_2047.pem",
+        "rsa_public_key_2048.pem",
+        "rsa_public_key_2048_with_meta.pem",
+        "rsa_public_key_3072.pem",
+        "rsa_public_key_4096.pem",
+        "rsa_pss_public_key_2048.pem",
+        "rsa_pss_public_key_3072.pem",
+        "rsa_pss_public_key_4096.pem",
+        "rsa_private_key_2048.pem",
+        "rsa_private_key_2048_with_meta.pem",
+        "rsa_private_key_3072.pem",
+        "rsa_private_key_4096.pem",
+        "rsa_pss_private_key_2048.pem",
+        "rsa_pss_private_key_3072.pem",
+        "rsa_pss_private_key_4096.pem");
 
-    // Public key parsing also works with private keys since the public key is encoded in the private
-    Arrays.asList(
-              "rsa_private_key_2048.pem",
-              "rsa_private_key_2048_with_meta.pem",
-              "rsa_private_key_3072.pem",
-              "rsa_private_key_4096.pem",
-              "rsa_pss_private_key_2048.pem",
-              "rsa_pss_private_key_3072.pem",
-              "rsa_pss_private_key_4096.pem")
-          .forEach((fileName -> {
-            for (Algorithm alg : new Algorithm[]{Algorithm.RS256, Algorithm.RS384, Algorithm.RS512}) {
-              // Take a Path arg
-              assertRSAVerifier(RSAVerifier.newVerifier(alg, getPath(fileName)), alg);
-              // Take a String arg
-              assertRSAVerifier(RSAVerifier.newVerifier(alg, readFile(fileName)), alg);
-              // Take a byte[] arg
-              assertRSAVerifier(RSAVerifier.newVerifier(alg, readFile(fileName).getBytes(StandardCharsets.UTF_8)), alg);
-              // Take a public key arg
-              assertRSAVerifier(RSAVerifier.newVerifier(alg, (RSAPublicKey) PEM.decode(readFile(fileName)).getPublicKey()), alg);
-            }
-          }));
+    List<Object[]> rows = new ArrayList<>();
+    for (String fileName : fileNames) {
+      for (Algorithm algorithm : new Algorithm[]{Algorithm.RS256, Algorithm.RS384, Algorithm.RS512}) {
+        rows.add(new Object[]{fileName, algorithm});
+      }
+    }
+    return rows.toArray(new Object[0][]);
+  }
+
+  @Test
+  public void test_missing_path_rejected() {
+    // Use case: A path that cannot be read fails with the verifier exception naming the path and chaining the I/O
+    // failure.
+    JWTVerifierException e = expectThrows(JWTVerifierException.class,
+        () -> RSAVerifier.newVerifier(Algorithm.RS256, getPath("does_not_exist.pem")));
+    assertEquals(e.getMessage(), "Unable to read file from path [" + getPath("does_not_exist.pem") + "]");
+    assertTrue(e.getCause() instanceof IOException);
+  }
+
+  @Test(dataProvider = "publicKeys")
+  public void test_public_pem_parsing(String fileName, Algorithm algorithm) {
+    // Use case: A public key given as a path, a PEM string, PEM bytes or a key object builds a verifier that accepts
+    // only the algorithm it was bound to, including when the public key is carried inside a private key.
+    assertRSAVerifier(RSAVerifier.newVerifier(algorithm, getPath(fileName)), algorithm);
+    assertRSAVerifier(RSAVerifier.newVerifier(algorithm, readFile(fileName)), algorithm);
+    assertRSAVerifier(RSAVerifier.newVerifier(algorithm, readFile(fileName).getBytes(StandardCharsets.UTF_8)), algorithm);
+    assertRSAVerifier(RSAVerifier.newVerifier(algorithm, (RSAPublicKey) PEM.decode(readFile(fileName)).getPublicKey()), algorithm);
   }
 
   @Test
   public void test_rsa_1024_pem() {
-    try {
-      RSAVerifier.newVerifier(Algorithm.RS256, new String(Files.readAllBytes(Paths.get("src/test/resources/rsa_public_key_1024.pem"))));
-      Assert.fail("Expected [InvalidKeyLengthException] exception");
-    } catch (InvalidKeyLengthException ignore) {
-    } catch (Exception e) {
-      Assert.fail("Unexpected exception", e);
-    }
+    // Use case: A public key below the minimum modulus size is rejected with a message stating its length.
+    InvalidKeyLengthException e = expectThrows(InvalidKeyLengthException.class,
+        () -> RSAVerifier.newVerifier(Algorithm.RS256, readFile("rsa_public_key_1024.pem")));
+    assertEquals(e.getMessage(), "Key length [1024] bits is less than required 2048 bits");
   }
 
+  @Test
+  public void test_wrong_algorithm_family_rejected() {
+    // Use case: An algorithm from another family is rejected before the key is read, with a message naming it.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class,
+        () -> RSAVerifier.newVerifier(Algorithm.PS256, readFile("rsa_public_key_2048.pem")));
+    assertEquals(e.getMessage(), "Expected RSASSA-PKCS1-v1_5 algorithm but found [PS256]");
+  }
+
+  @Test
+  public void test_wrong_key_family_rejected() {
+    // Use case: A public key from another key family is rejected, given as PEM or as a key object, with a message
+    // naming the expected and actual key types.
+    PublicKey ec = PEM.decode(readFile("ec_public_key_p_256.pem")).publicKey;
+    String message = "Expected public key of type [RSAPublicKey] but found [" + ec.getClass().getSimpleName() + "]";
+
+    InvalidKeyTypeException pem = expectThrows(InvalidKeyTypeException.class,
+        () -> RSAVerifier.newVerifier(Algorithm.RS256, readFile("ec_public_key_p_256.pem")));
+    assertEquals(pem.getMessage(), message);
+
+    InvalidKeyTypeException key = expectThrows(InvalidKeyTypeException.class, () -> RSAVerifier.newVerifier(Algorithm.RS256, ec));
+    assertEquals(key.getMessage(), message);
+  }
+
+  /** Asserts that the verifier accepts its bound algorithm and no other. */
   private void assertRSAVerifier(Verifier verifier, Algorithm bound) {
-    // Use case: verifier accepts ONLY its bound RS* algorithm; every other algorithm rejected.
     assertFalse(verifier.canVerify(Algorithm.ES256));
     assertFalse(verifier.canVerify(Algorithm.ES384));
     assertFalse(verifier.canVerify(Algorithm.ES512));

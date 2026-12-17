@@ -115,7 +115,7 @@ public abstract class AbstractHTTPHelper {
       // Redirect handling: 301, 302, 303, 307, 308
       if (status >= 300 && status <= 399 && status != 304 && status != 305 && status != 306) {
         if (redirectsFollowed >= maxRedirects) {
-          throw new TooManyRedirectsException("Failed to make a request to [" + originalEndpoint + "] after exceeding maximum redirect count [" + maxRedirects + "]");
+          throw new TooManyRedirectsException("Failed to make a request to [" + MessageSanitizer.forMessage(originalEndpoint) + "] after exceeding maximum redirect count [" + maxRedirects + "]");
         }
         String location = current.getHeaderField("Location");
         if (location == null || location.isEmpty()) {

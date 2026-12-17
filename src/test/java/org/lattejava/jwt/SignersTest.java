@@ -47,9 +47,16 @@ public class SignersTest extends BaseTest {
     }
   }
 
-  // ---------------------------------------------------------------------
-  // DataProviders
-  // ---------------------------------------------------------------------
+  /** Generates a secp256k1 key pair, or skips the test when the provider does not offer the curve. */
+  private static java.security.KeyPair secp256k1KeyPair() {
+    try {
+      KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
+      g.initialize(new ECGenParameterSpec("secp256k1"));
+      return g.generateKeyPair();
+    } catch (NoSuchAlgorithmException | java.security.InvalidAlgorithmParameterException e) {
+      throw new SkipException("secp256k1 KeyPairGenerator unavailable in this JCA profile");
+    }
+  }
 
   private static Signer signerForHMAC(Algorithm algorithm, String secret) {
     return switch (algorithm.name()) {
@@ -112,17 +119,15 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void forAsymmetric_kidPropagated_pem() {
+    // Use case: A key ID given with a PEM private key is reported by the signer.
     Signer signer = Signers.forAsymmetric(Algorithm.RS256,
         readFile("rsa_private_key_2048.pem"), "rsa-kid");
     assertEquals(signer.kid(), "rsa-kid");
   }
 
-  // ---------------------------------------------------------------------
-  // forHMAC -- happy paths
-  // ---------------------------------------------------------------------
-
   @Test
   public void forAsymmetric_kidPropagated_privateKey() {
+    // Use case: A key ID given with a private key object is reported by the signer.
     PrivateKey key = PEM.decode(readFile("rsa_private_key_2048.pem")).privateKey;
     Signer signer = Signers.forAsymmetric(Algorithm.RS256, key, "rsa-kid-pk");
     assertEquals(signer.kid(), "rsa-kid-pk");
@@ -132,8 +137,8 @@ public class SignersTest extends BaseTest {
   public void forAsymmetric_pem_returnsWorkingSigner(Algorithm algorithm,
                                                      Supplier<Signer> signerFactory,
                                                      Supplier<Verifier> verifierFactory) {
-    // Use case: Signers.forAsymmetric(RS256, pemString) -- creates an RSASigner from PEM
-    // (and analogous for every other asymmetric family).
+    // Use case: A signer built from a PEM private key carries the requested algorithm and produces a signature the
+    // matching family verifier accepts.
     Signer signer = signerFactory.get();
     assertNotNull(signer);
     assertSame(signer.algorithm(), algorithm);
@@ -149,6 +154,7 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void forAsymmetric_privateKey_ed25519() {
+    // Use case: A signer built from an Edwards-curve private key object carries the requested algorithm.
     PrivateKey key = PEM.decode(readFile("ed_dsa_ed25519_private_key.pem")).privateKey;
     Signer signer = Signers.forAsymmetric(Algorithm.Ed25519, key);
     assertSame(signer.algorithm(), Algorithm.Ed25519);
@@ -156,7 +162,8 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void forAsymmetric_privateKey_es256() {
-    // Use case: Signers.forAsymmetric(ES256, privateKey) -- accepts a pre-built PrivateKey.
+    // Use case: A signer built from an elliptic curve private key object produces a signature the matching public key
+    // verifies.
     PrivateKey key = PEM.decode(readFile("ec_private_key_p_256.pem")).privateKey;
     Signer signer = Signers.forAsymmetric(Algorithm.ES256, key);
     assertSame(signer.algorithm(), Algorithm.ES256);
@@ -169,31 +176,20 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void forAsymmetric_privateKey_es256k() throws Exception {
-    // Use case: Signers.forAsymmetric(ES256K, secp256k1PrivateKey) must produce a signer
-    // whose algorithm() == ES256K and that round-trips with ECVerifier. Previously the
-    // dispatch routed ES256K to ECSigner.newSHA256Signer (which constructs with
-    // Algorithm.ES256) causing ECFamily.assertCurveMatchesAlgorithm to reject the
-    // secp256k1 curve against ES256 -- rendering the factory unusable for ES256K.
-    java.security.KeyPair kp;
-    try {
-      KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
-      g.initialize(new ECGenParameterSpec("secp256k1"));
-      kp = g.generateKeyPair();
-    } catch (NoSuchAlgorithmException | java.security.InvalidAlgorithmParameterException e) {
-      throw new SkipException("secp256k1 KeyPairGenerator unavailable in this JCA profile");
-    }
+    // Use case: A signer built from a secp256k1 private key carries the secp256k1 algorithm and its signature verifies
+    // with the matching public key. Depends on the provider offering the curve.
+    java.security.KeyPair kp = secp256k1KeyPair();
 
+    // Build the signer from the generated private key.
     Signer signer = Signers.forAsymmetric(Algorithm.ES256K, kp.getPrivate());
     assertSame(signer.algorithm(), Algorithm.ES256K);
 
+    // Sign, tolerating a provider that generates the keys but cannot sign with them.
     byte[] msg = "message".getBytes(StandardCharsets.UTF_8);
     byte[] sig;
     try {
       sig = signer.sign(msg);
     } catch (org.lattejava.jwt.JWTSigningException e) {
-      // Some JCA profiles can generate secp256k1 keys but lack a SHA256withECDSA
-      // provider that accepts them. This matches ES256KRuntimeBehaviorTest's documented
-      // fallback. The factory contract (algorithm() tag) is still verified above.
       Throwable root = e.getCause();
       if (root instanceof NoSuchAlgorithmException || root instanceof java.security.NoSuchProviderException) {
         return;
@@ -201,31 +197,25 @@ public class SignersTest extends BaseTest {
       throw e;
     }
 
+    // Verify with the matching public key.
     Verifier verifier = ECVerifier.newVerifier(kp.getPublic());
     verifier.verify(msg, sig);
   }
 
   @Test
   public void forAsymmetric_privateKey_es256k_kidPropagated() throws Exception {
-    java.security.KeyPair kp;
-    try {
-      KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
-      g.initialize(new ECGenParameterSpec("secp256k1"));
-      kp = g.generateKeyPair();
-    } catch (NoSuchAlgorithmException | java.security.InvalidAlgorithmParameterException e) {
-      throw new SkipException("secp256k1 KeyPairGenerator unavailable in this JCA profile");
-    }
+    // Use case: A key ID given with a secp256k1 private key is reported by the signer. Depends on the provider offering
+    // the curve.
+    java.security.KeyPair kp = secp256k1KeyPair();
     Signer signer = Signers.forAsymmetric(Algorithm.ES256K, kp.getPrivate(), "btc-kid");
     assertSame(signer.algorithm(), Algorithm.ES256K);
     assertEquals(signer.kid(), "btc-kid");
   }
 
-  // ---------------------------------------------------------------------
-  // forHMAC -- mismatch rejection
-  // ---------------------------------------------------------------------
-
   @Test
   public void forAsymmetric_privateKey_ps256() {
+    // Use case: A signer built from an RSA-PSS private key object produces a signature the matching public key
+    // verifies.
     PrivateKey key = PEM.decode(readFile("rsa_pss_private_key_2048.pem")).privateKey;
     Signer signer = Signers.forAsymmetric(Algorithm.PS256, key);
     assertSame(signer.algorithm(), Algorithm.PS256);
@@ -237,6 +227,7 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void forAsymmetric_privateKey_rs256() {
+    // Use case: A signer built from an RSA private key object produces a signature the matching public key verifies.
     PrivateKey key = PEM.decode(readFile("rsa_private_key_2048.pem")).privateKey;
     Signer signer = Signers.forAsymmetric(Algorithm.RS256, key);
     assertSame(signer.algorithm(), Algorithm.RS256);
@@ -248,40 +239,52 @@ public class SignersTest extends BaseTest {
 
   @Test(dataProvider = "asymmetricAPIRejectsHMAC")
   public void forAsymmetric_rejectsHMACAlgorithm_pem(Algorithm hmacAlgorithm) {
-    // Use case: Signers.forAsymmetric(HS256, pem) throws IllegalArgumentException --
-    // asymmetric API refuses an HMAC algorithm regardless of payload.
+    // Use case: The asymmetric factory refuses an HMAC algorithm with a PEM key, naming the algorithm.
     String anyPem = readFile("rsa_private_key_2048.pem");
-    assertThrows(IllegalArgumentException.class,
-        () -> Signers.forAsymmetric(hmacAlgorithm, anyPem));
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Signers.forAsymmetric(hmacAlgorithm, anyPem));
+    assertEquals(e.getMessage(), "Expected asymmetric algorithm but found [" + hmacAlgorithm.name() + "]");
   }
 
   @Test(dataProvider = "asymmetricAPIRejectsHMAC")
   public void forAsymmetric_rejectsHMACAlgorithm_pemWithKid(Algorithm hmacAlgorithm) {
+    // Use case: The asymmetric factory refuses an HMAC algorithm with a PEM key and a key ID, naming the algorithm.
     String anyPem = readFile("rsa_private_key_2048.pem");
-    assertThrows(IllegalArgumentException.class,
-        () -> Signers.forAsymmetric(hmacAlgorithm, anyPem, "kid"));
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Signers.forAsymmetric(hmacAlgorithm, anyPem, "kid"));
+    assertEquals(e.getMessage(), "Expected asymmetric algorithm but found [" + hmacAlgorithm.name() + "]");
   }
-
-  // ---------------------------------------------------------------------
-  // forAsymmetric -- happy paths
-  // ---------------------------------------------------------------------
 
   @Test(dataProvider = "asymmetricAPIRejectsHMAC")
   public void forAsymmetric_rejectsHMACAlgorithm_privateKey(Algorithm hmacAlgorithm) {
+    // Use case: The asymmetric factory refuses an HMAC algorithm with a private key object, naming the algorithm.
     PrivateKey rsa = PEM.decode(readFile("rsa_private_key_2048.pem")).privateKey;
-    assertThrows(IllegalArgumentException.class,
-        () -> Signers.forAsymmetric(hmacAlgorithm, rsa));
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Signers.forAsymmetric(hmacAlgorithm, rsa));
+    assertEquals(e.getMessage(), "Expected asymmetric algorithm but found [" + hmacAlgorithm.name() + "]");
   }
 
   @Test(dataProvider = "asymmetricAPIRejectsHMAC")
   public void forAsymmetric_rejectsHMACAlgorithm_privateKeyWithKid(Algorithm hmacAlgorithm) {
+    // Use case: The asymmetric factory refuses an HMAC algorithm with a private key object and a key ID, naming the
+    // algorithm.
     PrivateKey rsa = PEM.decode(readFile("rsa_private_key_2048.pem")).privateKey;
-    assertThrows(IllegalArgumentException.class,
-        () -> Signers.forAsymmetric(hmacAlgorithm, rsa, "kid"));
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Signers.forAsymmetric(hmacAlgorithm, rsa, "kid"));
+    assertEquals(e.getMessage(), "Expected asymmetric algorithm but found [" + hmacAlgorithm.name() + "]");
+  }
+
+  @Test
+  public void factories_reject_a_null_algorithm() {
+    // Use case: Both signer factories reject a null algorithm, naming the argument.
+    NullPointerException hmac = expectThrows(NullPointerException.class, () -> Signers.forHMAC(null, HMAC_SECRET_32));
+    assertEquals(hmac.getMessage(), "algorithm");
+
+    NullPointerException asymmetric = expectThrows(NullPointerException.class,
+        () -> Signers.forAsymmetric(null, readFile("rsa_private_key_2048.pem")));
+    assertEquals(asymmetric.getMessage(), "algorithm");
   }
 
   @Test(dataProvider = "hmacAlgorithms")
   public void forHMAC_bytes_returnsWorkingSigner(Algorithm algorithm, String secret) {
+    // Use case: A signer built from secret bytes carries the requested algorithm and produces a signature the HMAC
+    // verifier accepts.
     byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
     Signer signer = Signers.forHMAC(algorithm, secretBytes);
     assertSame(signer.algorithm(), algorithm);
@@ -293,57 +296,58 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void forHMAC_kidIsPropagated_bytes() {
+    // Use case: A key ID given with secret bytes is reported by the signer.
     Signer signer = Signers.forHMAC(Algorithm.HS256, HMAC_SECRET_32.getBytes(StandardCharsets.UTF_8), "kid-2");
     assertEquals(signer.kid(), "kid-2");
   }
 
   @Test
   public void forHMAC_kidIsPropagated_string() {
+    // Use case: A key ID given with a secret string is reported by the signer.
     Signer signer = Signers.forHMAC(Algorithm.HS256, HMAC_SECRET_32, "kid-1");
     assertEquals(signer.kid(), "kid-1");
   }
 
   @Test
   public void forHMAC_nullKidYieldsNullKid() {
+    // Use case: A signer built without a key ID reports none.
     Signer signer = Signers.forHMAC(Algorithm.HS256, HMAC_SECRET_32);
-    // default Signer.kid() returns null when not provided
     assertNull(signer.kid());
   }
 
   @Test(dataProvider = "hmacAPIRejectsAsymmetric")
   public void forHMAC_rejectsAsymmetricAlgorithm_bytes(Algorithm algorithm) {
-    assertThrows(IllegalArgumentException.class,
-        () -> Signers.forHMAC(algorithm, HMAC_SECRET_32.getBytes(StandardCharsets.UTF_8)));
+    // Use case: The HMAC factory refuses an asymmetric algorithm with secret bytes, naming the algorithm.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Signers.forHMAC(algorithm, HMAC_SECRET_32.getBytes(StandardCharsets.UTF_8)));
+    assertEquals(e.getMessage(), "Expected HMAC algorithm but found [" + algorithm.name() + "]");
   }
 
   @Test(dataProvider = "hmacAPIRejectsAsymmetric")
   public void forHMAC_rejectsAsymmetricAlgorithm_bytesWithKid(Algorithm algorithm) {
-    assertThrows(IllegalArgumentException.class,
-        () -> Signers.forHMAC(algorithm, HMAC_SECRET_32.getBytes(StandardCharsets.UTF_8), "kid"));
+    // Use case: The HMAC factory refuses an asymmetric algorithm with secret bytes and a key ID, naming the algorithm.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Signers.forHMAC(algorithm, HMAC_SECRET_32.getBytes(StandardCharsets.UTF_8), "kid"));
+    assertEquals(e.getMessage(), "Expected HMAC algorithm but found [" + algorithm.name() + "]");
   }
 
   @Test(dataProvider = "hmacAPIRejectsAsymmetric")
   public void forHMAC_rejectsAsymmetricAlgorithm_string(Algorithm algorithm) {
-    // Use case: Signers.forHMAC(RS256, secret) throws IllegalArgumentException -- algorithm
-    // class mismatch caught at call time so that misplaced key material is fail-fast.
-    assertThrows(IllegalArgumentException.class,
-        () -> Signers.forHMAC(algorithm, HMAC_SECRET_32));
+    // Use case: The HMAC factory refuses an asymmetric algorithm with a secret string, so misplaced key material never
+    // becomes a shared secret.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Signers.forHMAC(algorithm, HMAC_SECRET_32));
+    assertEquals(e.getMessage(), "Expected HMAC algorithm but found [" + algorithm.name() + "]");
   }
-
-  // ---------------------------------------------------------------------
-  // forAsymmetric -- mismatch rejection
-  // ---------------------------------------------------------------------
 
   @Test(dataProvider = "hmacAPIRejectsAsymmetric")
   public void forHMAC_rejectsAsymmetricAlgorithm_stringWithKid(Algorithm algorithm) {
-    assertThrows(IllegalArgumentException.class,
-        () -> Signers.forHMAC(algorithm, HMAC_SECRET_32, "kid"));
+    // Use case: The HMAC factory refuses an asymmetric algorithm with a secret string and a key ID, naming the
+    // algorithm.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Signers.forHMAC(algorithm, HMAC_SECRET_32, "kid"));
+    assertEquals(e.getMessage(), "Expected HMAC algorithm but found [" + algorithm.name() + "]");
   }
 
   @Test
   public void forHMAC_stringAndBytesEquivalent() {
-    // Use case: Signers.forHMAC(HS256, byte[]) and forHMAC(HS256, String) produce signers
-    // that verify each other's signatures when the underlying bytes match.
+    // Use case: Signers built from a secret string and from the same secret as bytes produce identical signatures.
     Signer fromString = Signers.forHMAC(Algorithm.HS256, HMAC_SECRET_32);
     Signer fromBytes = Signers.forHMAC(Algorithm.HS256, HMAC_SECRET_32.getBytes(StandardCharsets.UTF_8));
     byte[] msg = "message".getBytes(StandardCharsets.UTF_8);
@@ -354,7 +358,8 @@ public class SignersTest extends BaseTest {
 
   @Test(dataProvider = "hmacAlgorithms")
   public void forHMAC_string_returnsWorkingSigner(Algorithm algorithm, String secret) {
-    // Use case: Signers.forHMAC(HS256, secret) creates an HMACSigner.
+    // Use case: A signer built from a secret string carries the requested algorithm and produces a signature the HMAC
+    // verifier accepts.
     Signer signer = Signers.forHMAC(algorithm, secret);
     assertNotNull(signer);
     assertSame(signer.algorithm(), algorithm);
@@ -363,7 +368,7 @@ public class SignersTest extends BaseTest {
     assertNotNull(signature);
     assertTrue(signature.length > 0);
 
-    // round-trip verify with the matching family verifier
+    // Verify the signature with the matching family verifier.
     Verifier verifier = HMACVerifier.newVerifier(algorithm, secret);
     verifier.verify("message".getBytes(StandardCharsets.UTF_8), signature);
   }
@@ -380,10 +385,6 @@ public class SignersTest extends BaseTest {
     };
   }
 
-  // ---------------------------------------------------------------------
-  // Verifiers.forHMAC / forAsymmetric -- happy paths and mismatch rejection
-  // ---------------------------------------------------------------------
-
   @DataProvider(name = "hmacAlgorithms")
   public Object[][] hmacAlgorithms() {
     return new Object[][]{
@@ -395,6 +396,8 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void verifiers_forAsymmetric_pem_ec() {
+    // Use case: A verifier built from an elliptic curve PEM public key accepts a signature from the matching private
+    // key.
     Verifier verifier = Verifiers.forAsymmetric(Algorithm.ES256, readFile("ec_public_key_p_256.pem"));
     assertTrue(verifier.canVerify(Algorithm.ES256));
     Signer signer = ECSigner.newSHA256Signer(readFile("ec_private_key_p_256.pem"));
@@ -404,6 +407,8 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void verifiers_forAsymmetric_pem_ed25519() {
+    // Use case: A verifier built from an Edwards-curve PEM public key accepts a signature from the matching private
+    // key.
     Verifier verifier = Verifiers.forAsymmetric(Algorithm.Ed25519, readFile("ed_dsa_ed25519_public_key.pem"));
     assertTrue(verifier.canVerify(Algorithm.Ed25519));
     Signer signer = EdDSASigner.newSigner(readFile("ed_dsa_ed25519_private_key.pem"));
@@ -413,6 +418,7 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void verifiers_forAsymmetric_pem_pss() {
+    // Use case: A verifier built from an RSA-PSS PEM public key accepts a signature from the matching private key.
     Verifier verifier = Verifiers.forAsymmetric(Algorithm.PS256, readFile("rsa_pss_public_key_2048.pem"));
     assertTrue(verifier.canVerify(Algorithm.PS256));
     Signer signer = RSAPSSSigner.newSHA256Signer(readFile("rsa_pss_private_key_2048.pem"));
@@ -422,7 +428,7 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void verifiers_forAsymmetric_pem_rsa() {
-    // Use case: Verifiers.forAsymmetric(RS256, publicKey) creates RSAVerifier.
+    // Use case: A verifier built from an RSA PEM public key accepts a signature from the matching private key.
     Verifier verifier = Verifiers.forAsymmetric(Algorithm.RS256, readFile("rsa_public_key_2048.pem"));
     assertTrue(verifier.canVerify(Algorithm.RS256));
     Signer signer = RSASigner.newSHA256Signer(readFile("rsa_private_key_2048.pem"));
@@ -432,6 +438,7 @@ public class SignersTest extends BaseTest {
 
   @Test
   public void verifiers_forAsymmetric_publicKey_rsa() {
+    // Use case: A verifier built from a public key object reports that it verifies the requested algorithm.
     PublicKey pub = PEM.decode(readFile("rsa_public_key_2048.pem")).publicKey;
     Verifier verifier = Verifiers.forAsymmetric(Algorithm.RS256, pub);
     assertTrue(verifier.canVerify(Algorithm.RS256));
@@ -439,20 +446,24 @@ public class SignersTest extends BaseTest {
 
   @Test(dataProvider = "asymmetricAPIRejectsHMAC")
   public void verifiers_forAsymmetric_rejectsHMACAlgorithm_pem(Algorithm hmacAlgorithm) {
+    // Use case: The asymmetric verifier factory refuses an HMAC algorithm with a PEM key, naming the algorithm.
     String anyPem = readFile("rsa_public_key_2048.pem");
-    assertThrows(IllegalArgumentException.class,
-        () -> Verifiers.forAsymmetric(hmacAlgorithm, anyPem));
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Verifiers.forAsymmetric(hmacAlgorithm, anyPem));
+    assertEquals(e.getMessage(), "Expected asymmetric algorithm but found [" + hmacAlgorithm.name() + "]");
   }
 
   @Test(dataProvider = "asymmetricAPIRejectsHMAC")
   public void verifiers_forAsymmetric_rejectsHMACAlgorithm_publicKey(Algorithm hmacAlgorithm) {
+    // Use case: The asymmetric verifier factory refuses an HMAC algorithm with a public key object, naming the
+    // algorithm.
     PublicKey pub = PEM.decode(readFile("rsa_public_key_2048.pem")).publicKey;
-    assertThrows(IllegalArgumentException.class,
-        () -> Verifiers.forAsymmetric(hmacAlgorithm, pub));
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Verifiers.forAsymmetric(hmacAlgorithm, pub));
+    assertEquals(e.getMessage(), "Expected asymmetric algorithm but found [" + hmacAlgorithm.name() + "]");
   }
 
   @Test(dataProvider = "hmacAlgorithms")
   public void verifiers_forHMAC_bytes_roundTrip(Algorithm algorithm, String secret) {
+    // Use case: A verifier built from secret bytes accepts a signature from an HMAC signer using the same secret.
     byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
     Verifier verifier = Verifiers.forHMAC(algorithm, secretBytes);
     assertTrue(verifier.canVerify(algorithm));
@@ -464,31 +475,37 @@ public class SignersTest extends BaseTest {
 
   @Test(dataProvider = "hmacAPIRejectsAsymmetric")
   public void verifiers_forHMAC_rejectsAsymmetric_bytes(Algorithm algorithm) {
-    assertThrows(IllegalArgumentException.class,
-        () -> Verifiers.forHMAC(algorithm, HMAC_SECRET_32.getBytes(StandardCharsets.UTF_8)));
+    // Use case: The HMAC verifier factory refuses an asymmetric algorithm with secret bytes, naming the algorithm.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Verifiers.forHMAC(algorithm, HMAC_SECRET_32.getBytes(StandardCharsets.UTF_8)));
+    assertEquals(e.getMessage(), "Expected HMAC algorithm but found [" + algorithm.name() + "]");
   }
 
   @Test(dataProvider = "hmacAPIRejectsAsymmetric")
   public void verifiers_forHMAC_rejectsAsymmetric_string(Algorithm algorithm) {
-    assertThrows(IllegalArgumentException.class,
-        () -> Verifiers.forHMAC(algorithm, HMAC_SECRET_32));
+    // Use case: The HMAC verifier factory refuses an asymmetric algorithm with a secret string, naming the algorithm.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> Verifiers.forHMAC(algorithm, HMAC_SECRET_32));
+    assertEquals(e.getMessage(), "Expected HMAC algorithm but found [" + algorithm.name() + "]");
   }
 
-  // ---------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------
+  @Test
+  public void verifiers_factories_reject_a_null_algorithm() {
+    // Use case: Both verifier factories reject a null algorithm, naming the argument.
+    NullPointerException hmac = expectThrows(NullPointerException.class, () -> Verifiers.forHMAC(null, HMAC_SECRET_32));
+    assertEquals(hmac.getMessage(), "algorithm");
+
+    NullPointerException asymmetric = expectThrows(NullPointerException.class,
+        () -> Verifiers.forAsymmetric(null, readFile("rsa_public_key_2048.pem")));
+    assertEquals(asymmetric.getMessage(), "algorithm");
+  }
 
   @Test(dataProvider = "hmacAlgorithms")
   public void verifiers_forHMAC_string_roundTrip(Algorithm algorithm, String secret) {
-    // Use case: Verifiers.forHMAC(HS256, byte[]) and forHMAC(HS256, String) produce verifiers
-    // that accept signatures from a matching HMACSigner.
+    // Use case: A verifier built from a secret string accepts a signature from an HMAC signer using the same secret.
     Verifier verifier = Verifiers.forHMAC(algorithm, secret);
     assertNotNull(verifier);
     assertTrue(verifier.canVerify(algorithm));
 
-    Signer signer = HMACSigner.class == HMACSigner.class
-        ? signerForHMAC(algorithm, secret)
-        : null;
+    Signer signer = signerForHMAC(algorithm, secret);
     byte[] msg = "message".getBytes(StandardCharsets.UTF_8);
     byte[] sig = signer.sign(msg);
     verifier.verify(msg, sig);
