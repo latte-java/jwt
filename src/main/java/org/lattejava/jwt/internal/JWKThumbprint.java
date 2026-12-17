@@ -33,7 +33,8 @@ public final class JWKThumbprint {
    * @param algorithm the JCA digest algorithm name; non-null
    * @param key       the JWK; non-null and {@code key.kty} must be set
    * @return the base64URL-encoded thumbprint without padding
-   * @throws IllegalArgumentException if {@code key.kty} is null or unsupported, or if {@code algorithm} is unknown
+   * @throws IllegalArgumentException if {@code key.kty} is null or unsupported, a member the key type's thumbprint
+   *                                  requires is missing, or {@code algorithm} is unknown
    */
   public static String compute(String algorithm, JSONWebKey key) {
     if (algorithm == null) {
@@ -47,6 +48,12 @@ public final class JWKThumbprint {
     }
 
     Map<String, Object> members = canonicalMembers(key);
+    for (Map.Entry<String, Object> member : members.entrySet()) {
+      if (member.getValue() == null) {
+        throw new IllegalArgumentException("JWK is missing required thumbprint member [" + member.getKey() + "]");
+      }
+    }
+
     byte[] canonical = CanonicalJSONWriter.write(members);
 
     MessageDigest md;

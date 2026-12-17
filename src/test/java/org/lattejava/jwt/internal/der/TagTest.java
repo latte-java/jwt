@@ -83,11 +83,12 @@ public class TagTest {
   }
 
   @Test(dataProvider = "tags")
-  public void tag(int rawByte, TagClass tagClass, int tagConstant, boolean constructed) {
-    // Use case: A raw tag byte is split into its class, its tag number and whether it is primitive or constructed.
+  public void tag(int rawByte, TagClass tagClass, int tagConstant, boolean matches, boolean constructed) {
+    // Use case: A raw tag byte is split into its class and whether it is primitive or constructed, and it matches a
+    // tag constant only when the whole byte is the same, so another class or form with the same tag number does not.
     Tag tag = new Tag(rawByte);
     assertEquals(tag.tagClass, tagClass);
-    assertTrue(tag.is(tagConstant));
+    assertEquals(tag.is(tagConstant), matches);
     assertEquals(tag.isConstructed(), constructed);
     assertEquals(tag.isPrimitive(), !constructed);
   }
@@ -95,21 +96,31 @@ public class TagTest {
   @DataProvider(name = "tags")
   public Object[][] tags() {
     return new Object[][]{
-        {0b00000010, TagClass.Universal, Tag.Integer, false},
-        {0b10000010, TagClass.ContextSpecific, Tag.Integer, false},
-        {0b00000110, TagClass.Universal, Tag.ObjectIdentifier, false},
-        {0b10000110, TagClass.ContextSpecific, Tag.ObjectIdentifier, false},
-        // A sequence is always constructed.
-        {0b00110000, TagClass.Universal, Tag.Sequence, true},
-        // A bit string and an octet string may be primitive or constructed.
-        {0b00000011, TagClass.Universal, Tag.BitString, false},
-        {0b00100011, TagClass.Universal, Tag.BitString, true},
-        {0b00000100, TagClass.Universal, Tag.OctetString, false},
-        {0b00100100, TagClass.Universal, Tag.OctetString, true},
-        {0b00010011, TagClass.Universal, Tag.PrintableString, false},
-        // A set tag number without the constructed bit.
-        {0b00010001, TagClass.Universal, Tag.Set, false},
-        {0b00010111, TagClass.Universal, Tag.UTCTime, false}
+        {0b00000010, TagClass.Universal, Tag.Integer, true, false},
+        {0b10000010, TagClass.ContextSpecific, Tag.Integer, false, false},
+        {0b00000110, TagClass.Universal, Tag.ObjectIdentifier, true, false},
+        {0b10000110, TagClass.ContextSpecific, Tag.ObjectIdentifier, false, false},
+        // Application and private classes never match a universal type.
+        {0b01000010, TagClass.Application, Tag.Integer, false, false},
+        {0b11000010, TagClass.Private, Tag.Integer, false, false},
+        // A sequence is always constructed, so a primitive tag number 16 and a context specific [16] are not one.
+        {0b00110000, TagClass.Universal, Tag.Sequence, true, true},
+        {0b00010000, TagClass.Universal, Tag.Sequence, false, false},
+        {0b10110000, TagClass.ContextSpecific, Tag.Sequence, false, true},
+        // A bit string and an octet string match in their primitive form only.
+        {0b00000011, TagClass.Universal, Tag.BitString, true, false},
+        {0b00100011, TagClass.Universal, Tag.BitString, false, true},
+        {0b00000100, TagClass.Universal, Tag.OctetString, true, false},
+        {0b00100100, TagClass.Universal, Tag.OctetString, false, true},
+        {0b00010011, TagClass.Universal, Tag.PrintableString, true, false},
+        // A set is always constructed, so a primitive tag number 17 is not one.
+        {0b00110001, TagClass.Universal, Tag.Set, true, true},
+        {0b00010001, TagClass.Universal, Tag.Set, false, false},
+        {0b00010111, TagClass.Universal, Tag.UTCTime, true, false},
+        // A context specific tag matches its own raw byte and no other.
+        {0xA0, TagClass.ContextSpecific, 0xA0, true, true},
+        {0xA0, TagClass.ContextSpecific, 0xA1, false, true},
+        {0xA0, TagClass.ContextSpecific, 0, false, true}
     };
   }
 }

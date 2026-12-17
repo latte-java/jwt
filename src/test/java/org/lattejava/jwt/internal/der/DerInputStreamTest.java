@@ -67,6 +67,19 @@ public class DerInputStreamTest {
     assertEquals(value.getBitString(), "00000110".substring(0, 8 - ignoredBits));
   }
 
+  @Test
+  public void copy_doesNotMoveCursor() throws Exception {
+    // Use case: Copying, comparing and hashing a stream part way through a parse leave its read position where it
+    // was.
+    DerInputStream stream = new DerInputStream(HexFormat.of().parseHex("020105020106"));
+    assertEquals(stream.readDerValue().getBigInteger().intValue(), 5);
+    assertEquals(stream.toByteArray(), HexFormat.of().parseHex("020105020106"));
+    assertEquals(stream.hashCode(), new DerInputStream(HexFormat.of().parseHex("020105020106")).hashCode());
+    assertEquals(stream, new DerInputStream(HexFormat.of().parseHex("020105020106")));
+    assertEquals(stream.readDerValue().getBigInteger().intValue(), 6);
+    assertEquals(stream.data.available(), 0);
+  }
+
   @Test(dataProvider = "ecPrivateKeyFiles")
   public void ec_private_key_notEncapsulated(String file, String curveOID) throws Exception {
     // Use case: An EC private key that is not wrapped in PKCS#8 is read as a sequence of its version, key value,
@@ -92,7 +105,7 @@ public class DerInputStreamTest {
 
     // Check the version and the curve.
     assertEquals(sequence[0].getBigInteger().intValue(), 1);
-    assertEquals(sequence[2].getOID().decode(), curveOID);
+    assertEquals(new DerInputStream(sequence[2]).getOID().decode(), curveOID);
   }
 
   @DataProvider(name = "ecPrivateKeyFiles")
@@ -191,6 +204,42 @@ public class DerInputStreamTest {
     assertEquals(sequence[1].getBitString(), "00000100000000000000010010001010101101001101011001100111111110110000010010000111111001100000001111101000100100110001110100010010010001110110010001111101101011101001101111111100000110110011011111111100101001100110010010010100001001111100011101000001101111101011101100010010001011010010001011111110100111010010001100101101010000000010111001100101101100100110100000010011001010101001110010011101111100101001110111010110011001000101100100100111110111000001100100010100100000011000001111101011001101110001101011010001111100010110011100110010000000011110100001011011001100011000011111011100010001001010111100010001011111011110000111000110110110010111000111110010010110001100110100001111101110000100010101010110011100001010000001110111111001001101110000010111100001011100011110111101100110011110001101110010100011101100100000001001000000011001001111000001011010000010011111010001111101000101101010000011011001101011001111000010011100111000000000010001101001110000111101010100001101100110100101011000101100011001111110100011110111110000000111100110110001101110111110001100");
   }
 
+  @DataProvider(name = "malformed")
+  public Object[][] malformed() {
+    return new Object[][]{
+        {"empty input", ""},
+        {"tag only", "30"},
+        {"long-form length with no length bytes", "3082"},
+        {"long-form length cut short", "308201"},
+        {"length longer than the data", "30050201"},
+        {"indefinite length", "30800000"},
+        {"five length bytes", "30850000000001"},
+        {"negative four-byte length", "308480000000"},
+        {"long form for a short length", "308103020105"},
+        {"inner tag only", "300102"},
+        {"inner length longer than the data", "3003020501"},
+        {"inner long-form length cut short", "3003048201"},
+        {"inner length of 2 GB", "300604847FFFFFFF"},
+        {"inner length of 1 GB", "3006048440000000"},
+        {"high-tag-number form", "30041F810000"},
+    };
+  }
+
+  @Test(dataProvider = "malformed")
+  public void malformed_rejected(String description, String hex) {
+    // Use case: every length is checked against the bytes that remain before anything is allocated, so truncated or
+    // oversized lengths fail with DerDecodingException instead of padding with 0xFF or allocating gigabytes
+    byte[] bytes = HexFormat.of().parseHex(hex);
+    assertThrows(description, DerDecodingException.class, () -> new DerInputStream(bytes).getSequence());
+  }
+
+  @Test
+  public void readDerValue_empty_rejected() {
+    // Use case: reading a value from an empty stream fails instead of producing a value with tag -1
+    assertThrows(DerDecodingException.class, () -> new DerInputStream(new byte[0]).readDerValue());
+    assertThrows(DerDecodingException.class, () -> new DerInputStream(new byte[0]).getOID());
+  }
+
   @Test
   public void getOID_rejects_a_wrong_tag_or_short_content() {
     // Use case: Reading an object identifier fails when the next value has another tag, or declares more content
@@ -201,7 +250,7 @@ public class DerInputStreamTest {
 
     DerDecodingException tooShort = expectThrows(DerDecodingException.class,
         () -> new DerInputStream(new byte[]{0x06, 0x02, 0x2A}).getOID());
-    assertEquals(tooShort.getMessage(), "Expected [2] bytes available to read Object Identifier but found [1]");
+    assertEquals(tooShort.getMessage(), "DER length [2] exceeds the [1] bytes available");
   }
 
   @Test
@@ -213,7 +262,7 @@ public class DerInputStreamTest {
 
     DerDecodingException tooShort = expectThrows(DerDecodingException.class,
         () -> new DerInputStream(new byte[]{0x30, 0x03, 0x05, 0x00}).getSequence());
-    assertEquals(tooShort.getMessage(), "DER length exceeds available data");
+    assertEquals(tooShort.getMessage(), "DER length [3] exceeds the [2] bytes available");
   }
 
   @DataProvider(name = "ignoredBitCounts")
@@ -225,7 +274,7 @@ public class DerInputStreamTest {
   public Object[][] malformedLengths() {
     return new Object[][]{
         // No length byte at all.
-        {new byte[]{0x04}, "Invalid DER encoding, unable to read length byte"},
+        {new byte[]{0x04}, "Unexpected end of DER data, expected a length"},
         // The indefinite form.
         {new byte[]{0x04, (byte) 0x80}, "Indefinite-length encoding is not allowed in DER (X.690 §10.1)"},
         // More length bytes than supported.
@@ -244,15 +293,15 @@ public class DerInputStreamTest {
     // Use case: A value that declares more content than remains is rejected.
     DerDecodingException e = expectThrows(DerDecodingException.class,
         () -> new DerInputStream(new byte[]{0x04, 0x02, 0x01}).readDerValue());
-    assertEquals(e.getMessage(), "DER length exceeds available data");
+    assertEquals(e.getMessage(), "DER length [2] exceeds the [1] bytes available");
   }
 
   @Test(dataProvider = "malformedLengths")
   public void readDerValue_rejects_a_malformed_length(byte[] bytes, String message) {
-    // Use case: A length that is missing, indefinite, too wide, or not in its shortest form is rejected with the
-    // fault as the cause.
+    // Use case: A length that is missing, indefinite, too wide, or not in its shortest form is rejected with an
+    // error naming the fault.
     DerDecodingException e = expectThrows(DerDecodingException.class, () -> new DerInputStream(bytes).readDerValue());
-    assertEquals(e.getCause().getMessage(), message);
+    assertEquals(e.getMessage(), message);
   }
 
   @Test

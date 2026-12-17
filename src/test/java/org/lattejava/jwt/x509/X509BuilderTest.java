@@ -17,6 +17,7 @@ import java.util.function.*;
 
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEMDecoder;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
@@ -299,6 +300,26 @@ public class X509BuilderTest extends BaseJWTTest {
 
     assertEquals(cert.getNotBefore().toInstant(), notBefore);
     assertEquals(cert.getNotAfter().toInstant(), notAfter);
+  }
+
+  @Test
+  public void validity_before1950() throws Exception {
+    // Use case: A validity date before 1950 is written in the four-digit-year encoding, so it reads back as the same
+    // instant and not one a century later.
+    KeyPair kp = generateKeyPair(Algorithm.ES256);
+    Instant notBefore = Instant.parse("1949-06-01T00:00:00Z");
+    Instant notAfter = Instant.parse("1950-01-01T00:00:00Z");
+
+    X509Certificate cert = complete(kp, Algorithm.ES256).validity(notBefore, notAfter).build();
+
+    // The JDK reads both dates back.
+    assertEquals(cert.getNotBefore().toInstant(), notBefore);
+    assertEquals(cert.getNotAfter().toInstant(), notAfter);
+
+    // So does this library's own decoder.
+    PEMDecoder.TBSFields tbs = new PEMDecoder().decodeTBSCertificateFields(cert.getEncoded());
+    assertEquals(tbs.notBefore(), notBefore);
+    assertEquals(tbs.notAfter(), notAfter);
   }
 
   @Test

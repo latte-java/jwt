@@ -68,6 +68,16 @@ public class ObjectIdentifierTest {
     assertEquals(e.getMessage(), "Object identifier node larger than [4] bytes is not supported");
   }
 
+  @Test(dataProvider = "malformedEncodings")
+  public void decode_rejects_malformed(int[] encoded, String message) {
+    // Use case: Identifier content that is empty, pads an arc with a leading zero, or ends partway through an arc
+    // is rejected as malformed DER.
+    ObjectIdentifier oid = new ObjectIdentifier(bytes(encoded));
+
+    DerDecodingException e = expectThrows(DerDecodingException.class, oid::decode);
+    assertEquals(e.getMessage(), message);
+  }
+
   @Test
   public void dn_attribute_constants() {
     // Use case: The distinguished name attribute constants carry their X.520 object identifiers.
@@ -132,18 +142,53 @@ public class ObjectIdentifierTest {
     assertEquals(e.getMessage(), "oid");
   }
 
+  @Test
+  public void equals_ignoresDecodeCache() throws Exception {
+    // Use case: Two identifiers with the same bytes are equal and hash alike whether or not one of them has been
+    // decoded.
+    ObjectIdentifier decoded = new ObjectIdentifier(ObjectIdentifier.encode(ObjectIdentifier.EdDSA_25519));
+    decoded.decode();
+    ObjectIdentifier fresh = new ObjectIdentifier(ObjectIdentifier.encode(ObjectIdentifier.EdDSA_25519));
+    assertEquals(decoded, fresh);
+    assertEquals(decoded.hashCode(), fresh.hashCode());
+  }
+
+  @DataProvider(name = "malformedEncodings")
+  public Object[][] malformedEncodings() {
+    return new Object[][]{
+        {new int[]{}, "Expected at least [1] Object Identifier content byte but found [0]"},
+        // A padded arc in the middle, at the start, and on its own
+        {new int[]{0x2B, 0x80, 0x65, 0x70}, "Object identifier arc is not minimally encoded"},
+        {new int[]{0x80, 0x2B, 0x65, 0x70}, "Object identifier arc is not minimally encoded"},
+        {new int[]{0x80, 0x80}, "Object identifier arc is not minimally encoded"},
+        // The last byte still has its continuation bit set
+        {new int[]{0x2B, 0x65, 0xF0}, "Object identifier ends partway through an arc"}
+    };
+  }
+
   @DataProvider(name = "malformedOIDs")
   public Object[][] malformedOIDs() {
     return new Object[][]{
         {"", "OID must have at least [2] arcs but found []"},
         {"1", "OID must have at least [2] arcs but found [1]"},
         {"3.0.1", "First OID arc must be [0], [1], or [2] but found [3.0.1]"},
-        {"-1.0", "First OID arc must be [0], [1], or [2] but found [-1.0]"},
         {"1.40", "Second OID arc out of range [1.40]"},
-        {"1.-1", "Second OID arc out of range [1.-1]"},
+        // Too large to fold into the first byte with arc 2
+        {"2.9223372036854775807", "Second OID arc out of range [2.9223372036854775807]"},
         {"a.b.c", "Invalid arc in OID [a.b.c]"},
         {"1.2.x", "Invalid arc in OID [1.2.x]"},
-        {"1.2.-3", "Negative arc in OID [1.2.-3]"}
+        // Empty arcs
+        {"1.2.", "Invalid arc in OID [1.2.]"},
+        {"1..2", "Invalid arc in OID [1..2]"},
+        // Signs
+        {"-1.0", "Invalid arc in OID [-1.0]"},
+        {"1.-1", "Invalid arc in OID [1.-1]"},
+        {"1.2.-3", "Invalid arc in OID [1.2.-3]"},
+        {"1.2.+3", "Invalid arc in OID [1.2.+3]"},
+        // Leading zero
+        {"01.2", "Invalid arc in OID [01.2]"},
+        // Wider than a long
+        {"1.2.99999999999999999999", "Invalid arc in OID [1.2.99999999999999999999]"}
     };
   }
 

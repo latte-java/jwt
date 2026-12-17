@@ -188,11 +188,14 @@ public class Tag {
   }
 
   /**
-   * @param tag a tag
-   * @return true if this tag has the same value as requested
+   * Compare the whole tag byte: class, primitive or constructed form, and tag number. Comparing the tag number alone
+   * would let a context-specific {@code [2]} pass as an INTEGER.
+   *
+   * @param tag the raw tag byte, such as {@link #Integer} or {@link #Sequence}.
+   * @return true if this tag's raw byte equals {@code tag}.
    */
   public boolean is(int tag) {
-    return value == (tag & 0b00011111);
+    return (rawByte & 0xFF) == (tag & 0xFF);
   }
 
   public boolean isConstructed() {

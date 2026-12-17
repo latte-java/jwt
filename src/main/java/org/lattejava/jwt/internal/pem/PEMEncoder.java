@@ -66,8 +66,9 @@ public class PEMEncoder {
         byte[] encodedKey = key.getEncoded();
 
         DerValue[] sequence = new DerInputStream(encodedKey).getSequence();
-        ObjectIdentifier algorithmOID = sequence[1].getOID();
-        ObjectIdentifier curveOID = sequence[1].getOID();
+        DerInputStream algorithmIdentifier = new DerInputStream(sequence[1]);
+        ObjectIdentifier algorithmOID = algorithmIdentifier.getOID();
+        ObjectIdentifier curveOID = algorithmIdentifier.getOID();
 
         // DER Encoded PKCS#8  - version 0
         // ------------------------------------------------------
