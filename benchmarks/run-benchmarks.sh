@@ -21,7 +21,7 @@ NO_BUILD=0
 DO_UPDATE=0
 PROFILES=()
 INCLUDE=""
-COOLDOWN=1
+COOLDOWN=0
 
 usage() {
   cat <<'EOF'
@@ -32,10 +32,11 @@ Usage: run-benchmarks.sh [options]
   --operations <list>   Subset of operations (comma-separated)
   --label      <name>   Appended to results filename
   --duration   <time>   Shortcut: sets warmup-time AND measurement-time (e.g. 5s)
-  --quick               Preset: 5s warmup, 10s measurement, 1 fork, no cooldown
+  --quick               Preset: 5s warmup, 10s measurement, 1 fork
   --no-build            Skip latte build, reuse existing JARs
-  --no-cooldown         Start each library right after the previous one instead of waiting
-                        for the CPU to cool to its starting temperature (macOS only)
+  --cooldown            Before each library, wait until the CPU is back within 2°C of its
+                        temperature before the build, so run order gives no library an edge.
+                        macOS on Apple Silicon only; anywhere else it fails before the build.
   --update              Run update-benchmarks.sh after the run completes
   --profile    <name>   Enable a JMH profiler. Repeatable: --profile gc --profile stack.
                         Common choices: gc (allocation rate / B-per-op), stack (sampled
@@ -71,10 +72,9 @@ capture_run_conditions() {
   } > "${out}"
 }
 
-# Prints the hottest CPU die temperature in °C, or nothing when the machine has no reading. Only macOS on Apple
-# Silicon has one: thermal/cpu-temp.swift, compiled into thermal/build/ when the source is newer than the binary.
+# Prints the hottest CPU die temperature in °C, or nothing when it can't be read. macOS on Apple Silicon only: it runs
+# thermal/cpu-temp.swift, compiled into thermal/build/ when the source is newer than the binary.
 cpu_temp() {
-  [[ "$(uname -s)" == "Darwin" ]] || return 0
   local src="${BENCH_DIR}/thermal/cpu-temp.swift" tool="${BENCH_DIR}/thermal/build/cpu-temp"
   if [[ ! "${tool}" -nt "${src}" ]]; then
     mkdir -p "$(dirname "${tool}")"
@@ -110,7 +110,7 @@ while [[ $# -gt 0 ]]; do
     --duration)   DURATION="$2";   shift 2 ;;
     --quick)      QUICK=1;         shift   ;;
     --no-build)   NO_BUILD=1;      shift   ;;
-    --no-cooldown) COOLDOWN=0;     shift   ;;
+    --cooldown)   COOLDOWN=1;      shift   ;;
     --update)     DO_UPDATE=1;     shift   ;;
     --profile)    PROFILES+=("$2"); shift 2 ;;
     --include)    INCLUDE="$2";    shift 2 ;;
@@ -139,7 +139,7 @@ FORKS="$(yaml_jmh forks)"
 THREADS="$(yaml_jmh threads)"
 
 if (( QUICK == 1 )); then
-  WARMUP_TIME="5s"; MEASURE_TIME="10s"; FORKS=1; COOLDOWN=0
+  WARMUP_TIME="5s"; MEASURE_TIME="10s"; FORKS=1
 fi
 if [[ -n "${DURATION}" ]]; then
   WARMUP_TIME="${DURATION}"; MEASURE_TIME="${DURATION}"
@@ -153,6 +153,11 @@ java -version 2>&1 | head -1 | grep -qE 'version "(2[5-9]|[3-9][0-9])' || {
   java -version >&2
   exit 1
 }
+if (( COOLDOWN == 1 )) && [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "--cooldown is only available on macOS on Apple Silicon. It waits on CPU die temperatures, which this script" >&2
+  echo "can't read on $(uname -s). Run without --cooldown." >&2
+  exit 1
+fi
 [[ -d "${FIXTURES_DIR}" ]] || { echo "fixtures missing: ${FIXTURES_DIR}" >&2; exit 1; }
 [[ -f "${FIXTURES_DIR}/claims.json" ]] || { echo "fixtures incomplete (no claims.json)" >&2; exit 1; }
 IFS=',' read -ra LIBS_ARRAY <<< "${LIBS_TO_RUN}"
@@ -163,9 +168,9 @@ echo "  ok"
 
 # ── cooldown limit
 # Libraries run one after another, and a fanless laptop slows down as it heats, so without a pause each library would
-# start on a machine the ones before it had heated. Before each library the run waits until the hottest CPU die sensor
-# is back within COOLDOWN_TOLERANCE_C of its reading here, before the build. Every library then starts from the same
-# temperature, and the order gives none of them an edge.
+# start on a machine the ones before it had heated. With --cooldown, before each library the run waits until the
+# hottest CPU die sensor is back within COOLDOWN_TOLERANCE_C of its reading here, before the build. Every library
+# then starts from the same temperature, and the order gives none of them an edge.
 COOLDOWN_TOLERANCE_C=2
 COOLDOWN_MAX_S=1800
 COOLDOWN_LIMIT_C=""
@@ -179,8 +184,9 @@ if (( COOLDOWN == 1 )); then
     COOLDOWN_LIMIT_C="$(awk -v t="${start_temp}" -v d="${COOLDOWN_TOLERANCE_C}" 'BEGIN { printf "%.1f", t + d }')"
     echo "→ cooldown: CPU at ${start_temp}°C, so each library starts at or below ${COOLDOWN_LIMIT_C}°C"
   else
-    echo "→ cooldown: no CPU temperature reading on this machine, so libraries run back to back" >&2
-    COOLDOWN=0
+    echo "--cooldown couldn't read the CPU temperature. It needs macOS on Apple Silicon, and swiftc from the Xcode" >&2
+    echo "Command Line Tools to build thermal/cpu-temp.swift. Run without --cooldown." >&2
+    exit 1
   fi
 fi
 
