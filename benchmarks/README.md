@@ -13,6 +13,10 @@ The latest committed results are in [`BENCHMARKS.md`](BENCHMARKS.md).
 # Full run (~2.5 hours with the canonical config: 3 forks × 3×10s measurement)
 ./run-benchmarks.sh
 
+# Full run that lets the CPU cool down before each library, so run order gives no library an
+# edge. macOS on Apple Silicon only. Use it for results you publish; it adds the cooldown time.
+./run-benchmarks.sh --cooldown
+
 # Subset of libraries
 ./run-benchmarks.sh --libraries baseline,latte-jwt
 
@@ -62,6 +66,14 @@ JMH numbers depend on what else the CPU is doing. For results worth quoting:
 - **macOS:** connect AC power, disable Low Power Mode, close other applications. The
   orchestrator runs `pmset -g therm` and writes the result into the run-conditions sidecar JSON.
   If `CPU_Speed_Limit` is below 100, your CPU was throttled and absolute numbers are unreliable.
+- **Cooldown (`--cooldown`, macOS on Apple Silicon only):** libraries run one after another, and a
+  laptop slows down as it heats, so the run order would favor the libraries that go first. With
+  `--cooldown`, before each library the orchestrator waits until the hottest CPU die sensor is back
+  within 2°C of its reading before the build, for up to 30 minutes, so every library starts from
+  the same temperature. It reads the sensors with `thermal/cpu-temp.swift`, which it compiles on
+  first use with `swiftc` from the Xcode Command Line Tools. The temperature each library started
+  at is in the run-conditions sidecar JSON. On Linux, or on a Mac where the sensors can't be read,
+  `--cooldown` fails before the build and says why.
 - **Linux:** set the `cpufreq` governor to `performance` and consider disabling Turbo Boost:
 
   ```bash

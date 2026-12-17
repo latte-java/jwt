@@ -10,7 +10,7 @@ project(group: "org.lattejava.jwt.benchmarks", name: "latte-jwt-bench", version:
   dependencies {
     group(name: "compile") {
       dependency(id: "org.lattejava.jwt.benchmarks:harness:0.1.0-{integration}")
-      dependency(id: "org.lattejava:jwt:0.1.0-{integration}")
+      dependency(id: "org.lattejava:jwt:0.3.0")
       dependency(id: "org.openjdk.jmh:jmh-core:${jmhVersion}")
       dependency(id: "org.openjdk.jmh:jmh-generator-annprocess:${jmhVersion}")
     }
@@ -23,7 +23,9 @@ dependency = loadPlugin(id: "org.lattejava.plugin:dependency:0.1.5")
 java       = loadPlugin(id: "org.lattejava.plugin:java:0.1.8")
 idea       = loadPlugin(id: "org.lattejava.plugin:idea:0.1.5")
 
-java.settings.javaVersion = "21"
+java.settings.javaVersion = "25"
+// Since JDK 23 javac runs annotation processors only when asked, and JMH generates its benchmark list with one.
+java.settings.compilerArguments = "-g -proc:full"
 
 target(name: "clean") { java.clean() }
 target(name: "build") { java.compileMain(); java.jar() }

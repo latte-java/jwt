@@ -21,6 +21,7 @@ NO_BUILD=0
 DO_UPDATE=0
 PROFILES=()
 INCLUDE=""
+COOLDOWN=0
 
 usage() {
   cat <<'EOF'
@@ -33,6 +34,9 @@ Usage: run-benchmarks.sh [options]
   --duration   <time>   Shortcut: sets warmup-time AND measurement-time (e.g. 5s)
   --quick               Preset: 5s warmup, 10s measurement, 1 fork
   --no-build            Skip latte build, reuse existing JARs
+  --cooldown            Before each library, wait until the CPU is back within 2°C of its
+                        temperature before the build, so run order gives no library an edge.
+                        macOS on Apple Silicon only; anywhere else it fails before the build.
   --update              Run update-benchmarks.sh after the run completes
   --profile    <name>   Enable a JMH profiler. Repeatable: --profile gc --profile stack.
                         Common choices: gc (allocation rate / B-per-op), stack (sampled
@@ -58,11 +62,42 @@ capture_run_conditions() {
         printf '  "cpufreq_governor": %s,\n' "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor | jq -Rs .)"
       fi
     fi
+    if (( COOLDOWN == 1 )); then
+      printf '  "cooldown": %s,\n' "$(printf 'limit %s°C\n%s' "${COOLDOWN_LIMIT_C}" "${COOLDOWN_LOG}" | jq -Rs .)"
+    fi
     printf '  "java": %s,\n' "$(java -XshowSettings:properties -version 2>&1 | grep -E "^[[:space:]]+(java\.version|os\.|sun\.arch|java\.vm)" | jq -Rs .)"
     printf '  "jmh_args": "%s",\n' "${JMH_ARGS[*]}"
     printf '  "captured_at": "%s"\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo '}'
   } > "${out}"
+}
+
+# Prints the hottest CPU die temperature in °C, or nothing when it can't be read. macOS on Apple Silicon only: it runs
+# thermal/cpu-temp.swift, compiled into thermal/build/ when the source is newer than the binary.
+cpu_temp() {
+  local src="${BENCH_DIR}/thermal/cpu-temp.swift" tool="${BENCH_DIR}/thermal/build/cpu-temp"
+  if [[ ! "${tool}" -nt "${src}" ]]; then
+    mkdir -p "$(dirname "${tool}")"
+    swiftc -O -o "${tool}" "${src}" >/dev/null 2>&1 || return 0
+  fi
+  "${tool}" 2>/dev/null || true
+}
+
+# Waits until the CPU is back at or below COOLDOWN_LIMIT_C, for at most COOLDOWN_MAX_S, and records the temperature
+# the library starts at.
+cooldown() {
+  local lib="$1" start="${SECONDS}" temp
+  temp="$(cpu_temp)"
+  while awk -v t="${temp}" -v limit="${COOLDOWN_LIMIT_C}" 'BEGIN { exit !(t > limit) }'; do
+    if (( SECONDS - start >= COOLDOWN_MAX_S )); then
+      echo "    cooldown: still ${temp}°C after $(( SECONDS - start ))s, starting anyway" >&2
+      break
+    fi
+    sleep 15
+    temp="$(cpu_temp)"
+  done
+  echo "    cooldown: ${temp}°C after $(( SECONDS - start ))s"
+  COOLDOWN_LOG+="${lib}: started at ${temp}°C after $(( SECONDS - start ))s"$'\n'
 }
 
 # ── arg parsing
@@ -75,6 +110,7 @@ while [[ $# -gt 0 ]]; do
     --duration)   DURATION="$2";   shift 2 ;;
     --quick)      QUICK=1;         shift   ;;
     --no-build)   NO_BUILD=1;      shift   ;;
+    --cooldown)   COOLDOWN=1;      shift   ;;
     --update)     DO_UPDATE=1;     shift   ;;
     --profile)    PROFILES+=("$2"); shift 2 ;;
     --include)    INCLUDE="$2";    shift 2 ;;
@@ -112,11 +148,16 @@ fi
 # ── sanity check
 echo "→ sanity check"
 command -v latte >/dev/null || { echo "latte not on PATH" >&2; exit 1; }
-java -version 2>&1 | head -1 | grep -qE 'version "(2[1-9]|[3-9][0-9])' || {
-  echo "Java 21+ required" >&2
+java -version 2>&1 | head -1 | grep -qE 'version "(2[5-9]|[3-9][0-9])' || {
+  echo "Java 25+ required (latte-jwt targets Java 25)" >&2
   java -version >&2
   exit 1
 }
+if (( COOLDOWN == 1 )) && [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "--cooldown is only available on macOS on Apple Silicon. It waits on CPU die temperatures, which this script" >&2
+  echo "can't read on $(uname -s). Run without --cooldown." >&2
+  exit 1
+fi
 [[ -d "${FIXTURES_DIR}" ]] || { echo "fixtures missing: ${FIXTURES_DIR}" >&2; exit 1; }
 [[ -f "${FIXTURES_DIR}/claims.json" ]] || { echo "fixtures incomplete (no claims.json)" >&2; exit 1; }
 IFS=',' read -ra LIBS_ARRAY <<< "${LIBS_TO_RUN}"
@@ -124,6 +165,30 @@ for lib in "${LIBS_ARRAY[@]}"; do
   [[ -d "$(lib_dir_for "${lib}")" ]] || { echo "library dir missing: $(lib_dir_for "${lib}")" >&2; exit 1; }
 done
 echo "  ok"
+
+# ── cooldown limit
+# Libraries run one after another, and a fanless laptop slows down as it heats, so without a pause each library would
+# start on a machine the ones before it had heated. With --cooldown, before each library the run waits until the
+# hottest CPU die sensor is back within COOLDOWN_TOLERANCE_C of its reading here, before the build. Every library
+# then starts from the same temperature, and the order gives none of them an edge.
+COOLDOWN_TOLERANCE_C=2
+COOLDOWN_MAX_S=1800
+COOLDOWN_LIMIT_C=""
+COOLDOWN_LOG=""
+if (( COOLDOWN == 1 )); then
+  # The first call can compile the reader, so let that heat pass before the reference reading.
+  cpu_temp >/dev/null
+  sleep 15
+  start_temp="$(cpu_temp)"
+  if [[ -n "${start_temp}" ]]; then
+    COOLDOWN_LIMIT_C="$(awk -v t="${start_temp}" -v d="${COOLDOWN_TOLERANCE_C}" 'BEGIN { printf "%.1f", t + d }')"
+    echo "→ cooldown: CPU at ${start_temp}°C, so each library starts at or below ${COOLDOWN_LIMIT_C}°C"
+  else
+    echo "--cooldown couldn't read the CPU temperature. It needs macOS on Apple Silicon, and swiftc from the Xcode" >&2
+    echo "Command Line Tools to build thermal/cpu-temp.swift. Run without --cooldown." >&2
+    exit 1
+  fi
+fi
 
 # ── build
 if (( NO_BUILD == 0 )); then
@@ -165,8 +230,10 @@ JMH_CORE_JAR="${M2_REPO}/org/openjdk/jmh/jmh-core/${JMH_VERSION}/jmh-core-${JMH_
 JOPT_JAR="${M2_REPO}/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar"
 MATH3_JAR="${M2_REPO}/org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar"
 
-# JAR for the latte-jwt library itself (only needed by the latte-jwt adapter).
-LATTE_JWT_JAR="${LATTE_CACHE}/org/lattejava/jwt/0.1.0-{integration}/jwt-0.1.0-{integration}.jar"
+# JAR for the latte-jwt library itself (only needed by the latte-jwt adapter). The version is read from the
+# adapter's project.latte so the two can't drift apart.
+LATTE_JWT_VERSION="$(grep -oE 'org\.lattejava:jwt:[^"]+' "$(lib_dir_for latte-jwt)/project.latte" | cut -d: -f3)"
+LATTE_JWT_JAR="${LATTE_CACHE}/org/lattejava/jwt/${LATTE_JWT_VERSION}/jwt-${LATTE_JWT_VERSION}.jar"
 
 # JARs for the auth0/java-jwt adapter and its Jackson 2.15.4 transitives.
 # auth0/java-jwt is a Maven Central artifact; Latte resolves it into ~/.m2/repository.
@@ -347,6 +414,9 @@ for lib in "${LIBS_ARRAY[@]}"; do
   cp="$(classpath_for_library "${lib}")"
   out="${TMP_DIR}/${lib}.json"
   echo "  ${lib} → ${out}"
+  if (( COOLDOWN == 1 )); then
+    cooldown "${lib}"
+  fi
   # When --include is set, bypass the harness BenchmarkRunner and call JMH's main
   # directly with the user-supplied regex as a positional arg. The harness wrapper
   # adds a class-level include that JMH ORs (rather than ANDs) with any other
