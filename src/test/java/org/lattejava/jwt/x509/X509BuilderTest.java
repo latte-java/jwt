@@ -16,6 +16,7 @@ import java.time.temporal.*;
 
 import org.lattejava.jwt.*;
 import org.lattejava.jwt.internal.pem.*;
+import org.lattejava.jwt.internal.pem.PEMDecoder;
 import org.testng.annotations.*;
 
 import static org.testng.Assert.*;
