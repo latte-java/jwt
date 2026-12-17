@@ -439,8 +439,8 @@ public final class JSONWebKey {
    * reject a repeated member name outright -- a JWK carrying {@code kid} or {@code kty} twice is refused rather than
    * resolved to one of the two.
    *
-   * <p>Unlike {@link #fromMap(Map)} this applies no shape checks on registered parameters; a {@code key_ops} that is
-   * not an array of strings fails inside the parser rather than with the targeted message {@code fromMap} produces.
+   * <p>A registered parameter of the wrong JSON type fails inside the parser rather than with the targeted message
+   * {@link #fromMap(Map)} produces; a {@code key_ops} that is not an array of strings is one example.
    *
    * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, carry a registered member with
    *                                 the wrong JSON type, or carry a null element in {@code key_ops} or {@code x5c}.

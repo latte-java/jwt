@@ -1200,7 +1200,7 @@ public class JSONWebKey {
     private final String use;
     private final List<String> key_ops;     // RFC 7517 §4.3
     private final String x5u;               // RFC 7517 §4.6
-    private final String d, dp, dq, e, n, p, q, qi;
+    private final String d, dp, dq, e, k, n, p, q, qi;
     private final String x, y;
     private final List<String> x5c;
     private final String x5t;
@@ -1266,8 +1266,8 @@ public class JSONWebKey {
     public static PublicKey parse(JSONWebKey key) { ... }
 
     /**
-     * Debug-friendly representation. Private key material fields (d, dp, dq, p,
-     * q, qi) are replaced with "***" regardless of whether they are populated.
+     * Debug-friendly representation. Private key material fields (d, dp, dq, k,
+     * p, q, qi) are replaced with "***" regardless of whether they are populated.
      * For the full content (public use), call {@link #toJSON()} explicitly or
      * access fields directly.
      */
@@ -1307,13 +1307,13 @@ public class JSONWebKey {
 
 ### Private Key Material Handling
 
-`JSONWebKey` can hold private key material (`d`, `dp`, `dq`, `p`, `q`, `qi` for RSA; `d` for EC/OKP). Two defensive measures:
+`JSONWebKey` can hold private key material (`d`, `dp`, `dq`, `p`, `q`, `qi` for RSA; `d` for EC/OKP; `k` for `oct`). Two defensive measures:
 
 **1. Redacted `toString()`.** `toString()` replaces all private-material fields with `"***"`, so that a careless `log.debug("key={}", jwk)` or a Java debugger variables panel does not accidentally surface private key bytes. This is not security-critical (callers with JWK access can inspect fields directly), but it closes the most common foot-gun.
 
 The current code uses `toString()` extensively in test failure messages and logs -- migrating it to always-redact prevents regressions where new debug logging inadvertently leaks private material.
 
-**2. `toPublicJSONWebKey()`.** Returns a copy with all private fields nulled. Intended for serving a JWKS endpoint from a private key without manually filtering fields:
+**2. `toPublicJSONWebKey()`.** Returns a copy with all private fields nulled. An `oct` key has no public part, so its copy carries the metadata and no key material. Intended for serving a JWKS endpoint from a private key without manually filtering fields:
 
 ```java
 // Build keypair, serve the public half on /.well-known/jwks.json
