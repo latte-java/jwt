@@ -8,6 +8,7 @@ package org.lattejava.jwt.jwks;
 import java.net.*;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
 import com.sun.net.httpserver.*;
@@ -514,6 +515,46 @@ public class JWKSTest extends BaseTest {
 
     // The late result was not applied.
     assertNull(source.lastSuccessfulRefresh());
+  }
+
+  @Test
+  public void close_whileRefreshInflight_stopsTheFetch() throws Exception {
+    // Use case: Closing the key set while a fetch is in flight stops that fetch, where it would otherwise run until
+    // the server answered.
+    // A server that holds its response until the test lets go of it.
+    CountDownLatch requestArrived = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    HttpServer srv = HttpServer.create(new InetSocketAddress(PORT), 0);
+    httpServers.add(srv);
+    srv.createContext("/jwks.json", exchange -> {
+      requestArrived.countDown();
+      try {
+        release.await(30, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      exchange.close();
+    });
+    srv.start();
+
+    // The build stops waiting while the fetch is still running. The customizer runs on the thread that fetches.
+    AtomicReference<Thread> fetcher = new AtomicReference<>();
+    JWKS source = JWKS.fromJWKS("http://localhost:" + PORT + "/jwks.json")
+                      .httpConnectionCustomizer(connection -> fetcher.set(Thread.currentThread()))
+                      .refreshTimeout(Duration.ofMillis(50))
+                      .scheduledRefresh(false)
+                      .build();
+    try {
+      assertTrue(requestArrived.await(5, TimeUnit.SECONDS));
+
+      // Closing ends the fetch while the server is still holding the response.
+      source.close();
+      assertTrue(fetcher.get().join(Duration.ofSeconds(5)));
+      assertEquals(release.getCount(), 1);
+    } finally {
+      release.countDown();
+      source.close();
+    }
   }
 
   @Test
