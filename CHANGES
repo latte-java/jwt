@@ -1,8 +1,7 @@
 Latte JWT Changes
 
-Changes in 1.0.0
+Changes in 0.3.0
 
- * Initial release.
  * JSON is now read and written by the runtime that the org.lattejava:json annotation processor generates into this
    module. Measured with JMH on HS256, encode is 47% faster and decode + verify is 29% faster than the previous
    hand-written parser. The library still has zero runtime dependencies.
@@ -104,3 +103,13 @@ Changes in 1.0.0
    content. DerValue.getPositiveBigInteger is removed.
  * JWKS clears its in-flight refresh before completing it. A resolve that ran just after a refresh finished could get
    that finished refresh back and skip fetching, so a stale key past maxStaleness was not refreshed.
+
+Changes in 0.2.0
+
+ * Breaking: removed JWTDecoder.Builder.fixedTime. Use clock(Clock.fixed(instant, ZoneOffset.UTC)).
+ * Fixed the JWKS refresh on a key miss, which waited for the next scheduled refresh instead of minRefreshInterval, so
+   a rotated key was not picked up. Added JWKS.lastRefreshAttempt().
+
+Changes in 0.1.0
+
+ * Initial release.
