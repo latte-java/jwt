@@ -33,6 +33,24 @@ The latest committed results are in [`BENCHMARKS.md`](BENCHMARKS.md).
 ./compare-results.sh results/A.json results/B.json --threshold 5
 ```
 
+Each run writes `results/<YYYY-MM-DDTHH-MM-SSZ>[-label].json` and its `.conditions.json` sidecar, then copies
+them to `results/latest.json` and `results/latest.conditions.json`, the only results files that are committed.
+
+## Workflow for a performance change
+
+1. On `main`, run a baseline: `./run-benchmarks.sh --label before`.
+2. Make the change.
+3. Run again: `./run-benchmarks.sh --label after`.
+4. Compare: `./compare-results.sh results/<...>-before.json results/<...>-after.json`. Rows that moved by 5 %
+   or more are flagged (`--threshold` changes that) and the script exits 1 if any got worse.
+5. When the change ships, publish with `./update-benchmarks.sh results/<...>-after.json` and commit
+   `results/latest.json`, `results/latest.conditions.json`, `BENCHMARKS.md` and `README.md`. If a later run
+   replaced the `latest` files, copy the labelled file and its sidecar over them first.
+
+Use `--cooldown` for runs you publish. On a fanless laptop heat builds up over a long run and later libraries
+run slower, so narrow both runs to the same `--libraries` and `--include`, or alternate short runs of each
+side, before trusting a few-percent difference.
+
 ## Profiling
 
 JMH ships a few built-in profilers; the orchestrator surfaces them via `--profile`
