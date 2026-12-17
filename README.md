@@ -34,10 +34,10 @@ Java JWT is intended to be fast and easy to use. It has zero external runtime de
 
 ## Installation
 
-If you are using Latte, you can add this to your build file:
+Requires Java 25 or later. If you are using Latte, you can add this to your build file:
 
 ```
-dependency(id: "org.lattejava:jwt:1.0.0")
+dependency(id: "org.lattejava:jwt:0.3.0")
 ```
 
 **NOTE:** We might support Maven in the future, but the plan for now is to support the Latte CLI tool.
@@ -50,7 +50,7 @@ The recommended entry points are the `Signers` and `Verifiers` factories. They t
 
 JWTs are built with an immutable fluent builder and serialized by a `JWTEncoder`. Decoding is done by a `JWTDecoder`, which takes a `VerifierResolver` — use `VerifierResolver.byKid(Map<String, Verifier>)` for a `kid`-indexed keyring, or `VerifierResolver.of(verifier)` to wrap a single verifier.
 
-For the happy path, `JWT.decode(encodedJWT, verifier)` (and an `(encodedJWT, verifier, validator)` overload) routes through a shared default `JWTDecoder` so you don't have to construct one. The same overloads accept a `VerifierResolver` when you have a keyring. Build your own `JWTDecoder` with `JWTDecoder.builder()` when you need non-default settings — a custom `JSONProcessor`, `clockSkew`, allowed algorithms, a custom `Clock`, etc. — and pass it to the `JWT.decode(encodedJWT, decoder, verifier)` overload (or call `decoder.decode(...)` directly).
+For the happy path, `JWT.decode(encodedJWT, verifier)` (and an `(encodedJWT, verifier, validator)` overload) routes through a shared default `JWTDecoder` so you don't have to construct one. The same overloads accept a `VerifierResolver` when you have a keyring. Build your own `JWTDecoder` with `JWTDecoder.builder()` when you need non-default settings — JSON parse limits, `clockSkew`, allowed algorithms, a custom `Clock`, etc. — and pass it to the `JWT.decode(encodedJWT, decoder, verifier)` overload (or call `decoder.decode(...)` directly).
 
 #### Sign and encode a JWT using HMAC
 ```java
