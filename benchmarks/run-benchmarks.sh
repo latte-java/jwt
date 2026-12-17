@@ -382,7 +382,7 @@ done
 echo "  ok"
 
 # ── measurement
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
+TS="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
 SUFFIX=""
 [[ -n "${LABEL}" ]] && SUFFIX="-${LABEL}"
 MERGED="${RESULTS_DIR}/${TS}${SUFFIX}.json"
