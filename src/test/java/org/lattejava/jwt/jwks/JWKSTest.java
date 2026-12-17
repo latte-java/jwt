@@ -1853,6 +1853,46 @@ public class JWKSTest extends BaseTest {
   }
 
   @Test
+  public void resolve_unknownKid_refreshOnMissTrue_singleflight_refreshFinishedAfterRead_noSecondFetch() throws Exception {
+    // Use case: A miss that read the cache just before another miss's refresh finished uses that refresh instead of
+    // fetching again.
+    startHttpServer(server -> server
+        .listenOn(PORT)
+        .handleURI("/jwks.json")
+        .andReturn(new ExpectedResponse()
+            .with(r -> r.response = RSA_JWKS_BODY)
+            .with(r -> r.status = 200)
+            .with(r -> r.contentType = "application/json")));
+
+    SettableClock clock = new SettableClock(Instant.parse("2026-04-25T12:00:00Z"));
+    JWKS source = JWKS.fromJWKS("http://localhost:" + PORT + "/jwks.json")
+                      .clock(clock)
+                      .build();
+    int callsAfterBuild = httpHandlers.get(httpHandlers.size() - 1).called;
+    Header unknown = Header.builder().alg(Algorithm.RS256).kid("unknown").build();
+
+    // Move past the minimum refresh interval so a miss may fetch.
+    clock.advance(Duration.ofMinutes(1));
+
+    // Start a miss and hold it after it has read the cache.
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch paused = clock.pauseNextRead(release);
+    FutureTask<Verifier> held = new FutureTask<>(() -> source.resolve(unknown));
+    Thread.ofVirtual().start(held);
+    assertTrue(paused.await(5, TimeUnit.SECONDS));
+
+    // A second miss refreshes while the first is held.
+    assertNull(source.resolve(unknown));
+    assertEquals(httpHandlers.get(httpHandlers.size() - 1).called, callsAfterBuild + 1);
+
+    // The held miss finds the refreshed cache and does not fetch again.
+    release.countDown();
+    assertNull(held.get(5, TimeUnit.SECONDS));
+    assertEquals(httpHandlers.get(httpHandlers.size() - 1).called, callsAfterBuild + 1);
+    source.close();
+  }
+
+  @Test
   public void retryAfter_belowBackoff_doesNotShrinkNextDueAt() throws Exception {
     // Use case: A server retry delay shorter than the backoff does not bring the next refresh earlier than the backoff.
     startHttpServer(server -> server
@@ -2138,6 +2178,7 @@ public class JWKSTest extends BaseTest {
    */
   static final class SettableClock extends Clock {
     private volatile Instant instant;
+    private final AtomicReference<Runnable> onNextRead = new AtomicReference<>();
 
     SettableClock(Instant instant) {
       this.instant = instant;
@@ -2150,6 +2191,10 @@ public class JWKSTest extends BaseTest {
 
     @Override
     public Instant instant() {
+      Runnable hook = onNextRead.getAndSet(null);
+      if (hook != null) {
+        hook.run();
+      }
       return instant;
     }
 
@@ -2160,6 +2205,25 @@ public class JWKSTest extends BaseTest {
 
     void advance(Duration amount) {
       this.instant = this.instant.plus(amount);
+    }
+
+    /**
+     * Holds the next read of this clock, on whichever thread makes it, until {@code release} counts down or five
+     * seconds pass.
+     *
+     * @return A latch that counts down once the held read has started.
+     */
+    CountDownLatch pauseNextRead(CountDownLatch release) {
+      CountDownLatch paused = new CountDownLatch(1);
+      onNextRead.set(() -> {
+        paused.countDown();
+        try {
+          release.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      });
+      return paused;
     }
   }
 }

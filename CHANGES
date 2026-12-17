@@ -1,5 +1,10 @@
 Latte JWT Changes
 
+Changes in 0.3.1
+
+ * Fixed a race in JWKS.resolve that could fetch the JWKS a second time within minRefreshInterval when many threads
+   looked up an unknown kid at once.
+
 Changes in 0.3.0
 
  * JSON is now read and written by the runtime that the org.lattejava:json annotation processor generates into this
