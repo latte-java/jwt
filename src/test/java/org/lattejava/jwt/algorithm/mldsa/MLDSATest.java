@@ -35,6 +35,54 @@ import static org.testng.Assert.*;
 public class MLDSATest extends BaseJWTTest {
   private static final byte[] RFC_9881_SEED = HexFormat.of().parseHex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
 
+  @DataProvider(name = "algorithmMismatchJWKs")
+  public Object[][] algorithmMismatchJWKs() {
+    JSONWebKey mlDSA44 = JSONWebKey.from(KeyPairs.generateMLDSA_44().publicKey());
+    JSONWebKey ed25519 = JSONWebKey.from(KeyPairs.generateEd25519().publicKey());
+    JSONWebKey ec256 = JSONWebKey.from(KeyPairs.generateEC_256().publicKey());
+    return new Object[][]{
+        // An AKP key labeled with a classical algorithm
+        {rebuild(mlDSA44).alg(Algorithm.ES256).kid("a").build(), InvalidJWKException.Reason.ALG_CRV_MISMATCH, "JWK [a] has inconsistent [alg=ES256], [kty=AKP], [crv=null]"},
+        {rebuild(mlDSA44).alg(Algorithm.Ed25519).kid("a").build(), InvalidJWKException.Reason.ALG_CRV_MISMATCH, "JWK [a] has inconsistent [alg=Ed25519], [kty=AKP], [crv=null]"},
+        // An AKP key that carries a curve
+        {rebuild(mlDSA44).crv("Ed25519").kid("a").build(), InvalidJWKException.Reason.ALG_CRV_MISMATCH, "JWK [a] has inconsistent [alg=ML-DSA-44], [kty=AKP], [crv=Ed25519]"},
+        // An AKP key with no algorithm
+        {rebuild(mlDSA44).alg(null).kid("a").build(), InvalidJWKException.Reason.MISSING_ALG, "JWK [a] is missing required member [alg]"},
+        // A classical key labeled with an ML-DSA algorithm
+        {rebuild(ed25519).alg(Algorithm.ML_DSA_44).kid("a").build(), InvalidJWKException.Reason.ALG_CRV_MISMATCH, "JWK [a] has inconsistent [alg=ML-DSA-44], [kty=OKP], [crv=Ed25519]"},
+        {rebuild(ec256).alg(Algorithm.ML_DSA_44).kid("a").build(), InvalidJWKException.Reason.ALG_CRV_MISMATCH, "JWK [a] has inconsistent [alg=ML-DSA-44], [kty=EC], [crv=P-256]"},
+    };
+  }
+
+  @DataProvider(name = "invalidPrivs")
+  public Object[][] invalidPrivs() {
+    JSONWebKey jwk = JSONWebKey.from(PEM.decode(KeyPairs.generateMLDSA_44().privateKey()).<PrivateKey>getPrivateKey());
+    return new Object[][]{
+        // An expanded private key in place of the seed
+        {rebuild(jwk).priv(Base64URL.encodeToString(new byte[2560])).kid("a").build(), "Expected AKP [priv] to be the [32]-byte seed but found [2560] bytes"},
+        // The seed of another key
+        {rebuild(jwk).priv(Base64URL.encodeToString(RFC_9881_SEED)).kid("a").build(), "AKP [priv] does not match [pub]"},
+    };
+  }
+
+  @DataProvider(name = "keyAlgorithmMismatches")
+  public Object[][] keyAlgorithmMismatches() {
+    KeyPair mlDSA44 = KeyPairs.generateMLDSA_44();
+    return new Object[][]{
+        // An ML-DSA key of another parameter set
+        {Algorithm.ML_DSA_65, mlDSA44, "ML-DSA key uses parameter set [ML-DSA-44] but requested algorithm [ML-DSA-65]", "ML-DSA key uses parameter set [ML-DSA-44] but requested algorithm [ML-DSA-65]"},
+        {Algorithm.ML_DSA_87, mlDSA44, "ML-DSA key uses parameter set [ML-DSA-44] but requested algorithm [ML-DSA-87]", "ML-DSA key uses parameter set [ML-DSA-44] but requested algorithm [ML-DSA-87]"},
+        // A classical key for an ML-DSA algorithm
+        {Algorithm.ML_DSA_44, KeyPairs.generateEd25519(), "Expected an ML-DSA key but found [{{algorithm}}]", "Expected an ML-DSA key but found [{{algorithm}}]"},
+        {Algorithm.ML_DSA_44, KeyPairs.generateEC_256(), "Expected an ML-DSA key but found [{{algorithm}}]", "Expected an ML-DSA key but found [{{algorithm}}]"},
+        // An ML-DSA key for a classical algorithm
+        {Algorithm.ES256, mlDSA44, "Expected private key of type [ECPrivateKey] but found [NamedPKCS8Key]", "Expected public key of type [ECPublicKey] but found [NamedX509Key]"},
+        {Algorithm.Ed25519, mlDSA44, "Expected private key of type [EdECPrivateKey] but found [NamedPKCS8Key]", "Expected public key of type [EdECPublicKey] but found [NamedX509Key]"},
+        {Algorithm.Ed448, mlDSA44, "Expected private key of type [EdECPrivateKey] but found [NamedPKCS8Key]", "Expected public key of type [EdECPublicKey] but found [NamedX509Key]"},
+        {Algorithm.RS256, mlDSA44, "Expected private key of type [RSAPrivateKey] but found [NamedPKCS8Key]", "Expected public key of type [RSAPublicKey] but found [NamedX509Key]"},
+    };
+  }
+
   @DataProvider(name = "malformedPEM")
   public Object[][] malformedPEM() throws Exception {
     byte[] rawPublicKey = MLDSAKeys.rawPublicKey(MLDSAKeys.derivePublicKey("ML-DSA-44", RFC_9881_SEED));
@@ -42,8 +90,17 @@ public class MLDSATest extends BaseJWTTest {
     byte[] trailing = Arrays.copyOf(seedChoice, seedChoice.length + 2);
     trailing[seedChoice.length] = 0x05;
     return new Object[][]{
-        {"PKCS#8 with NULL AlgorithmIdentifier parameters", privateKeyPEM(pkcs8(algorithmIdentifierWithNull(), seedChoice))},
-        {"PKCS#8 with trailing data after the seed", privateKeyPEM(pkcs8(algorithmIdentifier(), trailing))},
+        {"PKCS#8 with NULL AlgorithmIdentifier parameters", privateKeyPEM(pkcs8(algorithmIdentifierWithNull(), seedChoice)), "Expected no parameters in the ML-DSA AlgorithmIdentifier"},
+        {"PKCS#8 with trailing data after the seed", privateKeyPEM(pkcs8(algorithmIdentifier(), trailing)), "Unexpected trailing data after the [ML-DSA-44] private key"},
+        {"SPKI with NULL AlgorithmIdentifier parameters", publicKeyPEM(spki(algorithmIdentifierWithNull(), rawPublicKey, 0)), "Expected no parameters in the ML-DSA AlgorithmIdentifier"},
+        {"SPKI with unused bits in the BIT STRING", publicKeyPEM(spki(algorithmIdentifier(), rawPublicKey, 1)), "Invalid ML-DSA public key encoding"},
+        {"SPKI with a truncated public key", publicKeyPEM(spki(algorithmIdentifier(), Arrays.copyOf(rawPublicKey, 1311), 0)), "Invalid ML-DSA public key encoding"},
+    };
+  }
+
+  @DataProvider(name = "malformedPEMRejectedByJDK")
+  public Object[][] malformedPEMRejectedByJDK() throws Exception {
+    return new Object[][]{
         {"PKCS#8 with a constructed [0] seed tag", privateKeyPEM(pkcs8(algorithmIdentifier(), new DerOutputStream().writeValue(new DerValue(0xA0, RFC_9881_SEED)).toByteArray()))},
         {"PKCS#8 with a 31-byte seed", privateKeyPEM(pkcs8(algorithmIdentifier(), new DerOutputStream().writeValue(new DerValue(0x80, Arrays.copyOf(RFC_9881_SEED, 31))).toByteArray()))},
         {"PKCS#8 with an empty private key", privateKeyPEM(pkcs8(algorithmIdentifier(), new byte[0]))},
@@ -53,21 +110,33 @@ public class MLDSATest extends BaseJWTTest {
         {"PKCS#8 both form with a short expanded key", privateKeyPEM(pkcs8(algorithmIdentifier(), new DerOutputStream().writeValue(new DerValue(Tag.Sequence, new DerOutputStream()
             .writeValue(new DerValue(Tag.OctetString, RFC_9881_SEED))
             .writeValue(new DerValue(Tag.OctetString, new byte[10])))).toByteArray()))},
-        {"SPKI with NULL AlgorithmIdentifier parameters", publicKeyPEM(spki(algorithmIdentifierWithNull(), rawPublicKey, 0))},
-        {"SPKI with unused bits in the BIT STRING", publicKeyPEM(spki(algorithmIdentifier(), rawPublicKey, 1))},
-        {"SPKI with a truncated public key", publicKeyPEM(spki(algorithmIdentifier(), Arrays.copyOf(rawPublicKey, 1311), 0))},
     };
   }
 
   @DataProvider(name = "misbehavingProviders")
   public Object[][] misbehavingProviders() {
     return new Object[][]{
-        {Behavior.GENERATE_SEED},
-        {Behavior.NEVER_READS},
-        {Behavior.READS_TWICE},
-        {Behavior.RESEEDS},
-        {Behavior.WRONG_DERIVATION},
-        {Behavior.WRONG_LENGTH},
+        {Behavior.GENERATE_SEED, "Expected only a single request for the ML-DSA seed but found a request for [32] seed bytes"},
+        {Behavior.NEVER_READS, "Expected the ML-DSA key generator to read the seed exactly once but it read [0] times"},
+        {Behavior.READS_TWICE, "Expected a single request for [32] bytes of randomness but found a request for [32] bytes after [1] prior requests"},
+        {Behavior.RESEEDS, "Expected only a single request for the ML-DSA seed but found an attempt to reseed"},
+        {Behavior.WRONG_DERIVATION, "The [{{provider}}] ML-DSA key generator failed the [ML-DSA-65] known-answer test"},
+        {Behavior.WRONG_LENGTH, "Expected a single request for [32] bytes of randomness but found a request for [64] bytes after [0] prior requests"},
+    };
+  }
+
+  @DataProvider(name = "mlDSAOIDs")
+  public Object[][] mlDSAOIDs() {
+    return new Object[][]{{ObjectIdentifier.ML_DSA_44}, {ObjectIdentifier.ML_DSA_65}, {ObjectIdentifier.ML_DSA_87}};
+  }
+
+  @DataProvider(name = "nonMLDSAKeys")
+  public Object[][] nonMLDSAKeys() {
+    return new Object[][]{
+        // A secret key whose bytes look like a truncated DER SEQUENCE
+        {new javax.crypto.spec.SecretKeySpec(new byte[]{0x30, (byte) 0x84, 1, 1, 1, 1}, "HmacSHA256")},
+        {PEM.decode(KeyPairs.generateEC_256().publicKey()).getPublicKey()},
+        {null},
     };
   }
 
@@ -97,79 +166,124 @@ public class MLDSATest extends BaseJWTTest {
     };
   }
 
-  @Test(dataProvider = "parameterSets")
-  public void canVerify_onlyOwnParameterSet(Algorithm algorithm, KeyPair keyPair, int signatureLength) {
-    // Use case: a verifier claims exactly the algorithm its key belongs to, and no other ML-DSA or classical algorithm
-    Verifier verifier = Verifiers.forAsymmetric(algorithm, keyPair.publicKey());
-    for (Algorithm other : List.of(Algorithm.ML_DSA_44, Algorithm.ML_DSA_65, Algorithm.ML_DSA_87, Algorithm.ES256, Algorithm.Ed25519, Algorithm.HS256, Algorithm.RS256)) {
-      assertEquals(verifier.canVerify(other), other == algorithm, other.name());
-    }
-    assertFalse(verifier.canVerify(null));
-    assertTrue(verifier.canVerify(Algorithm.of(algorithm.name())));
+  @DataProvider(name = "seedInputs")
+  public Object[][] seedInputs() {
+    return new Object[][]{
+        {"ML-DSA-44", new byte[31], "Expected an ML-DSA seed of [32] bytes but found [31]"},
+        {"ML-DSA-44", new byte[33], "Expected an ML-DSA seed of [32] bytes but found [33]"},
+        {"ML-DSA-99", new byte[32], "Expected an ML-DSA parameter set [ML-DSA-44], [ML-DSA-65], or [ML-DSA-87] but found [ML-DSA-99]"},
+    };
   }
 
-  @Test
-  public void jwk_akp_algMismatch_rejected() {
-    // Use case: Verifiers.fromJWK rejects any JWK whose alg, kty, and crv disagree across the ML-DSA boundary
+  @DataProvider(name = "unusablePubs")
+  public Object[][] unusablePubs() {
     JSONWebKey jwk = JSONWebKey.from(KeyPairs.generateMLDSA_44().publicKey());
-    JSONWebKey wrongAlg = rebuild(jwk).alg(Algorithm.ES256).kid("a").build();
-    InvalidJWKException e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(wrongAlg));
-    assertEquals(e.reason(), InvalidJWKException.Reason.ALG_CRV_MISMATCH);
+    return new Object[][]{
+        // Not base64url
+        {rebuild(jwk).pub("!!!").build(), "Failed to parse JWK", "Illegal base64 character 21"},
+        // The length of another parameter set's public key
+        {rebuild(jwk).alg(Algorithm.ML_DSA_65).build(), "Failed to parse JWK", "Expected an [ML-DSA-65] public key of [1952] bytes but found [1312]"},
+        // Missing
+        {rebuild(jwk).pub(null).build(), "AKP key is missing required member [pub]", null},
+    };
+  }
 
-    JSONWebKey edAlg = rebuild(jwk).alg(Algorithm.Ed25519).kid("a").build();
-    e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(edAlg));
-    assertEquals(e.reason(), InvalidJWKException.Reason.ALG_CRV_MISMATCH);
+  @DataProvider(name = "verifierClaims")
+  public Object[][] verifierClaims() {
+    List<Object[]> rows = new ArrayList<>();
+    Map<Algorithm, KeyPair> keyPairs = Map.of(Algorithm.ML_DSA_44, KeyPairs.generateMLDSA_44(),
+        Algorithm.ML_DSA_65, KeyPairs.generateMLDSA_65(),
+        Algorithm.ML_DSA_87, KeyPairs.generateMLDSA_87());
+    List<Algorithm> candidates = List.of(Algorithm.ML_DSA_44, Algorithm.ML_DSA_65, Algorithm.ML_DSA_87, Algorithm.ES256,
+        Algorithm.Ed25519, Algorithm.HS256, Algorithm.RS256);
+    for (Map.Entry<Algorithm, KeyPair> entry : keyPairs.entrySet()) {
+      for (Algorithm candidate : candidates) {
+        rows.add(new Object[]{entry.getKey(), entry.getValue(), candidate, candidate == entry.getKey()});
+      }
 
-    JSONWebKey withCrv = rebuild(jwk).crv("Ed25519").kid("a").build();
-    e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(withCrv));
-    assertEquals(e.reason(), InvalidJWKException.Reason.ALG_CRV_MISMATCH);
+      // The same name looked up again
+      rows.add(new Object[]{entry.getKey(), entry.getValue(), Algorithm.of(entry.getKey().name()), true});
+    }
+    return rows.toArray(new Object[0][]);
+  }
 
-    JSONWebKey missingAlg = rebuild(jwk).alg(null).kid("a").build();
-    e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(missingAlg));
-    assertEquals(e.reason(), InvalidJWKException.Reason.MISSING_ALG);
+  @DataProvider(name = "wrongSignatures")
+  public Object[][] wrongSignatures() {
+    List<Object[]> rows = new ArrayList<>();
+    for (Object[] row : parameterSets()) {
+      int length = (int) row[2];
+      byte[] allOnes = new byte[length];
+      Arrays.fill(allOnes, (byte) 0xFF);
+      // One byte short, one byte long, and empty
+      rows.add(new Object[]{row[0], row[1], new byte[length - 1]});
+      rows.add(new Object[]{row[0], row[1], new byte[length + 1]});
+      rows.add(new Object[]{row[0], row[1], new byte[0]});
+      // The right length, but no valid signature
+      rows.add(new Object[]{row[0], row[1], new byte[length]});
+      rows.add(new Object[]{row[0], row[1], allOnes});
+    }
+    return rows.toArray(new Object[0][]);
+  }
 
-    // An ML-DSA alg on a classical key type
-    JSONWebKey okp = rebuild(JSONWebKey.from(KeyPairs.generateEd25519().publicKey())).alg(Algorithm.ML_DSA_44).kid("a").build();
-    e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(okp));
-    assertEquals(e.reason(), InvalidJWKException.Reason.ALG_CRV_MISMATCH);
+  @DataProvider(name = "x5cMismatches")
+  public Object[][] x5cMismatches() {
+    return new Object[][]{
+        // A certificate for another key of the same parameter set
+        {PEM.decode(KeyPairs.generateMLDSA_44().publicKey()).getPublicKey(), "Certificate in [x5c] does not match [pub]", "Unable to read the public key of the certificate in [x5c], the provider may not support its algorithm"},
+        // A certificate for a key of another parameter set
+        {PEM.decode(KeyPairs.generateMLDSA_65().publicKey()).getPublicKey(), "Certificate in [x5c] uses parameter set [ML-DSA-65] but JWK declares [alg] [ML-DSA-44]", "Unable to read the public key of the certificate in [x5c], the provider may not support its algorithm"},
+        // A certificate for a classical key
+        {PEM.decode(KeyPairs.generateEC_256().publicKey()).getPublicKey(), "Public key in [x5c] does not match the key type declared in [kty]", "Public key in [x5c] does not match the key type declared in [kty]"},
+    };
+  }
 
-    JSONWebKey ec = rebuild(JSONWebKey.from(KeyPairs.generateEC_256().publicKey())).alg(Algorithm.ML_DSA_44).kid("a").build();
-    e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(ec));
-    assertEquals(e.reason(), InvalidJWKException.Reason.ALG_CRV_MISMATCH);
+  @Test(dataProvider = "verifierClaims")
+  public void canVerify_onlyOwnParameterSet(Algorithm algorithm, KeyPair keyPair, Algorithm candidate, boolean expected) {
+    // Use case: A verifier claims exactly the algorithm its key belongs to and no other ML-DSA or classical algorithm.
+    Verifier verifier = Verifiers.forAsymmetric(algorithm, keyPair.publicKey());
+    assertEquals(verifier.canVerify(candidate), expected);
   }
 
   @Test
-  public void jwk_akp_invalidPriv_rejected() {
-    // Use case: RFC 9964 requires priv to be the 32-byte seed; an expanded key, or a seed for another key, is rejected
-    KeyPair keyPair = KeyPairs.generateMLDSA_44();
-    JSONWebKey jwk = JSONWebKey.from(PEM.decode(keyPair.privateKey()).<PrivateKey>getPrivateKey());
-    assertNotNull(jwk.toPublicKey());
-
-    JSONWebKey expanded = rebuild(jwk).priv(Base64URL.encodeToString(new byte[2560])).kid("a").build();
-    expectException(JSONWebKeyParserException.class, expanded::toPublicKey);
-    InvalidJWKException e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(expanded));
-    assertEquals(e.reason(), InvalidJWKException.Reason.PARSE_FAILURE);
-
-    JSONWebKey otherSeed = rebuild(jwk).priv(Base64URL.encodeToString(RFC_9881_SEED)).build();
-    expectException(JSONWebKeyParserException.class, otherSeed::toPublicKey);
+  public void canVerify_null() {
+    // Use case: A verifier does not claim a missing algorithm.
+    assertFalse(Verifiers.forAsymmetric(Algorithm.ML_DSA_44, KeyPairs.generateMLDSA_44().publicKey()).canVerify(null));
   }
 
-  @Test
-  public void jwk_akp_invalidPub_rejected() {
-    // Use case: a pub that is not base64url fails to parse instead of producing a key
-    JSONWebKey jwk = rebuild(JSONWebKey.from(KeyPairs.generateMLDSA_44().publicKey())).pub("!!!").build();
-    expectException(JSONWebKeyParserException.class, jwk::toPublicKey);
+  @Test(dataProvider = "algorithmMismatchJWKs")
+  public void jwk_akp_algMismatch_rejected(JSONWebKey jwk, InvalidJWKException.Reason reason, String message) {
+    // Use case: A JWK whose algorithm, key type and curve disagree across the ML-DSA boundary yields no verifier, and
+    // the rejection names the disagreement.
+    InvalidJWKException e = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(jwk));
+    assertEquals(e.reason(), reason);
+    assertEquals(e.getMessage(), message);
+  }
+
+  @Test(dataProvider = "invalidPrivs")
+  public void jwk_akp_invalidPriv_rejected(JSONWebKey jwk, String message) {
+    // Use case: A priv that is not the seed of the key's own pub is rejected when the key is read and when a verifier
+    // is built from it.
+    JSONWebKeyParserException e = expectThrows(JSONWebKeyParserException.class, jwk::toPublicKey);
+    assertEquals(e.getMessage(), message);
+
+    InvalidJWKException fromJWK = expectThrows(InvalidJWKException.class, () -> Verifiers.fromJWK(jwk));
+    assertEquals(fromJWK.reason(), InvalidJWKException.Reason.PARSE_FAILURE);
   }
 
   @Test
   public void jwk_akp_privateMaterialHandling() {
-    // Use case: priv is redacted by toString, dropped by toPublicJSONWebKey, and detected by containsPrivateKeyParams
+    // Use case: The private seed is redacted from the string form and dropped from the public form, which keeps the
+    // public key and the thumbprint.
     JSONWebKey jwk = JSONWebKey.from(KeyPairs.generateMLDSA_65().privateKey());
     assertNotNull(jwk.priv());
     assertTrue(new JSONWebKeyParser().containsPrivateKeyParams(jwk));
-    assertFalse(jwk.toString().contains(jwk.priv()));
-    assertTrue(jwk.toString().contains("\"priv\":\"***\""));
 
+    // The string form redacts the seed and keeps the public key.
+    Map<String, Object> printed = JSONBridge.parse(jwk.toString().getBytes(StandardCharsets.UTF_8));
+    assertEquals(printed.get("priv"), "***");
+    assertEquals(printed.get("pub"), jwk.pub());
+
+    // The public form has no seed.
     JSONWebKey publicJWK = jwk.toPublicJSONWebKey();
     assertNull(publicJWK.priv());
     assertEquals(publicJWK.pub(), jwk.pub());
@@ -178,29 +292,21 @@ public class MLDSATest extends BaseJWTTest {
   }
 
   @Test
-  public void jwk_akp_pubForOtherParameterSet_rejected() {
-    // Use case: a pub whose length belongs to another parameter set fails to parse instead of producing a key
-    JSONWebKey jwk44 = JSONWebKey.from(KeyPairs.generateMLDSA_44().publicKey());
-    JSONWebKey mislabeled = rebuild(jwk44).alg(Algorithm.ML_DSA_65).build();
-    expectException(JSONWebKeyParserException.class, mislabeled::toPublicKey);
-
-    JSONWebKey missingPub = rebuild(jwk44).pub(null).build();
-    expectException(JSONWebKeyParserException.class, missingPub::toPublicKey);
-  }
-
-  @Test
   public void jwk_akp_roundTripThroughJSON() {
-    // Use case: an AKP JWK serializes and deserializes without loss, and the parsed key verifies a token
+    // Use case: An AKP JWK written as JSON reads back equal, and the key it reads back as verifies a token.
     KeyPair keyPair = KeyPairs.generateMLDSA_87();
     JSONWebKey jwk = rebuild(JSONWebKey.from(keyPair.publicKey())).kid("key-1").build();
-    Map<String, Object> json = JSONBridge.parse(jwk.toJSON().getBytes(StandardCharsets.UTF_8));
-    assertEquals(json.get("kty"), "AKP");
-    assertEquals(json.get("alg"), "ML-DSA-87");
-    assertFalse(json.containsKey("priv"));
 
+    // Write the key and check its members.
+    Map<String, Object> json = JSONBridge.parse(jwk.toJSON().getBytes(StandardCharsets.UTF_8));
+    assertEquals(json, Map.of("alg", "ML-DSA-87", "kid", "key-1", "kty", "AKP", "pub", jwk.pub(), "use", "sig"));
+
+    // Read it back through both entry points.
     JSONWebKey parsed = JSONWebKey.fromMap(json);
     assertEquals(parsed, jwk);
+    assertEquals(JSONWebKey.fromJSON(jwk.toJSON().getBytes(StandardCharsets.UTF_8)), jwk);
 
+    // The parsed key verifies a token signed by the private key.
     String token = new JWTEncoder().encode(JWT.builder().subject("abc").build(), Signers.forAsymmetric(Algorithm.ML_DSA_87, keyPair.privateKey(), "key-1"));
     JWT decoded = new JWTDecoder().decode(token, VerifierResolver.byKid(Map.of("key-1", Verifiers.fromJWK(parsed))));
     assertEquals(decoded.subject(), "abc");
@@ -208,68 +314,72 @@ public class MLDSATest extends BaseJWTTest {
 
   @Test
   public void jwk_akp_thumbprintRequiresAlg() {
-    // Use case: alg is a required thumbprint member for AKP keys, so a key without it has no thumbprint
+    // Use case: An AKP key without an algorithm has no thumbprint, because the algorithm is a required member.
     JSONWebKey jwk = rebuild(JSONWebKey.from(KeyPairs.generateMLDSA_44().publicKey())).alg(null).build();
-    expectException(IllegalArgumentException.class, jwk::thumbprintSHA256);
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, jwk::thumbprintSHA256);
+    assertEquals(e.getMessage(), "JWK is missing required thumbprint member [alg]");
+  }
+
+  @Test(dataProvider = "unusablePubs")
+  public void jwk_akp_unusablePub_rejected(JSONWebKey jwk, String message, String causeMessage) {
+    // Use case: An AKP key whose pub is missing, isn't base64url, or doesn't fit its parameter set yields no public
+    // key, with the decoding fault as the cause when there is one.
+    JSONWebKeyParserException e = expectThrows(JSONWebKeyParserException.class, jwk::toPublicKey);
+    assertEquals(e.getMessage(), message);
+    assertEquals(e.getCause() != null ? e.getCause().getMessage() : null, causeMessage);
   }
 
   @Test
   public void jwk_akp_x5c() throws Exception {
-    // Use case: the leaf certificate in x5c must carry the same ML-DSA parameter set and public key as pub
+    // Use case: A JWK built from a certificate carries the certificate and reads back as its key, or fails clearly when
+    // the provider can't read ML-DSA keys.
     PublicKey publicKey44 = PEM.decode(KeyPairs.generateMLDSA_44().publicKey()).getPublicKey();
     X509Certificate certificate44 = certificate(publicKey44);
     if (FipsEnabled) {
-      // BC-FIPS serves the certificate factory but has no ML-DSA, so the certificate's public key is null. Both paths
-      // fail with a clear exception.
+      // BC-FIPS serves the certificate factory but has no ML-DSA, so the certificate's public key is null.
       assertNull(certificate44.getPublicKey());
-      expectException(JSONWebKeyException.class, () -> JSONWebKey.from(certificate44));
-
-      JSONWebKey withX5c = rebuild(JSONWebKey.from(publicKey44)).x5c(List.of(encoded(certificate44))).build();
-      expectException(JSONWebKeyParserException.class, withX5c::toPublicKey);
+      JSONWebKeyException e = expectThrows(JSONWebKeyException.class, () -> JSONWebKey.from(certificate44));
+      assertEquals(e.getMessage(), "Unable to read the certificate's public key, the provider may not support its algorithm");
       return;
     }
 
     JSONWebKey jwk = JSONWebKey.from(certificate44);
     assertEquals(jwk.alg(), Algorithm.ML_DSA_44);
-    assertEquals(jwk.x5c().size(), 1);
+    assertEquals(jwk.x5c(), List.of(encoded(certificate44)));
     assertEquals(MLDSAKeys.rawPublicKey(jwk.toPublicKey()), MLDSAKeys.rawPublicKey(publicKey44));
+  }
 
-    // A certificate for another ML-DSA-44 key
-    PublicKey other44 = PEM.decode(KeyPairs.generateMLDSA_44().publicKey()).getPublicKey();
-    JSONWebKey otherKey = rebuild(jwk).x5c(List.of(encoded(certificate(other44)))).build();
-    expectException(JSONWebKeyParserException.class, otherKey::toPublicKey);
-
-    // A certificate for an ML-DSA-65 key
-    PublicKey publicKey65 = PEM.decode(KeyPairs.generateMLDSA_65().publicKey()).getPublicKey();
-    JSONWebKey otherSet = rebuild(jwk).x5c(List.of(encoded(certificate(publicKey65)))).build();
-    expectException(JSONWebKeyParserException.class, otherSet::toPublicKey);
-
-    // A certificate for an EC key
-    PublicKey ecKey = PEM.decode(KeyPairs.generateEC_256().publicKey()).getPublicKey();
-    JSONWebKey otherType = rebuild(jwk).x5c(List.of(encoded(certificate(ecKey)))).build();
-    expectException(JSONWebKeyParserException.class, otherType::toPublicKey);
+  @Test(dataProvider = "x5cMismatches")
+  public void jwk_akp_x5cMismatch_rejected(PublicKey certificateKey, String message, String fipsMessage) throws Exception {
+    // Use case: A JWK whose leaf certificate holds a key other than its pub yields no public key. Under BC-FIPS, which
+    // can't read ML-DSA certificate keys, the certificate is refused as unreadable.
+    JSONWebKey jwk = rebuild(JSONWebKey.from(KeyPairs.generateMLDSA_44().publicKey())).x5c(List.of(encoded(certificate(certificateKey)))).build();
+    JSONWebKeyParserException e = expectThrows(JSONWebKeyParserException.class, jwk::toPublicKey);
+    assertEquals(e.getMessage(), FipsEnabled ? fipsMessage : message);
   }
 
   @Test
   public void keyGen_conformingProvider_accepted() {
-    // Use case: a provider other than the JDK's that consumes the seed as FIPS 204 Algorithm 1 does passes the guard and
-    // the known-answer test, and derives the same public key as the default provider
+    // Use case: A provider other than the default that consumes the seed as FIPS 204 does passes the guard and derives
+    // the same public key as the default provider.
     PublicKey expected = MLDSAKeys.derivePublicKey("ML-DSA-44", RFC_9881_SEED);
     PublicKey actual = MLDSAKeys.derivePublicKey("ML-DSA-44", RFC_9881_SEED, new StubProvider(Behavior.CONFORMING));
     assertEquals(MLDSAKeys.rawPublicKey(actual), MLDSAKeys.rawPublicKey(expected));
   }
 
   @Test(dataProvider = "misbehavingProviders")
-  public void keyGen_misbehavingProvider_rejected(Behavior behavior) {
-    // Use case: a provider that reads the seed more than once, reads the wrong length, never reads it, draws other
-    // randomness, or derives the key differently from FIPS 204 is rejected instead of producing a key for another seed
-    expectException(IllegalStateException.class, () -> MLDSAKeys.derivePublicKey("ML-DSA-44", RFC_9881_SEED, new StubProvider(behavior)));
+  public void keyGen_misbehavingProvider_rejected(Behavior behavior, String message) {
+    // Use case: A provider that uses the seed in any way other than FIPS 204 does is refused instead of producing a key
+    // for another seed.
+    StubProvider provider = new StubProvider(behavior);
+    IllegalStateException e = expectThrows(IllegalStateException.class, () -> MLDSAKeys.derivePublicKey("ML-DSA-44", RFC_9881_SEED, provider));
+    assertEquals(e.getMessage(), message.replace("{{provider}}", provider.getName()));
   }
 
   @Test
   public void keyGen_rfc9964_mlDSA87_zeroSeed() throws Exception {
-    // Use case: ML-DSA.KeyGen known answer for ML-DSA-87. RFC 9964 Appendix A.1 gives the ML-DSA-87 all-zero seed key
-    // as a COSE key whose kid is its RFC 9679 COSE Key Thumbprint over kty, alg, and pub.
+    // Use case: The all-zero seed derives the RFC 9964 Appendix A.1 example key, whose COSE and JWK thumbprints match
+    // the published values.
     PublicKey publicKey = MLDSAKeys.derivePublicKey("ML-DSA-87", new byte[32]);
     byte[] raw = MLDSAKeys.rawPublicKey(publicKey);
     assertEquals(raw.length, 2592);
@@ -278,70 +388,98 @@ public class MLDSATest extends BaseJWTTest {
     assertEquals(JSONWebKey.from(publicKey).thumbprintSHA256(), "tRn1JNIkgMsABVQBlXeDHxAIcclh-2IX0UdDEzPt5XU");
   }
 
-  @Test
-  public void keyGen_seedLength() {
-    // Use case: a seed that is not exactly 32 bytes, or an unknown parameter set, is rejected before any key generation
-    expectException(IllegalArgumentException.class, () -> MLDSAKeys.derivePublicKey("ML-DSA-44", new byte[31]));
-    expectException(IllegalArgumentException.class, () -> MLDSAKeys.derivePublicKey("ML-DSA-44", new byte[33]));
-    expectException(IllegalArgumentException.class, () -> MLDSAKeys.derivePublicKey("ML-DSA-99", new byte[32]));
+  @Test(dataProvider = "seedInputs")
+  public void keyGen_seedOrParameterSet_rejected(String parameterSet, byte[] seed, String message) {
+    // Use case: A seed of the wrong length, or an unknown parameter set, is rejected before any key is generated.
+    IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> MLDSAKeys.derivePublicKey(parameterSet, seed));
+    assertEquals(e.getMessage(), message);
+  }
+
+  @Test(dataProvider = "keyAlgorithmMismatches")
+  public void keyType_algorithmMismatch_rejected(Algorithm algorithm, KeyPair keyPair, String signerMessage, String verifierMessage) {
+    // Use case: A key of another parameter set or family is rejected at construction by both the signer and the
+    // verifier factories.
+    // The key's algorithm name depends on the provider.
+    InvalidKeyTypeException signer = expectThrows(InvalidKeyTypeException.class, () -> Signers.forAsymmetric(algorithm, keyPair.privateKey()));
+    assertEquals(signer.getMessage(), signerMessage.replace("{{algorithm}}", PEM.decode(keyPair.privateKey()).getPrivateKey().getAlgorithm()));
+
+    InvalidKeyTypeException verifier = expectThrows(InvalidKeyTypeException.class, () -> Verifiers.forAsymmetric(algorithm, keyPair.publicKey()));
+    assertEquals(verifier.getMessage(), verifierMessage.replace("{{algorithm}}", PEM.decode(keyPair.publicKey()).getPublicKey().getAlgorithm()));
+  }
+
+  @Test(dataProvider = "mlDSAOIDs")
+  public void keyType_forOid(String oid) {
+    // Use case: Each ML-DSA OID resolves to the AKP key type.
+    assertSame(KeyType.forOid(oid), KeyType.AKP);
   }
 
   @Test
-  public void keyType_forOid() {
-    // Use case: the RFC 9881 ML-DSA OIDs resolve to the AKP key type
-    assertSame(KeyType.forOid(ObjectIdentifier.ML_DSA_44), KeyType.AKP);
-    assertSame(KeyType.forOid(ObjectIdentifier.ML_DSA_65), KeyType.AKP);
-    assertSame(KeyType.forOid(ObjectIdentifier.ML_DSA_87), KeyType.AKP);
+  public void keyType_and_algorithm_lookup() {
+    // Use case: The AKP key type and the ML-DSA algorithm names resolve to the interned constants.
     assertSame(KeyType.of("AKP"), KeyType.AKP);
     assertSame(Algorithm.of("ML-DSA-65"), Algorithm.ML_DSA_65);
   }
 
-  @Test
-  public void parameterSetName_nonMLDSAKey() {
-    // Use case: a key that is not ML-DSA, including a secret key whose bytes look like a truncated DER SEQUENCE, has no
-    // parameter set and does not throw
-    assertNull(MLDSAKeys.parameterSetName(new javax.crypto.spec.SecretKeySpec(new byte[]{0x30, (byte) 0x84, 1, 1, 1, 1}, "HmacSHA256")));
-    assertNull(MLDSAKeys.parameterSetName(PEM.decode(KeyPairs.generateEC_256().publicKey()).getPublicKey()));
-    assertNull(MLDSAKeys.parameterSetName(null));
+  @Test(dataProvider = "nonMLDSAKeys")
+  public void parameterSetName_nonMLDSAKey(Key key) {
+    // Use case: A key that is not ML-DSA has no parameter set, and asking does not throw.
+    assertNull(MLDSAKeys.parameterSetName(key));
   }
 
   @Test(dataProvider = "pemForms")
   public void pem_forms(Algorithm algorithm, String seedFile, String bothFile, String expandedFile, String inconsistentFile) {
-    // Use case: the RFC 9881 seed and both forms decode to the same key and public key; the expandedKey form signs but
-    // has no seed, so it has neither a public key nor a JWK; a both form whose seed and expanded key disagree is rejected
+    // Use case: The seed and both forms decode to the same key, the expanded form signs but has no public key or JWK,
+    // and a both form whose halves disagree is rejected.
+    // The seed and both forms carry the same seed and public key.
     PEM seed = PEM.decode(readFile(seedFile));
     PEM both = PEM.decode(readFile(bothFile));
     assertEquals(both.getPublicKey().getEncoded(), seed.getPublicKey().getEncoded());
     assertEquals(MLDSAKeys.seed(seed.getPrivateKey()), RFC_9881_SEED);
     assertEquals(MLDSAKeys.seed(both.getPrivateKey()), RFC_9881_SEED);
 
+    // The both form converts to a JWK holding the seed.
     JSONWebKey jwk = JSONWebKey.from(both.<PrivateKey>getPrivateKey());
     assertEquals(Base64URL.decode(jwk.priv()), RFC_9881_SEED);
     assertSame(jwk.alg(), algorithm);
 
+    // The expanded form has no seed, so no public key and no JWK.
     PEM expanded = PEM.decode(readFile(expandedFile));
     assertNotNull(expanded.getPrivateKey());
     assertNull(expanded.getPublicKey());
     assertNull(MLDSAKeys.seed(expanded.getPrivateKey()));
-    expectException(JSONWebKeyException.class, () -> JSONWebKey.from(expanded.<PrivateKey>getPrivateKey()));
+    JSONWebKeyException noJWK = expectThrows(JSONWebKeyException.class, () -> JSONWebKey.from(expanded.<PrivateKey>getPrivateKey()));
+    assertEquals(noJWK.getMessage(), "The [" + algorithm.name() + "] private key does not carry its seed, so it cannot be represented as a JWK");
 
+    // The expanded form still signs a token the seed form's public key verifies.
     String token = new JWTEncoder().encode(JWT.builder().subject("abc").build(), Signers.forAsymmetric(algorithm, expanded.<PrivateKey>getPrivateKey()));
     JWT decoded = new JWTDecoder().decode(token, VerifierResolver.of(Verifiers.forAsymmetric(algorithm, seed.<PublicKey>getPublicKey())));
     assertEquals(decoded.subject(), "abc");
 
-    expectException(PEMDecoderException.class, () -> PEM.decode(readFile(inconsistentFile)));
+    // A both form whose seed and expanded key disagree is rejected by the JDK.
+    PEMDecoderException e = expectThrows(PEMDecoderException.class, () -> PEM.decode(readFile(inconsistentFile)));
+    assertEquals(rootCause(e).getClass(), InvalidKeyException.class);
   }
 
   @Test(dataProvider = "malformedPEM")
-  public void pem_malformed_rejected(String description, String pem) {
-    // Use case: malformed RFC 9881 encodings are rejected with PEMDecoderException, including the ones the JDK accepts
-    expectException(PEMDecoderException.class, () -> PEM.decode(pem));
+  public void pem_malformed_rejected(String description, String pem, String message) {
+    // Use case: A malformed encoding that the JDK would accept is rejected by this library's own checks, with an error
+    // naming the check that failed.
+    PEMDecoderException e = expectThrows(PEMDecoderException.class, () -> PEM.decode(pem));
+    assertEquals(e.getCause() != null ? e.getCause().getMessage() : e.getMessage(), message, description);
+  }
+
+  @Test(dataProvider = "malformedPEMRejectedByJDK")
+  public void pem_malformed_rejectedByJDK(String description, String pem) {
+    // Use case: A malformed private key choice that the JDK refuses surfaces as a PEM decoding failure caused by the
+    // JDK's invalid key error.
+    PEMDecoderException e = expectThrows(PEMDecoderException.class, () -> PEM.decode(pem));
+    assertEquals(rootCause(e).getClass(), InvalidKeyException.class, description);
   }
 
   @Test
   public void pem_rfc9881_seed() throws Exception {
-    // Use case: ML-DSA.KeyGen known answer for ML-DSA-44. The RFC 9881 Appendix C.1.1.1 seed-format key decodes and the
-    // derived public key matches the SHA-256 of the Appendix C.2 ML-DSA-44 SubjectPublicKeyInfo.
+    // Use case: The RFC 9881 Appendix C.1.1.1 seed-format key decodes, and its derived public key matches the
+    // Appendix C.2 public key.
     PEM pem = PEM.decode(readFile("ml_dsa/rfc9881_ml_dsa_44_seed.pem"));
     PublicKey publicKey = pem.getPublicKey();
     assertNotNull(publicKey);
@@ -351,8 +489,9 @@ public class MLDSATest extends BaseJWTTest {
 
   @Test
   public void pem_v2PublicKeyField_ignored() throws Exception {
-    // Use case: the optional OneAsymmetricKey publicKey field is never trusted; the public key is always derived from the
-    // seed, even when the field carries another key
+    // Use case: The optional public key field of a private key file is never trusted; the public key always comes
+    // from the seed, even when the field carries another key.
+    // Build a private key file whose public key field holds another key.
     byte[] otherPublicKey = MLDSAKeys.rawPublicKey(PEM.decode(KeyPairs.generateMLDSA_44().publicKey()).getPublicKey());
     byte[] bitString = new byte[otherPublicKey.length + 1];
     System.arraycopy(otherPublicKey, 0, bitString, 1, otherPublicKey.length);
@@ -370,8 +509,8 @@ public class MLDSATest extends BaseJWTTest {
 
   @Test(dataProvider = "rfc9964")
   public void rfc9964_vectors(String file, Algorithm algorithm) throws Exception {
-    // Use case: RFC 9964 Appendix A.1. The example JWK parses, its kid is its thumbprint, its seed derives its pub, the
-    // example JWS verifies, and a key built from the example seed converts back to the same JWK.
+    // Use case: The RFC 9964 Appendix A.1 example JWK parses with its thumbprint as its key ID, its seed derives its
+    // public key, and the example JWS verifies.
     Map<String, Object> vector = JSONBridge.parse(readFile(file).getBytes(StandardCharsets.UTF_8));
     @SuppressWarnings("unchecked")
     JSONWebKey jwk = JSONWebKey.fromMap((Map<String, Object>) vector.get("jwk"));
@@ -379,7 +518,7 @@ public class MLDSATest extends BaseJWTTest {
     assertSame(jwk.alg(), algorithm);
     assertEquals(jwk.thumbprintSHA256(), jwk.kid());
 
-    // KeyGen: the 32-byte seed in priv derives exactly the pub in the example
+    // The seed in priv derives exactly the example's pub.
     PrivateKey privateKey = MLDSAKeys.privateKeyFromSeed(algorithm.name(), Base64URL.decode(jwk.priv()));
     JSONWebKey converted = JSONWebKey.from(privateKey);
     assertEquals(converted.pub(), jwk.pub());
@@ -387,27 +526,27 @@ public class MLDSATest extends BaseJWTTest {
     assertEquals(converted.alg(), algorithm);
     assertEquals(converted.thumbprintSHA256(), jwk.kid());
 
-    // Verify: the example JWS verifies against the public key parsed from the JWK
+    // The example JWS verifies against the key parsed from the JWK.
     String[] parts = ((String) vector.get("jws")).split("\\.");
     byte[] signingInput = (parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII);
     Verifier verifier = Verifiers.fromJWK(jwk);
     assertTrue(verifier.canVerify(algorithm));
     verifier.verify(signingInput, Base64URL.decode(parts[2]));
 
-    // A one-bit change to the signature fails
+    // A one-bit change to the signature fails.
     byte[] tampered = Base64URL.decode(parts[2]);
     tampered[100] ^= 0x01;
-    expectException(InvalidJWTSignatureException.class, () -> verifier.verify(signingInput, tampered));
+    expectThrows(InvalidJWTSignatureException.class, () -> verifier.verify(signingInput, tampered));
 
-    // Sign: a signature produced from the example seed verifies against the example public key
+    // A signature made with the example seed verifies against the example public key.
     byte[] signature = Signers.forAsymmetric(algorithm, privateKey).sign(signingInput);
     verifier.verify(signingInput, signature);
   }
 
   @Test(dataProvider = "parameterSets")
   public void signAndVerify(Algorithm algorithm, KeyPair keyPair, int signatureLength) {
-    // Use case: sign and decode a JWT for each parameter set via the PEM factories, and the token header names the
-    // parameter set
+    // Use case: A token signed with each parameter set decodes, carries a signature of that set's length, and names the
+    // set and key ID in its header.
     Signer signer = Signers.forAsymmetric(algorithm, keyPair.privateKey(), "k1");
     assertSame(signer.algorithm(), algorithm);
     String token = new JWTEncoder().encode(JWT.builder().subject("123").build(), signer);
@@ -419,55 +558,37 @@ public class MLDSATest extends BaseJWTTest {
     assertEquals(decoded.header().kid(), "k1");
   }
 
-  @Test(dataProvider = "parameterSets")
-  public void signAndVerify_wrongLengthSignature_rejected(Algorithm algorithm, KeyPair keyPair, int signatureLength) {
-    // Use case: a signature one byte short, one byte long, or empty is rejected before the JCA verify call, and an
-    // all-zero or all-0xFF signature of the right length fails verification
+  @Test(dataProvider = "wrongSignatures")
+  public void signAndVerify_wrongSignature_rejected(Algorithm algorithm, KeyPair keyPair, byte[] signature) {
+    // Use case: A signature of the wrong length, or of the right length but not valid, fails verification. The
+    // exception carries no message, so that a caller learns nothing about why.
     Verifier verifier = Verifiers.forAsymmetric(algorithm, keyPair.publicKey());
-    expectException(InvalidJWTSignatureException.class, () -> verifier.verify(new byte[]{1}, new byte[signatureLength - 1]));
-    expectException(InvalidJWTSignatureException.class, () -> verifier.verify(new byte[]{1}, new byte[signatureLength + 1]));
-    expectException(InvalidJWTSignatureException.class, () -> verifier.verify(new byte[]{1}, new byte[0]));
-    expectException(InvalidJWTSignatureException.class, () -> verifier.verify(new byte[]{1}, new byte[signatureLength]));
-
-    byte[] allOnes = new byte[signatureLength];
-    Arrays.fill(allOnes, (byte) 0xFF);
-    expectException(InvalidJWTSignatureException.class, () -> verifier.verify(new byte[]{1}, allOnes));
-  }
-
-  @Test
-  public void signer_parameterSetMismatch_rejected() {
-    // Use case: asking for one parameter set with a key of another is rejected at construction, for signers and verifiers
-    KeyPair keyPair = KeyPairs.generateMLDSA_44();
-    expectException(InvalidKeyTypeException.class, () -> Signers.forAsymmetric(Algorithm.ML_DSA_65, keyPair.privateKey()));
-    expectException(InvalidKeyTypeException.class, () -> Verifiers.forAsymmetric(Algorithm.ML_DSA_87, keyPair.publicKey()));
-    expectException(InvalidKeyTypeException.class, () -> Signers.forAsymmetric(Algorithm.ML_DSA_44, KeyPairs.generateEd25519().privateKey()));
-    expectException(InvalidKeyTypeException.class, () -> Verifiers.forAsymmetric(Algorithm.ML_DSA_44, KeyPairs.generateEC_256().publicKey()));
-
-    // An ML-DSA key passed to a classical algorithm's factory
-    expectException(InvalidKeyTypeException.class, () -> Signers.forAsymmetric(Algorithm.ES256, keyPair.privateKey()));
-    expectException(InvalidKeyTypeException.class, () -> Signers.forAsymmetric(Algorithm.Ed25519, keyPair.privateKey()));
-    expectException(InvalidKeyTypeException.class, () -> Signers.forAsymmetric(Algorithm.Ed448, keyPair.privateKey()));
-    expectException(InvalidKeyTypeException.class, () -> Verifiers.forAsymmetric(Algorithm.ES256, keyPair.publicKey()));
-    expectException(InvalidKeyTypeException.class, () -> Verifiers.forAsymmetric(Algorithm.RS256, keyPair.publicKey()));
+    InvalidJWTSignatureException e = expectThrows(InvalidJWTSignatureException.class, () -> verifier.verify(new byte[]{1}, signature));
+    assertNull(e.getMessage());
   }
 
   @Test
   public void verifier_otherParameterSetToken_notResolved() {
-    // Use case: a verifier bound to ML-DSA-65 does not claim an ML-DSA-44 token
+    // Use case: A verifier bound to one parameter set does not claim a token signed with another, so no verifier is
+    // found for it.
     String token = new JWTEncoder().encode(JWT.builder().subject("abc").build(), Signers.forAsymmetric(Algorithm.ML_DSA_44, KeyPairs.generateMLDSA_44().privateKey()));
     Verifier verifier65 = MLDSAVerifier.newVerifier(KeyPairs.generateMLDSA_65().publicKey());
     assertFalse(verifier65.canVerify(Algorithm.ML_DSA_44));
-    expectException(MissingVerifierException.class, () -> new JWTDecoder().decode(token, VerifierResolver.of(verifier65)));
+    MissingVerifierException e = expectThrows(MissingVerifierException.class, () -> new JWTDecoder().decode(token, VerifierResolver.of(verifier65)));
+    assertEquals(e.getMessage(), "No verifier provided to verify signature signed using [ML-DSA-44]");
   }
 
   @Test
   public void verifier_unusedBitsPublicKey_rejected() throws Exception {
-    // Use case: the JDK accepts a SubjectPublicKeyInfo with unused bits and verifies against a truncated key; the
-    // verifier refuses such a key at construction
+    // Use case: A public key whose encoding declares unused bits, which the JDK accepts and truncates, is refused when
+    // a verifier is built from it.
     byte[] raw = MLDSAKeys.rawPublicKey(MLDSAKeys.derivePublicKey("ML-DSA-44", RFC_9881_SEED));
     PublicKey publicKey = KeyFactory.getInstance("ML-DSA").generatePublic(new X509EncodedKeySpec(spki(algorithmIdentifier(), raw, 1)));
-    expectException(InvalidKeyTypeException.class, () -> MLDSAVerifier.newVerifier(publicKey));
-    expectException(InvalidKeyTypeException.class, () -> Verifiers.forAsymmetric(Algorithm.ML_DSA_44, publicKey));
+
+    InvalidKeyTypeException direct = expectThrows(InvalidKeyTypeException.class, () -> MLDSAVerifier.newVerifier(publicKey));
+    assertEquals(direct.getMessage(), "Invalid [ML-DSA-44] public key encoding");
+    InvalidKeyTypeException factory = expectThrows(InvalidKeyTypeException.class, () -> Verifiers.forAsymmetric(Algorithm.ML_DSA_44, publicKey));
+    assertEquals(factory.getMessage(), "Invalid [ML-DSA-44] public key encoding");
   }
 
   private DerValue algorithmIdentifier() throws Exception {
@@ -551,6 +672,13 @@ public class MLDSATest extends BaseJWTTest {
                      .x(jwk.x())
                      .x5c(jwk.x5c())
                      .y(jwk.y());
+  }
+
+  private Throwable rootCause(Throwable throwable) {
+    while (throwable.getCause() != null) {
+      throwable = throwable.getCause();
+    }
+    return throwable;
   }
 
   private byte[] spki(DerValue algorithmIdentifier, byte[] publicKey, int unusedBits) throws Exception {
