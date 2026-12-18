@@ -14,6 +14,7 @@
 - **2026-04-25** — Drop `alg=none` operations; refocus `parse_only` as `unsafe_decode` (each library's public no-verify decode API; N/A where unavailable). JMH config bumped to 3 forks × 3 measurement iterations × 10s for defensible CIs. Add `Mode.AverageTime` to decode-verify-validate. Specify pre-flight parity check, DCE/Blackhole protection, hardware/JVM capture commands, `compare-results.sh` CLI, results `.gitignore` rule, license-header convention, `@Param`-not-used rationale.
 - **2026-04-26** — Status: Draft → Approved. Library version policy clarified: pin the latest stable at time of adapter authoring; bump manually thereafter.
 - **2026-04-26** — Status: Approved → Implemented. Framework shipped: 7 competitor adapters (auth0-java-jwt, jose4j, nimbus-jose-jwt, jjwt, fusionauth-jwt, vertx-auth-jwt) plus baseline + latte-jwt. inverno-security-jose dropped — no public synchronous non-CDI API. Initial smoke-grade snapshot committed (`--quick` config); canonical 3-fork run is left for the operator to produce on a quiet machine.
+- **2026-12-18** — Drop `Mode.AverageTime`: on one thread it is the reciprocal of throughput, and the report never showed it, yet it took 30 % of the run. Measurement iterations shortened from 10s to 5s: iterations within a fork varied by 0.3 % (median), forks by 0.5 %, so forks stay at 3. A full run drops from about 2h45m to about 1h15m.
 
 ## Problem statement
 
@@ -146,7 +147,7 @@ The orchestrator passes JMH-native CLI args through (`-wi`, `-i`, `-w`, `-r`, `-
 Rules every per-library subclass of `AbstractJwtBenchmark` follows:
 
 - **Dead-code elimination.** Every `@Benchmark` method returns the adapter's result (`String` or `Object`). JMH consumes the return to suppress dead-code elimination. A future `void`-returning benchmark must take a `Blackhole` parameter and call `bh.consume(...)`.
-- **Modes.** Encode methods are throughput-only. Decode-verify-validate methods carry `@BenchmarkMode({Mode.Throughput, Mode.AverageTime})` so the report can present both ops/sec (capacity planning) and average latency (the OAuth/OIDC tail-latency view). JMH runs both modes in one trial.
+- **Modes.** Every method is throughput-only. On one thread, average time is the reciprocal of throughput, so `Mode.AverageTime` was dropped on 2026-12-18; it was measured but never published.
 - **Why no `@Param` for the library axis.** `@Param` would let one class enumerate libraries as a parameter, but that requires every library on a single classpath — exactly the transitive-dependency collision the per-JVM model exists to avoid. Subclass-per-library + JVM-per-library is the only honest isolation.
 - **State lifecycle.** All adapter setup (key parsing, signer/verifier construction, pre-encoded tokens) lives in `prepare()`, called from `@Setup(Level.Trial)`. Adapter instances are stateless after that — `@Benchmark` methods touch only thread-safe fields stashed during `prepare()`.
 
@@ -270,7 +271,7 @@ jmh:
   warmup-iterations:      2
   warmup-time:            5s
   measurement-iterations: 3
-  measurement-time:       10s
+  measurement-time:       5s
   forks:                  3
   threads:                1
   mode:                   throughput
@@ -292,7 +293,7 @@ The YAML is **runner config only** — it selects what to run and how, but does 
 --operations <list>      Subset of yaml.operations
 --label      <name>      Appended to results filename
 --duration   <time>      Shortcut: sets warmup-time AND measurement-time
---quick                  Preset: 5s warmup, 10s measurement, 1 fork
+--quick                  Preset: 5s warmup, 5s measurement, 1 fork
 --no-build               Skip `latte build`, reuse existing JARs
 --update                 Also regenerate BENCHMARKS.md after run completes
 -h, --help               Print usage and exit
@@ -399,7 +400,7 @@ Rows where `|Δ| ≥ threshold` (default 5 %) are flagged with ▲ (faster) or �
 - Hardware: <captured: CPU model + base/turbo, core count, RAM, OS>
 - JVM:      <captured: java version, vendor, GC, max heap>
 - Date:     <captured: ISO 8601, UTC>
-- Config:   warmup 2×5s, measurement 3×10s, 3 forks, 1 thread, throughput mode
+- Config:   warmup 2×5s, measurement 3×5s, 3 forks, 1 thread, throughput mode
 - Full JSON: results/<filename>.json
 
 <!-- BENCHMARKS:END -->
@@ -421,8 +422,6 @@ Each table is sorted by ops/sec descending. Two percentage columns:
 - `vs leader` — leaderboard standard.
 - `vs latte-jwt` — explicit project positioning.
 - `baseline` is rendered in italics, ranked separately at the bottom regardless of speed (it is a reference, not a competitor).
-
-Decode-verify-validate tables carry an additional `avg ns/op` column drawn from the `Mode.AverageTime` result for the same method — the latency view sits next to the throughput view in one table rather than being split across two.
 
 Confidence intervals from JMH (`± stdev`) are folded into the cell when the interval exceeds 5 % of the median; narrower intervals are omitted to keep the table readable. The threshold is implemented in `update-benchmarks.sh` and can be tuned via a `--ci-threshold` flag.
 

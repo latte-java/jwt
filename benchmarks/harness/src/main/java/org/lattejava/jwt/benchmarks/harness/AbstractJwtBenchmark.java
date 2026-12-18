@@ -18,9 +18,8 @@ import org.openjdk.jmh.annotations.State;
  * {@link #createAdapter()} — JMH's annotation processor walks the class hierarchy and
  * materializes the @Benchmark methods on each subclass.
  *
- * Throughput-only by default; decode-verify-validate methods carry an additional
- * @BenchmarkMode that includes Mode.AverageTime so the report shows both ops/sec
- * and average latency.
+ * Every method runs in throughput mode only. On one thread, average time is the reciprocal of
+ * throughput, so measuring it as well would add run time without adding information.
  *
  * @return values are returned to JMH so the framework suppresses dead-code elimination.
  */
@@ -52,7 +51,7 @@ public abstract class AbstractJwtBenchmark {
   }
 
   @Benchmark
-  @BenchmarkMode({Mode.Throughput, Mode.AverageTime})
+  @BenchmarkMode(Mode.Throughput)
   public Object hs256_decode_verify_validate() throws Exception {
     return adapter.decodeVerifyValidate(BenchmarkAlgorithm.HS256, hs256Token);
   }
@@ -64,7 +63,7 @@ public abstract class AbstractJwtBenchmark {
   }
 
   @Benchmark
-  @BenchmarkMode({Mode.Throughput, Mode.AverageTime})
+  @BenchmarkMode(Mode.Throughput)
   public Object rs256_decode_verify_validate() throws Exception {
     return adapter.decodeVerifyValidate(BenchmarkAlgorithm.RS256, rs256Token);
   }
@@ -76,7 +75,7 @@ public abstract class AbstractJwtBenchmark {
   }
 
   @Benchmark
-  @BenchmarkMode({Mode.Throughput, Mode.AverageTime})
+  @BenchmarkMode(Mode.Throughput)
   public Object es256_decode_verify_validate() throws Exception {
     return adapter.decodeVerifyValidate(BenchmarkAlgorithm.ES256, es256Token);
   }

@@ -10,7 +10,7 @@ The latest committed results are in [`BENCHMARKS.md`](BENCHMARKS.md).
 ## Running
 
 ```bash
-# Full run (~2.5 hours with the canonical config: 3 forks × 3×10s measurement)
+# Full run (~1.25 hours with the canonical config: 3 forks × 3×5s measurement)
 ./run-benchmarks.sh
 
 # Full run that lets the CPU cool down before each library, so run order gives no library an

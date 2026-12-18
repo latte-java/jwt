@@ -32,7 +32,7 @@ Usage: run-benchmarks.sh [options]
   --operations <list>   Subset of operations (comma-separated)
   --label      <name>   Appended to results filename
   --duration   <time>   Shortcut: sets warmup-time AND measurement-time (e.g. 5s)
-  --quick               Preset: 5s warmup, 10s measurement, 1 fork
+  --quick               Preset: 5s warmup, 5s measurement, 1 fork
   --no-build            Skip latte build, reuse existing JARs
   --cooldown            Before each library, wait until the CPU is back within 2°C of its
                         temperature before the build, so run order gives no library an edge.
@@ -139,7 +139,7 @@ FORKS="$(yaml_jmh forks)"
 THREADS="$(yaml_jmh threads)"
 
 if (( QUICK == 1 )); then
-  WARMUP_TIME="5s"; MEASURE_TIME="10s"; FORKS=1
+  WARMUP_TIME="5s"; MEASURE_TIME="5s"; FORKS=1
 fi
 if [[ -n "${DURATION}" ]]; then
   WARMUP_TIME="${DURATION}"; MEASURE_TIME="${DURATION}"
@@ -193,6 +193,11 @@ fi
 # ── build
 if (( NO_BUILD == 0 )); then
   echo "→ build"
+  echo "  building harness…"
+  ( cd "${BENCH_DIR}/harness" && latte clean int ) >"${RESULTS_DIR}/harness.build.log" 2>&1 || {
+    echo "build failed for the harness — see ${RESULTS_DIR}/harness.build.log" >&2
+    exit 1
+  }
   for lib in "${LIBS_ARRAY[@]}"; do
     echo "  building ${lib}…"
     ( cd "$(lib_dir_for "${lib}")" && latte clean build ) >"${RESULTS_DIR}/${lib}.build.log" 2>&1 || {
