@@ -52,7 +52,7 @@ capture_run_conditions() {
   local out="$1"
   {
     echo '{'
-    printf '  "uname": %s,\n' "$(uname -a | jq -Rs .)"
+    printf '  "uname": %s,\n' "$(uname -srm | jq -Rs .)"
     if [[ "$(uname -s)" == "Darwin" ]]; then
       printf '  "hardware": %s,\n' "$(system_profiler SPHardwareDataType 2>/dev/null | grep -E "Model Name|Chip|Total Number of Cores|Memory" | jq -Rs .)"
       printf '  "thermal":  %s,\n' "$(pmset -g therm 2>/dev/null | jq -Rs .)"
