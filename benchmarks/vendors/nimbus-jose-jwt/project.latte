@@ -4,12 +4,15 @@
  */
 jmhVersion    = "1.37"
 nimbusVersion = "10.11.1"
+// nimbus-jose-jwt declares Tink as an optional dependency, and needs it for Ed25519. This is the version it builds against.
+tinkVersion   = "1.23.0"
 
 project(group: "org.lattejava.jwt.benchmarks", name: "nimbus-jose-jwt-bench", version: "0.1.0", licenses: ["MIT"]) {
   workflow { standard() }
 
   dependencies {
     group(name: "compile") {
+      dependency(id: "com.google.crypto.tink:tink:${tinkVersion}")
       dependency(id: "com.nimbusds:nimbus-jose-jwt:${nimbusVersion}")
       dependency(id: "org.lattejava.jwt.benchmarks:harness:0.1.0-{integration}")
       dependency(id: "org.openjdk.jmh:jmh-core:${jmhVersion}")

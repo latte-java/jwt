@@ -37,8 +37,10 @@ import org.lattejava.jwt.benchmarks.harness.JwtBenchmarkAdapter;
 public final class VertxAdapter implements JwtBenchmarkAdapter {
 
   private JsonObject canonicalClaims;
+  private JWTAuth ed25519Auth;
   private JWTAuth es256Auth;
   private JWTAuth hs256Auth;
+  private JWTAuth ps256Auth;
   private JWTAuth rs256Auth;
   private Vertx vertx;
 
@@ -67,6 +69,22 @@ public final class VertxAdapter implements JwtBenchmarkAdapter {
             .setAlgorithm("ES256")
             .setBuffer(toPEM(fixtures.ecPublic, "PUBLIC KEY"))));
 
+    ps256Auth = JWTAuth.create(vertx, new JWTAuthOptions()
+        .addPubSecKey(new PubSecKeyOptions()
+            .setAlgorithm("PS256")
+            .setBuffer(toPEM(fixtures.rsaPrivate, "PRIVATE KEY")))
+        .addPubSecKey(new PubSecKeyOptions()
+            .setAlgorithm("PS256")
+            .setBuffer(toPEM(fixtures.rsaPublic, "PUBLIC KEY"))));
+
+    ed25519Auth = JWTAuth.create(vertx, new JWTAuthOptions()
+        .addPubSecKey(new PubSecKeyOptions()
+            .setAlgorithm("EdDSA")
+            .setBuffer(toPEM(fixtures.edPrivate, "PRIVATE KEY")))
+        .addPubSecKey(new PubSecKeyOptions()
+            .setAlgorithm("EdDSA")
+            .setBuffer(toPEM(fixtures.edPublic, "PUBLIC KEY"))));
+
     // Regenerate time claims relative to now — vertx-auth-jwt validates exp against the clock.
     long now = System.currentTimeMillis() / 1000L;
     canonicalClaims = new JsonObject()
@@ -90,18 +108,23 @@ public final class VertxAdapter implements JwtBenchmarkAdapter {
   @Override
   public String encode(BenchmarkAlgorithm alg) {
     JWTAuth auth = switch (alg) {
+      case ED25519 -> ed25519Auth;
       case ES256 -> es256Auth;
       case HS256 -> hs256Auth;
+      case PS256 -> ps256Auth;
       case RS256 -> rs256Auth;
     };
-    return auth.generateToken(canonicalClaims, new JWTOptions().setAlgorithm(alg.name()));
+    String algorithm = alg == BenchmarkAlgorithm.ED25519 ? "EdDSA" : alg.name();
+    return auth.generateToken(canonicalClaims, new JWTOptions().setAlgorithm(algorithm));
   }
 
   @Override
   public Object decodeVerifyValidate(BenchmarkAlgorithm alg, String token) throws Exception {
     JWTAuth auth = switch (alg) {
+      case ED25519 -> ed25519Auth;
       case ES256 -> es256Auth;
       case HS256 -> hs256Auth;
+      case PS256 -> ps256Auth;
       case RS256 -> rs256Auth;
     };
     Future<User> fut = auth.authenticate(new TokenCredentials(token));

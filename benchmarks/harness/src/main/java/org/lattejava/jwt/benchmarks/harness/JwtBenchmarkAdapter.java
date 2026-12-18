@@ -20,10 +20,18 @@ public interface JwtBenchmarkAdapter {
   /** One-time setup. Called from JMH @Setup(Level.Trial). */
   void prepare(Fixtures fixtures) throws Exception;
 
-  /** Encode the canonical claims payload using {@code alg}. */
+  /**
+   * Encode the canonical claims payload using {@code alg}.
+   *
+   * @throws UnsupportedOperationException if the library does not support {@code alg}
+   */
   String encode(BenchmarkAlgorithm alg) throws Exception;
 
-  /** Parse, verify signature, validate claims (`exp`/`nbf`/`iss`/`aud`). */
+  /**
+   * Parse, verify signature, validate claims (`exp`/`nbf`/`iss`/`aud`).
+   *
+   * @throws UnsupportedOperationException if the library does not support {@code alg}
+   */
   Object decodeVerifyValidate(BenchmarkAlgorithm alg, String token) throws Exception;
 
   /**

@@ -9,6 +9,9 @@ import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.security.spec.AlgorithmParameterSpec;
+import java.security.spec.MGF1ParameterSpec;
+import java.security.spec.PSSParameterSpec;
 import java.util.Base64;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -29,16 +32,22 @@ public final class BaselineAdapter implements JwtBenchmarkAdapter {
 
   private static final Base64.Decoder B64D = Base64.getUrlDecoder();
   private static final Base64.Encoder B64E = Base64.getUrlEncoder().withoutPadding();
+  // PS256 per RFC 7518 §3.5: SHA-256, MGF1 with SHA-256, and a salt as long as the hash.
+  private static final PSSParameterSpec PSS_SHA256 = new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1);
 
   private byte[] claimsJson;
   private PrivateKey ecPrivate;
   private PublicKey ecPublic;
+  private byte[] ed25519HeaderPayload;
+  private PrivateKey edPrivate;
+  private PublicKey edPublic;
   // Pre-built header.payload pairs keyed by algorithm.
   private byte[] es256HeaderPayload;
   // Fixed "now" = iat + 30 minutes, in epoch seconds.
   private long fixedNowEpochSeconds;
   private byte[] hmacKey;
   private byte[] hs256HeaderPayload;
+  private byte[] ps256HeaderPayload;
   private PrivateKey rsaPrivate;
   private PublicKey rsaPublic;
   private byte[] rs256HeaderPayload;
@@ -50,20 +59,26 @@ public final class BaselineAdapter implements JwtBenchmarkAdapter {
     this.rsaPublic = fixtures.rsaPublic;
     this.ecPrivate = fixtures.ecPrivate;
     this.ecPublic = fixtures.ecPublic;
+    this.edPrivate = fixtures.edPrivate;
+    this.edPublic = fixtures.edPublic;
     this.claimsJson = fixtures.claimsJsonBytes;
     this.fixedNowEpochSeconds = 1761408000L + 1800L;
 
     this.es256HeaderPayload = headerPayload("{\"alg\":\"ES256\",\"typ\":\"JWT\"}");
     this.hs256HeaderPayload = headerPayload("{\"alg\":\"HS256\",\"typ\":\"JWT\"}");
     this.rs256HeaderPayload = headerPayload("{\"alg\":\"RS256\",\"typ\":\"JWT\"}");
+    this.ps256HeaderPayload = headerPayload("{\"alg\":\"PS256\",\"typ\":\"JWT\"}");
+    this.ed25519HeaderPayload = headerPayload("{\"alg\":\"Ed25519\",\"typ\":\"JWT\"}");
   }
 
   @Override
   public String encode(BenchmarkAlgorithm alg) throws Exception {
     return switch (alg) {
-      case ES256 -> encodeAsymmetric(es256HeaderPayload, "SHA256withECDSA", ecPrivate, true);
+      case ED25519 -> encodeAsymmetric(ed25519HeaderPayload, "Ed25519", null, edPrivate, false);
+      case ES256 -> encodeAsymmetric(es256HeaderPayload, "SHA256withECDSA", null, ecPrivate, true);
       case HS256 -> encodeHMAC();
-      case RS256 -> encodeAsymmetric(rs256HeaderPayload, "SHA256withRSA", rsaPrivate, false);
+      case PS256 -> encodeAsymmetric(ps256HeaderPayload, "RSASSA-PSS", PSS_SHA256, rsaPrivate, false);
+      case RS256 -> encodeAsymmetric(rs256HeaderPayload, "SHA256withRSA", null, rsaPrivate, false);
     };
   }
 
@@ -77,6 +92,12 @@ public final class BaselineAdapter implements JwtBenchmarkAdapter {
     byte[] payload = B64D.decode(token.substring(firstDot + 1, secondDot));
 
     switch (alg) {
+      case ED25519 -> {
+        Signature sig = Signature.getInstance("Ed25519");
+        sig.initVerify(edPublic);
+        sig.update(headerPayload.getBytes(StandardCharsets.US_ASCII));
+        if (!sig.verify(signature)) throw new SecurityException("Ed25519 verify failed");
+      }
       case ES256 -> {
         Signature sig = Signature.getInstance("SHA256withECDSA");
         sig.initVerify(ecPublic);
@@ -89,6 +110,13 @@ public final class BaselineAdapter implements JwtBenchmarkAdapter {
         mac.init(new SecretKeySpec(hmacKey, "HmacSHA256"));
         byte[] expected = mac.doFinal(headerPayload.getBytes(StandardCharsets.US_ASCII));
         if (!MessageDigest.isEqual(expected, signature)) throw new SecurityException("HMAC mismatch");
+      }
+      case PS256 -> {
+        Signature sig = Signature.getInstance("RSASSA-PSS");
+        sig.setParameter(PSS_SHA256);
+        sig.initVerify(rsaPublic);
+        sig.update(headerPayload.getBytes(StandardCharsets.US_ASCII));
+        if (!sig.verify(signature)) throw new SecurityException("RSA-PSS verify failed");
       }
       case RS256 -> {
         Signature sig = Signature.getInstance("SHA256withRSA");
@@ -119,8 +147,10 @@ public final class BaselineAdapter implements JwtBenchmarkAdapter {
     return new byte[][]{header, payload};
   }
 
-  private String encodeAsymmetric(byte[] headerPayload, String jcaAlg, PrivateKey key, boolean derToJOSE) throws Exception {
+  private String encodeAsymmetric(byte[] headerPayload, String jcaAlg, AlgorithmParameterSpec params, PrivateKey key,
+                                  boolean derToJOSE) throws Exception {
     Signature sig = Signature.getInstance(jcaAlg);
+    if (params != null) sig.setParameter(params);
     sig.initSign(key);
     sig.update(headerPayload);
     byte[] raw = sig.sign();

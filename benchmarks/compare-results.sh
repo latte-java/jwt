@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright (c) 2026, The Latte Project. License: MIT.
-# Usage: compare-results.sh <baseline.json> <candidate.json> [--threshold N] [--algorithm <hs256|rs256|es256>]
+# Usage: compare-results.sh <baseline.json> <candidate.json> [--threshold N] [--algorithm <hs256|rs256|ps256|es256|ed25519>]
 set -euo pipefail
 
 THRESHOLD=5
@@ -17,7 +17,7 @@ while [[ $# -gt 0 ]]; do
 Usage: compare-results.sh <baseline.json> <candidate.json> [options]
 
   --threshold N       Flag rows where |Δ%| ≥ N (default 5)
-  --algorithm <name>  Filter to one of: hs256, rs256, es256
+  --algorithm <name>  Filter to one of: hs256, rs256, ps256, es256, ed25519
 
 Exit non-zero if any candidate row regresses by more than threshold.
 EOF

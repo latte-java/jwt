@@ -11,5 +11,7 @@ package org.lattejava.jwt.benchmarks.harness;
 public enum BenchmarkAlgorithm {
   HS256,
   RS256,
-  ES256
+  PS256,
+  ES256,
+  ED25519
 }

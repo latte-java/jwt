@@ -110,7 +110,8 @@ render_leaderboard() {
   echo
 }
 
-# top-of-page aggregate leaderboard (mean across HS256/RS256/ES256 decode-verify-validate thrpt)
+# top-of-page aggregate leaderboard (mean across HS256/RS256/ES256 decode-verify-validate thrpt). PS256 and Ed25519
+# stay out of the mean: auth0-java-jwt has no Ed25519, so its mean would cover fewer algorithms than the others'.
 render_aggregate() {
   echo "## Overall leaderboard — decode-verify-validate (the headline op)"
   echo
@@ -120,7 +121,7 @@ render_aggregate() {
   echo "|--:|---------|-------------:|"
 
   extract | awk -F'\t' '
-    $2 ~ /_decode_verify_validate$/ && $3 == "thrpt" && $1 != "BaselineBenchmark" {
+    $2 ~ /^(hs256|rs256|es256)_decode_verify_validate$/ && $3 == "thrpt" && $1 != "BaselineBenchmark" {
       sum[$1] += $4
       n[$1]++
     }
@@ -169,7 +170,7 @@ render_aggregate() {
       }
       return (neg ? "-" : "") out
     }
-    $2 ~ /_decode_verify_validate$/ && $3 == "thrpt" && $1 == "BaselineBenchmark" {
+    $2 ~ /^(hs256|rs256|es256)_decode_verify_validate$/ && $3 == "thrpt" && $1 == "BaselineBenchmark" {
       sum += $4
       n++
     }
@@ -190,8 +191,12 @@ generate_body() {
   render_leaderboard "hs256_decode_verify_validate" "thrpt" "HS256 — decode + verify + validate"
   render_leaderboard "rs256_encode"                 "thrpt" "RS256 — encode"
   render_leaderboard "rs256_decode_verify_validate" "thrpt" "RS256 — decode + verify + validate"
+  render_leaderboard "ps256_encode"                 "thrpt" "PS256 — encode"
+  render_leaderboard "ps256_decode_verify_validate" "thrpt" "PS256 — decode + verify + validate"
   render_leaderboard "es256_encode"                 "thrpt" "ES256 — encode"
   render_leaderboard "es256_decode_verify_validate" "thrpt" "ES256 — decode + verify + validate"
+  render_leaderboard "ed25519_encode"                 "thrpt" "Ed25519 — encode"
+  render_leaderboard "ed25519_decode_verify_validate" "thrpt" "Ed25519 — decode + verify + validate"
   echo "## Supporting operations"
   echo
   render_leaderboard "unsafe_decode_claims" "thrpt" "Unsafe decode — claims only (base64 + JSON parse of payload, no signature verification, no header parse)" "no-baseline"

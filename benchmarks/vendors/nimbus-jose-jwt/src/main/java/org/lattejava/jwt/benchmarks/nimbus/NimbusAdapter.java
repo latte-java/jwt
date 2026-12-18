@@ -4,10 +4,12 @@
  */
 package org.lattejava.jwt.benchmarks.nimbus;
 
+import java.security.Key;
 import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.util.Arrays;
 import java.util.Date;
 
 import com.nimbusds.jose.JWSAlgorithm;
@@ -17,10 +19,15 @@ import com.nimbusds.jose.JWSSigner;
 import com.nimbusds.jose.JWSVerifier;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
+import com.nimbusds.jose.crypto.Ed25519Signer;
+import com.nimbusds.jose.crypto.Ed25519Verifier;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.OctetKeyPair;
+import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
@@ -31,13 +38,16 @@ import org.lattejava.jwt.benchmarks.harness.JwtBenchmarkAdapter;
 public final class NimbusAdapter implements JwtBenchmarkAdapter {
 
   private JWTClaimsSet canonicalClaims;
+  private JWSSigner ed25519Signer;
+  private JWSVerifier ed25519Verifier;
   private JWSSigner es256Signer;
   private JWSVerifier es256Verifier;
   private final Date fixedNow = new Date(1761408000_000L + 1_800_000L);
   private JWSSigner hs256Signer;
   private JWSVerifier hs256Verifier;
-  private JWSSigner rs256Signer;
-  private JWSVerifier rs256Verifier;
+  // RSASSASigner and RSASSAVerifier take the algorithm from the header, so they serve both RS256 and PS256.
+  private JWSSigner rsaSigner;
+  private JWSVerifier rsaVerifier;
 
   @Override
   public void prepare(Fixtures fixtures) throws Exception {
@@ -45,8 +55,15 @@ public final class NimbusAdapter implements JwtBenchmarkAdapter {
     es256Verifier = new ECDSAVerifier((ECPublicKey) fixtures.ecPublic);
     hs256Signer   = new MACSigner(fixtures.hmacKey);
     hs256Verifier = new MACVerifier(fixtures.hmacKey);
-    rs256Signer   = new RSASSASigner((RSAPrivateKey) fixtures.rsaPrivate);
-    rs256Verifier = new RSASSAVerifier((RSAPublicKey) fixtures.rsaPublic);
+    rsaSigner     = new RSASSASigner((RSAPrivateKey) fixtures.rsaPrivate);
+    rsaVerifier   = new RSASSAVerifier((RSAPublicKey) fixtures.rsaPublic);
+
+    // Nimbus takes Ed25519 keys only as an OKP JWK, and signs with Google Tink.
+    OctetKeyPair ed25519Key = new OctetKeyPair.Builder(Curve.Ed25519, Base64URL.encode(rawEd25519Key(fixtures.edPublic)))
+        .d(Base64URL.encode(rawEd25519Key(fixtures.edPrivate)))
+        .build();
+    ed25519Signer   = new Ed25519Signer(ed25519Key);
+    ed25519Verifier = new Ed25519Verifier(ed25519Key.toPublicJWK());
 
     canonicalClaims = new JWTClaimsSet.Builder()
         .audience("benchmark-audience")
@@ -66,9 +83,10 @@ public final class NimbusAdapter implements JwtBenchmarkAdapter {
   public String encode(BenchmarkAlgorithm alg) throws Exception {
     SignedJWT jwt = new SignedJWT(headerFor(alg), canonicalClaims);
     jwt.sign(switch (alg) {
+      case ED25519 -> ed25519Signer;
       case ES256 -> es256Signer;
       case HS256 -> hs256Signer;
-      case RS256 -> rs256Signer;
+      case PS256, RS256 -> rsaSigner;
     });
     return jwt.serialize();
   }
@@ -77,9 +95,10 @@ public final class NimbusAdapter implements JwtBenchmarkAdapter {
   public Object decodeVerifyValidate(BenchmarkAlgorithm alg, String token) throws Exception {
     SignedJWT jwt = SignedJWT.parse(token);
     JWSVerifier v = switch (alg) {
+      case ED25519 -> ed25519Verifier;
       case ES256 -> es256Verifier;
       case HS256 -> hs256Verifier;
-      case RS256 -> rs256Verifier;
+      case PS256, RS256 -> rsaVerifier;
     };
     if (!jwt.verify(v)) throw new SecurityException("nimbus verify failed");
     JWTClaimsSet cs = jwt.getJWTClaimsSet();
@@ -111,9 +130,17 @@ public final class NimbusAdapter implements JwtBenchmarkAdapter {
 
   private static JWSHeader headerFor(BenchmarkAlgorithm alg) {
     return new JWSHeader(switch (alg) {
+      case ED25519 -> JWSAlgorithm.EdDSA;
       case ES256 -> JWSAlgorithm.ES256;
       case HS256 -> JWSAlgorithm.HS256;
+      case PS256 -> JWSAlgorithm.PS256;
       case RS256 -> JWSAlgorithm.RS256;
     });
+  }
+
+  // An Ed25519 key is 32 bytes, and both the PKCS#8 and X.509 encodings end with it.
+  private static byte[] rawEd25519Key(Key key) {
+    byte[] encoded = key.getEncoded();
+    return Arrays.copyOfRange(encoded, encoded.length - 32, encoded.length);
   }
 }
