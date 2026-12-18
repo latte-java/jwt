@@ -10,6 +10,7 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.ext.auth.JWTOptions;
 import io.vertx.ext.auth.PubSecKeyOptions;
 import io.vertx.ext.auth.User;
+import io.vertx.ext.auth.authentication.TokenCredentials;
 import io.vertx.ext.auth.jwt.JWTAuth;
 import io.vertx.ext.auth.jwt.JWTAuthOptions;
 
@@ -18,9 +19,9 @@ import org.lattejava.jwt.benchmarks.harness.Fixtures;
 import org.lattejava.jwt.benchmarks.harness.JwtBenchmarkAdapter;
 
 /**
- * vertx-auth-jwt 4.5.14 adapter.
+ * vertx-auth-jwt 5.2.5 adapter.
  *
- * <p>The Vert.x JWT auth API is async: {@code JWTAuth.authenticate(JsonObject)} returns a
+ * <p>The Vert.x JWT auth API is async: {@code JWTAuth.authenticate(TokenCredentials)} returns a
  * {@code Future<User>}. The adapter unwraps synchronously via
  * {@code .toCompletionStage().toCompletableFuture().get()}, capturing the Future overhead in the
  * measured result.
@@ -103,7 +104,7 @@ public final class VertxAdapter implements JwtBenchmarkAdapter {
       case HS256 -> hs256Auth;
       case RS256 -> rs256Auth;
     };
-    Future<User> fut = auth.authenticate(new JsonObject().put("token", token));
+    Future<User> fut = auth.authenticate(new TokenCredentials(token));
     return fut.toCompletionStage().toCompletableFuture().get();
   }
 

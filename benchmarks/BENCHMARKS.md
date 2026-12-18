@@ -20,141 +20,131 @@ because those operations don't invoke any JCA crypto.
 
 <!-- BENCHMARKS:START -->
 
-## Overall leaderboard — decode-verify-validate
+## Overall leaderboard — decode-verify-validate (the headline op)
 
 Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode):
 
-| # | Library           | mean ops/sec |
-|--:|:------------------|-------------:|
-| 1 | latte-jwt         |      385,645 |
-| 2 | fusionauth-jwt    |      231,151 |
-| 3 | latte-jwt-jackson |      226,977 |
-| 4 | vertx-auth-jwt    |      211,514 |
-| 5 | auth0-java-jwt    |      201,997 |
-| 6 | nimbus-jose-jwt   |       83,941 |
-| 7 | jjwt              |       56,990 |
-| 8 | jose4j            |       48,637 |
-|   | _baseline (JCA)_  |    _470,864_ |
+| # | Library | mean ops/sec |
+|--:|---------|-------------:|
+| 1 | latte-jwt | 469,923 |
+| 2 | fusionauth-jwt | 280,346 |
+| 3 | vertx-auth-jwt | 276,945 |
+| 4 | auth0-java-jwt | 256,083 |
+| 5 | nimbus-jose-jwt | 99,077 |
+| 6 | jjwt | 69,946 |
+| 7 | jose4j | 66,197 |
+| | _baseline (JCA)_ | _447,629_ |
 
-## Throughput by algorithm
-
-Operations per second, higher is better. 
+## Throughput by algorithm (ops/sec, higher is better)
 
 ### HS256 — encode
 
-| # | Library           |     ops/sec | vs leader | vs latte-jwt |
-|--:|:------------------|------------:|----------:|-------------:|
-| 1 | latte-jwt-jackson |   1,250,322 |   100.0 % |      110.1 % |
-| 2 | latte-jwt         |   1,135,251 |    90.8 % |      100.0 % |
-| 3 | vertx-auth-jwt    |     907,227 |    72.6 % |       79.9 % |
-| 4 | fusionauth-jwt    |     735,859 |    58.9 % |       64.8 % |
-| 5 | auth0-java-jwt    |     557,034 |    44.6 % |       49.1 % |
-| 6 | nimbus-jose-jwt   |     393,453 |    31.5 % |       34.7 % |
-| 7 | jjwt              |     199,358 |    15.9 % |       17.6 % |
-| 8 | jose4j            |     145,057 |    11.6 % |       12.8 % |
-|   | _baseline (JCA)_  | _2,421,119_ | _193.6 %_ |    _213.3 %_ |
+| # | Library | ops/sec | vs leader | vs latte-jwt |
+|--:|---------|--------:|----------:|-------------:|
+| 1 | latte-jwt | 1,644,679 | 100.0 % | 100.0 % |
+| 2 | vertx-auth-jwt | 1,213,939 | 73.8 % | 73.8 % |
+| 3 | fusionauth-jwt | 900,493 | 54.8 % | 54.8 % |
+| 4 | auth0-java-jwt | 849,964 | 51.7 % | 51.7 % |
+| 5 | nimbus-jose-jwt | 512,286 | 31.1 % | 31.1 % |
+| 6 | jjwt | 255,858 | 15.6 % | 15.6 % |
+| 7 | jose4j | 196,624 | 12.0 % | 12.0 % |
+| | _baseline (JCA)_ | _2,327,209_ | _141.5 %_ | _141.5 %_ |
 
 ### HS256 — decode + verify + validate
 
-| # | Library           |     ops/sec | vs leader | vs latte-jwt |
-|--:|:------------------|------------:|----------:|-------------:|
-| 1 | latte-jwt         |   1,111,626 |   100.0 % |      100.0 % |
-| 2 | fusionauth-jwt    |     653,153 |    58.8 % |       58.8 % |
-| 3 | latte-jwt-jackson |     636,603 |    57.3 % |       57.3 % |
-| 4 | vertx-auth-jwt    |     594,880 |    53.5 % |       53.5 % |
-| 5 | auth0-java-jwt    |     574,234 |    51.7 % |       51.7 % |
-| 6 | nimbus-jose-jwt   |     216,553 |    19.5 % |       19.5 % |
-| 7 | jjwt              |     140,123 |    12.6 % |       12.6 % |
-| 8 | jose4j            |     112,900 |    10.2 % |       10.2 % |
-|   | _baseline (JCA)_  | _1,366,885_ | _123.0 %_ |    _123.0 %_ |
+| # | Library | ops/sec | vs leader | vs latte-jwt |
+|--:|---------|--------:|----------:|-------------:|
+| 1 | latte-jwt | 1,364,348 | 100.0 % | 100.0 % |
+| 2 | fusionauth-jwt | 796,523 | 58.4 % | 58.4 % |
+| 3 | vertx-auth-jwt | 787,321 | 57.7 % | 57.7 % |
+| 4 | auth0-java-jwt | 723,877 | 53.1 % | 53.1 % |
+| 5 | nimbus-jose-jwt | 258,326 | 18.9 % | 18.9 % |
+| 6 | jjwt | 173,464 | 12.7 % | 12.7 % |
+| 7 | jose4j | 161,830 | 11.9 % | 11.9 % |
+| | _baseline (JCA)_ | _1,297,492_ | _95.1 %_ | _95.1 %_ |
 
 ### RS256 — encode
 
-| # | Library           | ops/sec | vs leader | vs latte-jwt |
-|--:|:------------------|--------:|----------:|-------------:|
-| 1 | latte-jwt         |   1,712 |   100.0 % |      100.0 % |
-| 2 | latte-jwt-jackson |   1,698 |    99.2 % |       99.2 % |
-| 3 | jose4j            |   1,525 |    89.1 % |       89.1 % |
-| 4 | fusionauth-jwt    |   1,525 |    89.1 % |       89.1 % |
-| 5 | nimbus-jose-jwt   |   1,502 |    87.7 % |       87.7 % |
-| 6 | jjwt              |   1,492 |    87.2 % |       87.2 % |
-| 7 | auth0-java-jwt    |   1,465 |    85.6 % |       85.6 % |
-| 8 | vertx-auth-jwt    |   1,359 |    79.4 % |       79.4 % |
-|   | _baseline (JCA)_  | _1,712_ | _100.0 %_ |    _100.0 %_ |
+| # | Library | ops/sec | vs leader | vs latte-jwt |
+|--:|---------|--------:|----------:|-------------:|
+| 1 | latte-jwt | 1,694 | 100.0 % | 100.0 % |
+| 2 | auth0-java-jwt | 1,687 | 99.6 % | 99.6 % |
+| 3 | fusionauth-jwt | 1,685 | 99.5 % | 99.5 % |
+| 4 | jose4j | 1,677 | 99.0 % | 99.0 % |
+| 5 | nimbus-jose-jwt | 1,663 | 98.2 % | 98.2 % |
+| 6 | jjwt | 1,655 | 97.7 % | 97.7 % |
+| 7 | vertx-auth-jwt | 1,621 | 95.7 % | 95.7 % |
+| | _baseline (JCA)_ | _1,696_ | _100.1 %_ | _100.1 %_ |
 
 ### RS256 — decode + verify + validate
 
-| # | Library           |  ops/sec | vs leader | vs latte-jwt |
-|--:|:------------------|---------:|----------:|-------------:|
-| 1 | latte-jwt         |   41,839 |   100.0 % |      100.0 % |
-| 2 | latte-jwt-jackson |   40,864 |    97.7 % |       97.7 % |
-| 3 | fusionauth-jwt    |   37,409 |    89.4 % |       89.4 % |
-| 4 | vertx-auth-jwt    |   37,165 |    88.8 % |       88.8 % |
-| 5 | nimbus-jose-jwt   |   32,426 |    77.5 % |       77.5 % |
-| 6 | jose4j            |   30,326 |    72.5 % |       72.5 % |
-| 7 | auth0-java-jwt    |   28,860 |    69.0 % |       69.0 % |
-| 8 | jjwt              |   28,044 |    67.0 % |       67.0 % |
-|   | _baseline (JCA)_  | _42,321_ | _101.2 %_ |    _101.2 %_ |
+| # | Library | ops/sec | vs leader | vs latte-jwt |
+|--:|---------|--------:|----------:|-------------:|
+| 1 | latte-jwt | 42,053 | 100.0 % | 100.0 % |
+| 2 | fusionauth-jwt | 41,158 | 97.9 % | 97.9 % |
+| 3 | auth0-java-jwt | 41,010 | 97.5 % | 97.5 % |
+| 4 | vertx-auth-jwt | 40,149 | 95.5 % | 95.5 % |
+| 5 | nimbus-jose-jwt | 35,573 | 84.6 % | 84.6 % |
+| 6 | jose4j | 33,451 | 79.5 % | 79.5 % |
+| 7 | jjwt | 33,073 | 78.6 % | 78.6 % |
+| | _baseline (JCA)_ | _42,023_ | _99.9 %_ | _99.9 %_ |
 
 ### ES256 — encode
 
-| # | Library           |  ops/sec | vs leader | vs latte-jwt |
-|--:|:------------------|---------:|----------:|-------------:|
-| 1 | latte-jwt         |   11,447 |   100.0 % |      100.0 % |
-| 2 | latte-jwt-jackson |   11,424 |    99.8 % |       99.8 % |
-| 3 | auth0-java-jwt    |    9,570 |    83.6 % |       83.6 % |
-| 4 | fusionauth-jwt    |    9,511 |    83.1 % |       83.1 % |
-| 5 | nimbus-jose-jwt   |    9,401 |    82.1 % |       82.1 % |
-| 6 | vertx-auth-jwt    |    8,792 |    76.8 % |       76.8 % |
-| 7 | jjwt              |    8,767 |    76.6 % |       76.6 % |
-| 8 | jose4j            |    8,130 |    71.0 % |       71.0 % |
-|   | _baseline (JCA)_  | _11,294_ |  _98.7 %_ |     _98.7 %_ |
+| # | Library | ops/sec | vs leader | vs latte-jwt |
+|--:|---------|--------:|----------:|-------------:|
+| 1 | latte-jwt | 11,039 | 100.0 % | 100.0 % |
+| 2 | vertx-auth-jwt | 10,953 | 99.2 % | 99.2 % |
+| 3 | auth0-java-jwt | 10,951 | 99.2 % | 99.2 % |
+| 4 | fusionauth-jwt | 10,916 | 98.9 % | 98.9 % |
+| 5 | nimbus-jose-jwt | 10,853 | 98.3 % | 98.3 % |
+| 6 | jose4j | 10,500 | 95.1 % | 95.1 % |
+| 7 | jjwt | 10,448 | 94.6 % | 94.6 % |
+| | _baseline (JCA)_ | _11,054_ | _100.1 %_ | _100.1 %_ |
 
 ### ES256 — decode + verify + validate
 
-| # | Library           | ops/sec | vs leader | vs latte-jwt |
-|--:|:------------------|--------:|----------:|-------------:|
-| 1 | latte-jwt         |   3,469 |   100.0 % |      100.0 % |
-| 2 | latte-jwt-jackson |   3,464 |    99.8 % |       99.8 % |
-| 3 | auth0-java-jwt    |   2,897 |    83.5 % |       83.5 % |
-| 4 | fusionauth-jwt    |   2,891 |    83.3 % |       83.3 % |
-| 5 | nimbus-jose-jwt   |   2,844 |    82.0 % |       82.0 % |
-| 6 | jjwt              |   2,803 |    80.8 % |       80.8 % |
-| 7 | jose4j            |   2,684 |    77.4 % |       77.4 % |
-| 8 | vertx-auth-jwt    |   2,496 |    71.9 % |       71.9 % |
-|   | _baseline (JCA)_  | _3,388_ |  _97.7 %_ |     _97.7 %_ |
+| # | Library | ops/sec | vs leader | vs latte-jwt |
+|--:|---------|--------:|----------:|-------------:|
+| 1 | latte-jwt | 3,369 | 100.0 % | 100.0 % |
+| 2 | vertx-auth-jwt | 3,364 | 99.8 % | 99.8 % |
+| 3 | auth0-java-jwt | 3,361 | 99.8 % | 99.8 % |
+| 4 | fusionauth-jwt | 3,356 | 99.6 % | 99.6 % |
+| 5 | nimbus-jose-jwt | 3,332 | 98.9 % | 98.9 % |
+| 6 | jose4j | 3,309 | 98.2 % | 98.2 % |
+| 7 | jjwt | 3,299 | 97.9 % | 97.9 % |
+| | _baseline (JCA)_ | _3,372_ | _100.1 %_ | _100.1 %_ |
 
 ## Supporting operations
 
 ### Unsafe decode — claims only (base64 + JSON parse of payload, no signature verification, no header parse)
 
-| # | Library           |      ops/sec | vs leader | vs latte-jwt |
-|--:|:------------------|-------------:|----------:|-------------:|
-| 1 | latte-jwt         |    2,407,744 |   100.0 % |      100.0 % |
-| 2 | latte-jwt-jackson |    1,859,926 |    77.2 % |       77.2 % |
-| 3 | fusionauth-jwt    |    1,459,806 |    60.6 % |       60.6 % |
-| 4 | nimbus-jose-jwt   |      259,438 |    10.8 % |       10.8 % |
+| # | Library | ops/sec | vs leader | vs latte-jwt |
+|--:|---------|--------:|----------:|-------------:|
+| 1 | latte-jwt | 2,572,975 | 100.0 % | 100.0 % |
+| 2 | fusionauth-jwt | 1,830,552 | 71.1 % | 71.1 % |
+| 3 | nimbus-jose-jwt | 310,852 | 12.1 % | 12.1 % |
 
 ### Unsafe decode — full (header + claims, no signature verification)
 
-| # | Library           |     ops/sec | vs leader | vs latte-jwt |
-|--:|:------------------|------------:|----------:|-------------:|
-| 1 | latte-jwt         |   1,584,619 |   100.0 % |      100.0 % |
-| 2 | nimbus-jose-jwt   |   1,364,834 |    86.1 % |       86.1 % |
-| 3 | latte-jwt-jackson |   1,079,807 |    68.1 % |       68.1 % |
-| 4 | auth0-java-jwt    |     926,159 |    58.4 % |       58.4 % |
-| 5 | jose4j            |     110,838 |     7.0 % |        7.0 % |
+| # | Library | ops/sec | vs leader | vs latte-jwt |
+|--:|---------|--------:|----------:|-------------:|
+| 1 | latte-jwt | 2,313,345 | 100.0 % | 100.0 % |
+| 2 | nimbus-jose-jwt | 1,729,986 | 74.8 % | 74.8 % |
+| 3 | auth0-java-jwt | 1,279,215 | 55.3 % | 55.3 % |
+| 4 | jose4j | 179,949 | 7.8 % | 7.8 % |
 
 ## Run conditions
 
 ```json
 {
-  "uname": "Darwin Mac.localdomain 24.6.0 Darwin Kernel Version 24.6.0: Wed Nov  5 21:34:00 PST 2025; root:xnu-11417.140.69.705.2~1/RELEASE_ARM64_T8132 arm64\n",
-  "hardware": "Hardware:\n\n    Hardware Overview:\n\n      Model Name: MacBook Air\n      Model Identifier: Mac16,13\n      Model Number: Z1DG000FZLL/A\n      Chip: Apple M4\n      Total Number of Cores: 10 (4 performance and 6 efficiency)\n      Memory: 24 GB\n      System Firmware Version: 13822.61.10\n      OS Loader Version: 11881.140.96\n      Activation Lock Status: Enabled\n\n",
+  "uname": "Darwin 27.2.0 arm64\n",
+  "hardware": "      Model Name: MacBook Air\n      Chip: Apple M4\n      Total Number of Cores: 10 (4 Performance and 6 Efficiency)\n      Memory: 24 GB\n",
   "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded\n",
-  "java": "    java.version = 25.0.2\n    java.version.date = 2026-01-20\n    java.vm.compressedOopsMode = Zero based\n    java.vm.info = mixed mode, sharing\n    java.vm.name = OpenJDK 64-Bit Server VM\n    java.vm.specification.name = Java Virtual Machine Specification\n    java.vm.specification.vendor = Oracle Corporation\n    java.vm.specification.version = 25\n    java.vm.vendor = Eclipse Adoptium\n    java.vm.version = 25.0.2+10-LTS\n    os.arch = aarch64\n    os.name = Mac OS X\n    os.version = 15.7.3\n    sun.arch.data.model = 64\n",
-  "jmh_args": "-wi 2 -w 5s -i 3 -r 10s -f 3 -t 1 -rf json",
-  "captured_at": "2026-05-02T12:59:13Z"
+  "cooldown": "limit 57.6°C\nbaseline: started at 57.2°C after 33s\nlatte-jwt: started at 57.2°C after 65s\nauth0-java-jwt: started at 56.9°C after 64s\njose4j: started at 56.8°C after 81s\nnimbus-jose-jwt: started at 57.6°C after 49s\njjwt: started at 57.2°C after 129s\nfusionauth-jwt: started at 56.8°C after 64s\nvertx-auth-jwt: started at 57.3°C after 64s\n",
+  "java": "    java.version = 25.0.4\n    java.version.date = 2026-07-21\n    java.vm.compressedOopsMode = Non-zero disjoint base\n    java.vm.info = mixed mode, sharing\n    java.vm.name = OpenJDK 64-Bit Server VM\n    java.vm.specification.name = Java Virtual Machine Specification\n    java.vm.specification.vendor = Oracle Corporation\n    java.vm.specification.version = 25\n    java.vm.vendor = Eclipse Adoptium\n    java.vm.version = 25.0.4+7-LTS\n    os.arch = aarch64\n    os.name = Mac OS X\n    os.version = 27.2.1\n    sun.arch.data.model = 64\n",
+  "jmh_args": "-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json",
+  "captured_at": "2026-12-18T20:20:26Z"
 }
 ```
 

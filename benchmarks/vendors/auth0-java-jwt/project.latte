@@ -2,7 +2,7 @@
  * Copyright (c) 2026, The Latte Project, All Rights Reserved
  * License: MIT (See LICENSE file in root)
  */
-auth0Version = "4.5.0"
+auth0Version = "4.6.2"
 jmhVersion   = "1.37"
 
 project(group: "org.lattejava.jwt.benchmarks", name: "auth0-java-jwt-bench", version: "0.1.0", licenses: ["MIT"]) {
@@ -27,4 +27,10 @@ idea       = loadPlugin(id: "org.lattejava.plugin:idea:0.1.5")
 java.settings.javaVersion = "21"
 
 target(name: "clean") { java.clean() }
-target(name: "build") { java.compileMain(); java.jar() }
+target(name: "build") {
+  java.compileMain()
+  java.jar()
+  dependency.copy(to: "build/lib") {
+    dependencies(group: "compile", transitive: true, fetchSource: false, transitiveGroups: ["compile", "runtime"])
+  }
+}

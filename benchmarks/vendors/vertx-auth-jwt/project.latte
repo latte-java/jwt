@@ -3,7 +3,7 @@
  * License: MIT (See LICENSE file in root)
  */
 jmhVersion   = "1.37"
-vertxVersion = "4.5.14"
+vertxVersion = "5.2.5"
 
 project(group: "org.lattejava.jwt.benchmarks", name: "vertx-auth-jwt-bench", version: "0.1.0", licenses: ["MIT"]) {
   workflow {
@@ -11,29 +11,27 @@ project(group: "org.lattejava.jwt.benchmarks", name: "vertx-auth-jwt-bench", ver
 
     semanticVersions {
       // Netty uses a four-part .Final qualifier that Latte cannot parse without an explicit mapping.
-      mapping(id: "io.netty:netty-bom:4.1.118.Final",                            version: "4.1.118")
-      mapping(id: "io.netty:netty-buffer:4.1.118.Final",                          version: "4.1.118")
-      mapping(id: "io.netty:netty-codec:4.1.118.Final",                           version: "4.1.118")
-      mapping(id: "io.netty:netty-codec-dns:4.1.118.Final",                       version: "4.1.118")
-      mapping(id: "io.netty:netty-codec-http:4.1.118.Final",                      version: "4.1.118")
-      mapping(id: "io.netty:netty-codec-http2:4.1.118.Final",                     version: "4.1.118")
-      mapping(id: "io.netty:netty-codec-socks:4.1.118.Final",                     version: "4.1.118")
-      mapping(id: "io.netty:netty-common:4.1.118.Final",                          version: "4.1.118")
-      mapping(id: "io.netty:netty-handler:4.1.118.Final",                         version: "4.1.118")
-      mapping(id: "io.netty:netty-handler-proxy:4.1.118.Final",                   version: "4.1.118")
-      mapping(id: "io.netty:netty-parent:4.1.118.Final",                          version: "4.1.118")
-      mapping(id: "io.netty:netty-resolver:4.1.118.Final",                        version: "4.1.118")
-      mapping(id: "io.netty:netty-resolver-dns:4.1.118.Final",                    version: "4.1.118")
-      mapping(id: "io.netty:netty-transport:4.1.118.Final",                       version: "4.1.118")
-      mapping(id: "io.netty:netty-transport-native-epoll:4.1.118.Final",          version: "4.1.118")
-      mapping(id: "io.netty:netty-transport-native-kqueue:4.1.118.Final",         version: "4.1.118")
-      mapping(id: "io.netty:netty-transport-native-unix-common:4.1.118.Final",    version: "4.1.118")
-      // javassist 3.28.0-GA has a -GA qualifier and also a version-range JUnit test dep.
-      mapping(id: "org.javassist:javassist:3.28.0-GA",                            version: "3.28.0")
-      // jboss-vfs 3.2.15.Final comes via reflections (transitive of mockito via vertx-unit).
-      mapping(id: "org.jboss:jboss-vfs:3.2.15.Final",                             version: "3.2.15")
-
-      rangeMapping(id: "junit:junit:[4.13.1,)", version: "4.13.2")
+      mapping(id: "io.netty:netty-bom:4.2.22.Final",                          version: "4.2.22")
+      mapping(id: "io.netty:netty-buffer:4.2.22.Final",                       version: "4.2.22")
+      mapping(id: "io.netty:netty-codec-base:4.2.22.Final",                   version: "4.2.22")
+      mapping(id: "io.netty:netty-codec-classes-quic:4.2.22.Final",           version: "4.2.22")
+      mapping(id: "io.netty:netty-codec-compression:4.2.22.Final",            version: "4.2.22")
+      mapping(id: "io.netty:netty-codec-dns:4.2.22.Final",                    version: "4.2.22")
+      mapping(id: "io.netty:netty-codec-http2:4.2.22.Final",                  version: "4.2.22")
+      mapping(id: "io.netty:netty-codec-http3:4.2.22.Final",                  version: "4.2.22")
+      mapping(id: "io.netty:netty-codec-http:4.2.22.Final",                   version: "4.2.22")
+      mapping(id: "io.netty:netty-codec-native-quic:4.2.22.Final",            version: "4.2.22")
+      mapping(id: "io.netty:netty-codec-socks:4.2.22.Final",                  version: "4.2.22")
+      mapping(id: "io.netty:netty-common:4.2.22.Final",                       version: "4.2.22")
+      mapping(id: "io.netty:netty-handler-proxy:4.2.22.Final",                version: "4.2.22")
+      mapping(id: "io.netty:netty-handler:4.2.22.Final",                      version: "4.2.22")
+      mapping(id: "io.netty:netty-parent:4.2.22.Final",                       version: "4.2.22")
+      mapping(id: "io.netty:netty-resolver-dns:4.2.22.Final",                 version: "4.2.22")
+      mapping(id: "io.netty:netty-resolver:4.2.22.Final",                     version: "4.2.22")
+      mapping(id: "io.netty:netty-tcnative-classes:2.0.86.Final",             version: "2.0.86")
+      mapping(id: "io.netty:netty-tcnative-parent:2.0.86.Final",              version: "2.0.86")
+      mapping(id: "io.netty:netty-transport-native-unix-common:4.2.22.Final", version: "4.2.22")
+      mapping(id: "io.netty:netty-transport:4.2.22.Final",                    version: "4.2.22")
     }
   }
 
@@ -58,4 +56,10 @@ idea       = loadPlugin(id: "org.lattejava.plugin:idea:0.1.5")
 java.settings.javaVersion = "21"
 
 target(name: "clean") { java.clean() }
-target(name: "build") { java.compileMain(); java.jar() }
+target(name: "build") {
+  java.compileMain()
+  java.jar()
+  dependency.copy(to: "build/lib") {
+    dependencies(group: "compile", transitive: true, fetchSource: false, transitiveGroups: ["compile", "runtime"])
+  }
+}

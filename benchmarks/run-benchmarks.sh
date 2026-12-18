@@ -32,7 +32,7 @@ Usage: run-benchmarks.sh [options]
   --operations <list>   Subset of operations (comma-separated)
   --label      <name>   Appended to results filename
   --duration   <time>   Shortcut: sets warmup-time AND measurement-time (e.g. 5s)
-  --quick               Preset: 5s warmup, 10s measurement, 1 fork
+  --quick               Preset: 5s warmup, 5s measurement, 1 fork
   --no-build            Skip latte build, reuse existing JARs
   --cooldown            Before each library, wait until the CPU is back within 2°C of its
                         temperature before the build, so run order gives no library an edge.
@@ -52,7 +52,7 @@ capture_run_conditions() {
   local out="$1"
   {
     echo '{'
-    printf '  "uname": %s,\n' "$(uname -a | jq -Rs .)"
+    printf '  "uname": %s,\n' "$(uname -srm | jq -Rs .)"
     if [[ "$(uname -s)" == "Darwin" ]]; then
       printf '  "hardware": %s,\n' "$(system_profiler SPHardwareDataType 2>/dev/null | grep -E "Model Name|Chip|Total Number of Cores|Memory" | jq -Rs .)"
       printf '  "thermal":  %s,\n' "$(pmset -g therm 2>/dev/null | jq -Rs .)"
@@ -139,7 +139,7 @@ FORKS="$(yaml_jmh forks)"
 THREADS="$(yaml_jmh threads)"
 
 if (( QUICK == 1 )); then
-  WARMUP_TIME="5s"; MEASURE_TIME="10s"; FORKS=1
+  WARMUP_TIME="5s"; MEASURE_TIME="5s"; FORKS=1
 fi
 if [[ -n "${DURATION}" ]]; then
   WARMUP_TIME="${DURATION}"; MEASURE_TIME="${DURATION}"
@@ -193,9 +193,14 @@ fi
 # ── build
 if (( NO_BUILD == 0 )); then
   echo "→ build"
+  echo "  building harness…"
+  ( cd "${BENCH_DIR}/harness" && latte clean int ) >"${RESULTS_DIR}/harness.build.log" 2>&1 || {
+    echo "build failed for the harness — see ${RESULTS_DIR}/harness.build.log" >&2
+    exit 1
+  }
   for lib in "${LIBS_ARRAY[@]}"; do
     echo "  building ${lib}…"
-    ( cd "$(lib_dir_for "${lib}")" && latte build ) >"${RESULTS_DIR}/${lib}.build.log" 2>&1 || {
+    ( cd "$(lib_dir_for "${lib}")" && latte clean build ) >"${RESULTS_DIR}/${lib}.build.log" 2>&1 || {
       echo "build failed for ${lib} — see ${RESULTS_DIR}/${lib}.build.log" >&2
       exit 1
     }
@@ -204,94 +209,9 @@ fi
 
 # ── classpath assembly
 #
-# Approach: two-tier cache.
-#
-# Latte publishes integration artifacts to ~/.cache/latte/ with the layout:
-#   ~/.cache/latte/<group-dots-as-slashes>/<artifact>/<version>/<artifact>-<version>.jar
-# Example:
-#   ~/.cache/latte/org/lattejava/jwt/benchmarks/harness/0.1.0-{integration}/harness-0.1.0-{integration}.jar
-#
-# JMH (jmh-core, jopt-simple, commons-math3) is declared in each adapter's project.latte but
-# Latte resolves it from Maven Central into ~/.m2/repository/ (Maven local cache) because the
-# JMH group (org.openjdk.jmh) is not managed by Latte. So JMH transitives are sourced from:
-#   ~/.m2/repository/org/openjdk/jmh/jmh-core/1.37/jmh-core-1.37.jar
-#   ~/.m2/repository/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar
-#   ~/.m2/repository/org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar
-#
-# The per-library JAR is always in <lib>/build/jars/ and is the only artifact NOT in the cache.
-
-LATTE_CACHE="${HOME}/.cache/latte"
-M2_REPO="${HOME}/.m2/repository"
-JMH_VERSION="1.37"
-
-# Shared JARs required by every adapter.
-HARNESS_JAR="${LATTE_CACHE}/org/lattejava/jwt/benchmarks/harness/0.1.0-{integration}/harness-0.1.0-{integration}.jar"
-JMH_CORE_JAR="${M2_REPO}/org/openjdk/jmh/jmh-core/${JMH_VERSION}/jmh-core-${JMH_VERSION}.jar"
-JOPT_JAR="${M2_REPO}/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar"
-MATH3_JAR="${M2_REPO}/org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar"
-
-# JAR for the latte-jwt library itself (only needed by the latte-jwt adapter). The version is read from the
-# adapter's project.latte so the two can't drift apart.
-LATTE_JWT_VERSION="$(grep -oE 'org\.lattejava:jwt:[^"]+' "$(lib_dir_for latte-jwt)/project.latte" | cut -d: -f3)"
-LATTE_JWT_JAR="${LATTE_CACHE}/org/lattejava/jwt/${LATTE_JWT_VERSION}/jwt-${LATTE_JWT_VERSION}.jar"
-
-# JARs for the auth0/java-jwt adapter and its Jackson 2.15.4 transitives.
-# auth0/java-jwt is a Maven Central artifact; Latte resolves it into ~/.m2/repository.
-AUTH0_JWT_JAR="${M2_REPO}/com/auth0/java-jwt/4.5.0/java-jwt-4.5.0.jar"
-JACKSON_DATABIND_JAR="${M2_REPO}/com/fasterxml/jackson/core/jackson-databind/2.15.4/jackson-databind-2.15.4.jar"
-JACKSON_CORE_JAR="${M2_REPO}/com/fasterxml/jackson/core/jackson-core/2.15.4/jackson-core-2.15.4.jar"
-JACKSON_ANNOTATIONS_JAR="${M2_REPO}/com/fasterxml/jackson/core/jackson-annotations/2.15.4/jackson-annotations-2.15.4.jar"
-
-# JARs for the jose4j adapter and its SLF4J API transitive.
-# jose4j is a Maven Central artifact; Latte resolves it into ~/.m2/repository.
-JOSE4J_JAR="${M2_REPO}/org/bitbucket/b_c/jose4j/0.9.6/jose4j-0.9.6.jar"
-SLF4J_API_JAR="${M2_REPO}/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar"
-
-# JAR for the nimbus-jose-jwt adapter.
-# nimbus-jose-jwt 10.x uses JDK crypto for standard JWS algorithms (HS256, RS256, ES256);
-# all optional compile-scope deps (BouncyCastle, Tink) are not required at runtime here.
-NIMBUS_JAR="${M2_REPO}/com/nimbusds/nimbus-jose-jwt/10.3/nimbus-jose-jwt-10.3.jar"
-
-# JAR for the fusionauth-jwt adapter.
-# fusionauth-jwt 5.3.3 depends on Jackson 2.15.4 (core, databind, annotations) at runtime;
-# those JARs are already present from the auth0-java-jwt adapter declaration above.
-FUSIONAUTH_JWT_JAR="${M2_REPO}/io/fusionauth/fusionauth-jwt/5.3.3/fusionauth-jwt-5.3.3.jar"
-
-# JARs for the jjwt adapter.
-# jjwt is a multi-jar library: API + impl + jackson binding. jjwt-jackson 0.12.6 depends on
-# jackson-databind 2.12.7.1 (four-part version), which Latte maps to 2.12.7 via semanticVersions.
-# At runtime we use the 2.15.4 Jackson JARs already present from the auth0 adapter — they are
-# backward-compatible with the 2.12.x API surface that jjwt-jackson uses.
-JJWT_API_JAR="${M2_REPO}/io/jsonwebtoken/jjwt-api/0.12.6/jjwt-api-0.12.6.jar"
-JJWT_IMPL_JAR="${M2_REPO}/io/jsonwebtoken/jjwt-impl/0.12.6/jjwt-impl-0.12.6.jar"
-JJWT_JACKSON_JAR="${M2_REPO}/io/jsonwebtoken/jjwt-jackson/0.12.6/jjwt-jackson-0.12.6.jar"
-
-# JARs for the vertx-auth-jwt adapter.
-# vertx-auth-jwt 4.5.14 has heavy transitives: vertx-core pulls in a large Netty surface (13 modules)
-# plus jackson-core 2.16.1. vertx-auth-jwt itself depends on vertx-auth-common (where JWTOptions,
-# PubSecKeyOptions, and User live). vertx-auth-common is declared explicitly in the adapter's
-# project.latte so it appears as a direct compile dep and resolves to a separate JAR here.
-# jackson-databind is NOT required at runtime — vertx uses JsonObject (its own JSON layer backed
-# by jackson-core only). All Netty JARs use the .Final qualifier (mapped to plain semver in
-# project.latte via semanticVersions so Latte can resolve them, but on disk they remain .Final).
-VERTX_NETTY="4.1.118.Final"
-VERTX_AUTH_COMMON_JAR="${M2_REPO}/io/vertx/vertx-auth-common/4.5.14/vertx-auth-common-4.5.14.jar"
-VERTX_AUTH_JWT_JAR="${M2_REPO}/io/vertx/vertx-auth-jwt/4.5.14/vertx-auth-jwt-4.5.14.jar"
-VERTX_CORE_JAR="${M2_REPO}/io/vertx/vertx-core/4.5.14/vertx-core-4.5.14.jar"
-NETTY_BUFFER_JAR="${M2_REPO}/io/netty/netty-buffer/${VERTX_NETTY}/netty-buffer-${VERTX_NETTY}.jar"
-NETTY_CODEC_DNS_JAR="${M2_REPO}/io/netty/netty-codec-dns/${VERTX_NETTY}/netty-codec-dns-${VERTX_NETTY}.jar"
-NETTY_CODEC_HTTP_JAR="${M2_REPO}/io/netty/netty-codec-http/${VERTX_NETTY}/netty-codec-http-${VERTX_NETTY}.jar"
-NETTY_CODEC_HTTP2_JAR="${M2_REPO}/io/netty/netty-codec-http2/${VERTX_NETTY}/netty-codec-http2-${VERTX_NETTY}.jar"
-NETTY_CODEC_JAR="${M2_REPO}/io/netty/netty-codec/${VERTX_NETTY}/netty-codec-${VERTX_NETTY}.jar"
-NETTY_CODEC_SOCKS_JAR="${M2_REPO}/io/netty/netty-codec-socks/${VERTX_NETTY}/netty-codec-socks-${VERTX_NETTY}.jar"
-NETTY_COMMON_JAR="${M2_REPO}/io/netty/netty-common/${VERTX_NETTY}/netty-common-${VERTX_NETTY}.jar"
-NETTY_HANDLER_JAR="${M2_REPO}/io/netty/netty-handler/${VERTX_NETTY}/netty-handler-${VERTX_NETTY}.jar"
-NETTY_HANDLER_PROXY_JAR="${M2_REPO}/io/netty/netty-handler-proxy/${VERTX_NETTY}/netty-handler-proxy-${VERTX_NETTY}.jar"
-NETTY_RESOLVER_DNS_JAR="${M2_REPO}/io/netty/netty-resolver-dns/${VERTX_NETTY}/netty-resolver-dns-${VERTX_NETTY}.jar"
-NETTY_RESOLVER_JAR="${M2_REPO}/io/netty/netty-resolver/${VERTX_NETTY}/netty-resolver-${VERTX_NETTY}.jar"
-NETTY_TRANSPORT_JAR="${M2_REPO}/io/netty/netty-transport/${VERTX_NETTY}/netty-transport-${VERTX_NETTY}.jar"
-NETTY_TRANSPORT_UNIX_JAR="${M2_REPO}/io/netty/netty-transport-native-unix-common/${VERTX_NETTY}/netty-transport-native-unix-common-${VERTX_NETTY}.jar"
-VERTX_JACKSON_CORE_JAR="${M2_REPO}/com/fasterxml/jackson/core/jackson-core/2.16.1/jackson-core-2.16.1.jar"
+# Each adapter's `latte build` copies its compile and runtime dependencies, transitives included, into
+# build/lib. The classpath is the adapter JAR plus that directory, so a version bump in an adapter's
+# project.latte is the only change needed to benchmark a new release.
 
 # Return the per-library JAR path. Latte names it <artifact>-<version>.jar inside build/jars/.
 # The project name (from project.latte) may differ from the directory name (e.g. latte-jwt dir
@@ -312,29 +232,7 @@ lib_jar_for() {
 
 classpath_for_library() {
   local lib="$1"
-  local lib_jar
-  lib_jar="$(lib_jar_for "${lib}")"
-
-  local cp="${lib_jar}:${HARNESS_JAR}:${JMH_CORE_JAR}:${JOPT_JAR}:${MATH3_JAR}"
-
-  # Adapters that wrap third-party libraries need those JARs on the classpath.
-  case "${lib}" in
-    auth0-java-jwt)  cp="${cp}:${AUTH0_JWT_JAR}:${JACKSON_DATABIND_JAR}:${JACKSON_CORE_JAR}:${JACKSON_ANNOTATIONS_JAR}" ;;
-    fusionauth-jwt)  cp="${cp}:${FUSIONAUTH_JWT_JAR}:${JACKSON_DATABIND_JAR}:${JACKSON_CORE_JAR}:${JACKSON_ANNOTATIONS_JAR}" ;;
-    jjwt)            cp="${cp}:${JJWT_API_JAR}:${JJWT_IMPL_JAR}:${JJWT_JACKSON_JAR}:${JACKSON_DATABIND_JAR}:${JACKSON_CORE_JAR}:${JACKSON_ANNOTATIONS_JAR}" ;;
-    jose4j)          cp="${cp}:${JOSE4J_JAR}:${SLF4J_API_JAR}" ;;
-    latte-jwt)       cp="${cp}:${LATTE_JWT_JAR}" ;;
-    nimbus-jose-jwt) cp="${cp}:${NIMBUS_JAR}" ;;
-    vertx-auth-jwt)
-      cp="${cp}:${VERTX_AUTH_JWT_JAR}:${VERTX_AUTH_COMMON_JAR}:${VERTX_CORE_JAR}"
-      cp="${cp}:${NETTY_BUFFER_JAR}:${NETTY_CODEC_DNS_JAR}:${NETTY_CODEC_HTTP_JAR}:${NETTY_CODEC_HTTP2_JAR}"
-      cp="${cp}:${NETTY_CODEC_JAR}:${NETTY_CODEC_SOCKS_JAR}:${NETTY_COMMON_JAR}:${NETTY_HANDLER_JAR}"
-      cp="${cp}:${NETTY_HANDLER_PROXY_JAR}:${NETTY_RESOLVER_DNS_JAR}:${NETTY_RESOLVER_JAR}"
-      cp="${cp}:${NETTY_TRANSPORT_JAR}:${NETTY_TRANSPORT_UNIX_JAR}:${VERTX_JACKSON_CORE_JAR}"
-      ;;
-  esac
-
-  echo "${cp}"
+  echo "$(lib_jar_for "${lib}"):$(lib_dir_for "${lib}")/build/lib/*"
 }
 
 # ── main class mapping
@@ -358,12 +256,10 @@ main_class_for_library() {
   esac
 }
 
-# ── validate shared JARs exist before running anything
-for jar in "${HARNESS_JAR}" "${JMH_CORE_JAR}" "${JOPT_JAR}" "${MATH3_JAR}"; do
-  [[ -f "${jar}" ]] || {
-    echo "required JAR not found: ${jar}" >&2
-    echo "  harness: run 'latte int' in benchmarks/harness" >&2
-    echo "  JMH:     run 'latte build' in any adapter to populate ~/.m2" >&2
+# ── validate each adapter's dependency directory exists before running anything
+for lib in "${LIBS_ARRAY[@]}"; do
+  [[ -d "$(lib_dir_for "${lib}")/build/lib" ]] || {
+    echo "dependencies not found for ${lib}: run without --no-build" >&2
     exit 1
   }
 done
