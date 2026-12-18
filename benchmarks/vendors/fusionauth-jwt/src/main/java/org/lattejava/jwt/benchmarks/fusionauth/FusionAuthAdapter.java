@@ -16,8 +16,12 @@ import io.fusionauth.jwt.Verifier;
 import io.fusionauth.jwt.domain.JWT;
 import io.fusionauth.jwt.ec.ECSigner;
 import io.fusionauth.jwt.ec.ECVerifier;
+import io.fusionauth.jwt.ed.EdDSASigner;
+import io.fusionauth.jwt.ed.EdDSAVerifier;
 import io.fusionauth.jwt.hmac.HMACSigner;
 import io.fusionauth.jwt.hmac.HMACVerifier;
+import io.fusionauth.jwt.rsa.RSAPSSSigner;
+import io.fusionauth.jwt.rsa.RSAPSSVerifier;
 import io.fusionauth.jwt.rsa.RSASigner;
 import io.fusionauth.jwt.rsa.RSAVerifier;
 import org.lattejava.jwt.benchmarks.harness.BenchmarkAlgorithm;
@@ -26,12 +30,16 @@ import org.lattejava.jwt.benchmarks.harness.JwtBenchmarkAdapter;
 
 public final class FusionAuthAdapter implements JwtBenchmarkAdapter {
 
+  private Signer ed25519Signer;
+  private Verifier ed25519Verifier;
   private Signer es256Signer;
   private Verifier es256Verifier;
   private final ZonedDateTime fixedNow = ZonedDateTime.ofInstant(
       Instant.ofEpochSecond(1761408000L + 1800L), ZoneOffset.UTC);
   private Signer hs256Signer;
   private Verifier hs256Verifier;
+  private Signer ps256Signer;
+  private Verifier ps256Verifier;
   private Signer rs256Signer;
   private Verifier rs256Verifier;
 
@@ -40,10 +48,14 @@ public final class FusionAuthAdapter implements JwtBenchmarkAdapter {
     hs256Signer = HMACSigner.newSHA256Signer(fixtures.hmacKey);
     rs256Signer = RSASigner.newSHA256Signer(toPEM(fixtures.rsaPrivate, "PRIVATE KEY"));
     es256Signer = ECSigner.newSHA256Signer(toPEM(fixtures.ecPrivate, "PRIVATE KEY"));
+    ps256Signer = RSAPSSSigner.newSHA256Signer(toPEM(fixtures.rsaPrivate, "PRIVATE KEY"));
+    ed25519Signer = EdDSASigner.newSigner(toPEM(fixtures.edPrivate, "PRIVATE KEY"));
 
     hs256Verifier = HMACVerifier.newVerifier(fixtures.hmacKey);
     rs256Verifier = RSAVerifier.newVerifier(toPEM(fixtures.rsaPublic, "PUBLIC KEY"));
     es256Verifier = ECVerifier.newVerifier(toPEM(fixtures.ecPublic, "PUBLIC KEY"));
+    ps256Verifier = RSAPSSVerifier.newVerifier(toPEM(fixtures.rsaPublic, "PUBLIC KEY"));
+    ed25519Verifier = EdDSAVerifier.newVerifier(fixtures.edPublic);
   }
 
   @Override
@@ -60,8 +72,10 @@ public final class FusionAuthAdapter implements JwtBenchmarkAdapter {
     jwt.addClaim("email", "test@example.com");
     jwt.addClaim("email_verified", true);
     return JWT.getEncoder().encode(jwt, switch (alg) {
+      case ED25519 -> ed25519Signer;
       case ES256 -> es256Signer;
       case HS256 -> hs256Signer;
+      case PS256 -> ps256Signer;
       case RS256 -> rs256Signer;
     });
   }
@@ -69,8 +83,10 @@ public final class FusionAuthAdapter implements JwtBenchmarkAdapter {
   @Override
   public Object decodeVerifyValidate(BenchmarkAlgorithm alg, String token) {
     Verifier v = switch (alg) {
+      case ED25519 -> ed25519Verifier;
       case ES256 -> es256Verifier;
       case HS256 -> hs256Verifier;
+      case PS256 -> ps256Verifier;
       case RS256 -> rs256Verifier;
     };
     JWT decoded = JWT.getTimeMachineDecoder(fixedNow).decode(token, v);

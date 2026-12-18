@@ -30,7 +30,9 @@ public abstract class AbstractJwtBenchmark {
   protected JwtBenchmarkAdapter adapter;
   protected String hs256Token;
   protected String rs256Token;
+  protected String ps256Token;
   protected String es256Token;
+  protected String ed25519Token;
 
   protected abstract JwtBenchmarkAdapter createAdapter();
 
@@ -41,7 +43,19 @@ public abstract class AbstractJwtBenchmark {
     adapter.prepare(fixtures);
     hs256Token = adapter.encode(BenchmarkAlgorithm.HS256);
     rs256Token = adapter.encode(BenchmarkAlgorithm.RS256);
+    ps256Token = encodeIfSupported(BenchmarkAlgorithm.PS256);
     es256Token = adapter.encode(BenchmarkAlgorithm.ES256);
+    ed25519Token = encodeIfSupported(BenchmarkAlgorithm.ED25519);
+  }
+
+  // A library without the algorithm leaves its token null. Its benchmarks for that algorithm then throw
+  // UnsupportedOperationException, so JMH records no result and the report shows the library as absent.
+  private String encodeIfSupported(BenchmarkAlgorithm alg) throws Exception {
+    try {
+      return adapter.encode(alg);
+    } catch (UnsupportedOperationException e) {
+      return null;
+    }
   }
 
   @Benchmark
@@ -70,6 +84,18 @@ public abstract class AbstractJwtBenchmark {
 
   @Benchmark
   @BenchmarkMode(Mode.Throughput)
+  public String ps256_encode() throws Exception {
+    return adapter.encode(BenchmarkAlgorithm.PS256);
+  }
+
+  @Benchmark
+  @BenchmarkMode(Mode.Throughput)
+  public Object ps256_decode_verify_validate() throws Exception {
+    return adapter.decodeVerifyValidate(BenchmarkAlgorithm.PS256, ps256Token);
+  }
+
+  @Benchmark
+  @BenchmarkMode(Mode.Throughput)
   public String es256_encode() throws Exception {
     return adapter.encode(BenchmarkAlgorithm.ES256);
   }
@@ -78,6 +104,18 @@ public abstract class AbstractJwtBenchmark {
   @BenchmarkMode(Mode.Throughput)
   public Object es256_decode_verify_validate() throws Exception {
     return adapter.decodeVerifyValidate(BenchmarkAlgorithm.ES256, es256Token);
+  }
+
+  @Benchmark
+  @BenchmarkMode(Mode.Throughput)
+  public String ed25519_encode() throws Exception {
+    return adapter.encode(BenchmarkAlgorithm.ED25519);
+  }
+
+  @Benchmark
+  @BenchmarkMode(Mode.Throughput)
+  public Object ed25519_decode_verify_validate() throws Exception {
+    return adapter.decodeVerifyValidate(BenchmarkAlgorithm.ED25519, ed25519Token);
   }
 
   @Benchmark

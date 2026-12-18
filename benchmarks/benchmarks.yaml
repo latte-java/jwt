@@ -8,7 +8,7 @@ libraries:
   - fusionauth-jwt
   - vertx-auth-jwt
 
-algorithms: [HS256, RS256, ES256]
+algorithms: [HS256, RS256, PS256, ES256, Ed25519]
 operations: [encode, decodeVerifyValidate, unsafeDecode]
 
 jmh:

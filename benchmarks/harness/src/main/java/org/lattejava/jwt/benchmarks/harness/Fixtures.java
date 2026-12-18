@@ -28,16 +28,21 @@ public final class Fixtures {
   public final PublicKey rsaPublic;
   public final PrivateKey ecPrivate;
   public final PublicKey ecPublic;
+  public final PrivateKey edPrivate;
+  public final PublicKey edPublic;
   public final byte[] claimsJsonBytes;
   public final String claimsJson;
 
   private Fixtures(byte[] hmacKey, PrivateKey rsaPrivate, PublicKey rsaPublic,
-                   PrivateKey ecPrivate, PublicKey ecPublic, byte[] claimsJsonBytes) {
+                   PrivateKey ecPrivate, PublicKey ecPublic, PrivateKey edPrivate, PublicKey edPublic,
+                   byte[] claimsJsonBytes) {
     this.hmacKey = hmacKey;
     this.rsaPrivate = rsaPrivate;
     this.rsaPublic = rsaPublic;
     this.ecPrivate = ecPrivate;
     this.ecPublic = ecPublic;
+    this.edPrivate = edPrivate;
+    this.edPublic = edPublic;
     this.claimsJsonBytes = claimsJsonBytes;
     this.claimsJson = new String(claimsJsonBytes, StandardCharsets.UTF_8);
   }
@@ -48,8 +53,10 @@ public final class Fixtures {
     PublicKey  rsaPub  = readPublicKey (fixturesDir.resolve("rsa-2048-public.pem"),  "RSA");
     PrivateKey ecPriv  = readPrivateKey(fixturesDir.resolve("ec-p256-private.pem"),  "EC");
     PublicKey  ecPub   = readPublicKey (fixturesDir.resolve("ec-p256-public.pem"),   "EC");
+    PrivateKey edPriv  = readPrivateKey(fixturesDir.resolve("ed25519-private.pem"),  "Ed25519");
+    PublicKey  edPub   = readPublicKey (fixturesDir.resolve("ed25519-public.pem"),   "Ed25519");
     byte[] claims = Files.readAllBytes(fixturesDir.resolve("claims.json"));
-    return new Fixtures(hmacKey, rsaPriv, rsaPub, ecPriv, ecPub, claims);
+    return new Fixtures(hmacKey, rsaPriv, rsaPub, ecPriv, ecPub, edPriv, edPub, claims);
   }
 
   /**

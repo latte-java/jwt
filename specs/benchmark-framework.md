@@ -15,6 +15,7 @@
 - **2026-04-26** — Status: Draft → Approved. Library version policy clarified: pin the latest stable at time of adapter authoring; bump manually thereafter.
 - **2026-04-26** — Status: Approved → Implemented. Framework shipped: 7 competitor adapters (auth0-java-jwt, jose4j, nimbus-jose-jwt, jjwt, fusionauth-jwt, vertx-auth-jwt) plus baseline + latte-jwt. inverno-security-jose dropped — no public synchronous non-CDI API. Initial smoke-grade snapshot committed (`--quick` config); canonical 3-fork run is left for the operator to produce on a quiet machine.
 - **2026-12-18** — Drop `Mode.AverageTime`: on one thread it is the reciprocal of throughput, and the report never showed it, yet it took 30 % of the run. Measurement iterations shortened from 10s to 5s: iterations within a fork varied by 0.3 % (median), forks by 0.5 %. Forks cut from 3 to 2: a 2-fork, 5s run matched the 3-fork, 10s run within 2.5 % on every baseline and latte-jwt op except baseline `unsafe_decode_full` (+6.6 %). A full run drops from about 2h45m to about 1h.
+- **2026-12-18** — Add PS256 and Ed25519. Ed25519 meets the six-of-eight bar set below: every library but auth0-java-jwt supports it, and auth0's Ed25519 rows are N/A. PS256 reuses the RSA-2048 pair; nimbus-jose-jwt gains a Tink dependency, which it needs for Ed25519. Neither algorithm enters the aggregate leaderboard. A full run grows to about 1h20m.
 
 ## Problem statement
 
@@ -175,15 +176,17 @@ The fallback choice is recorded in `benchmarks/README.md` if it ends up needed.
 |--------|--------|-----------|
 | HMAC | HS256 | 256-bit shared secret; standard for symmetric token use. |
 | RSA | RS256-2048 | Smallest recommended modulus; RS256 dominates real-world use. |
+| RSA-PSS | PS256-2048 | Same key as RS256, so the two tables differ only by padding. |
 | ECDSA | ES256-P256 | Smallest standard EC curve for JWT. |
+| EdDSA | Ed25519 | Seven of the eight libraries support it. |
 
 Larger keys (RSA-3072/4096, P-384, P-521) are deliberately out of scope: they make crypto slower without changing relative library performance. Adding them later is a one-line YAML change + one new fixture pair.
 
-EdDSA (Ed25519) is also deferred — library coverage is uneven across the eight libraries and the matrix already covers three algorithm families × seven benchmark methods per library. Coverage will be audited at version-pin time, then EdDSA added in a follow-up if at least six of eight libraries support it via a stable public API.
+EdDSA (Ed25519) was deferred until at least six of eight libraries supported it through a stable public API. As of 2026-12-18 seven do; auth0-java-jwt has no EdDSA, so its adapter reports Ed25519 as N/A the same way adapters report a missing `unsafe_decode` API.
 
 ### Operations
 
-For each library, seven `@Benchmark` methods:
+For each library, twelve `@Benchmark` methods:
 
 | ID | Algorithm | What it measures |
 |----|-----------|------------------|
@@ -191,13 +194,17 @@ For each library, seven `@Benchmark` methods:
 | `hs256_decode_verify_validate` | HS256 | Parse → verify HMAC → check `exp`/`nbf`/`iss`/`aud`. |
 | `rs256_encode` | RS256 | Build claims → RSA sign → base64url string. |
 | `rs256_decode_verify_validate` | RS256 | Parse → verify RSA → check claims. |
+| `ps256_encode` | PS256 | Build claims → RSA-PSS sign → base64url string. |
+| `ps256_decode_verify_validate` | PS256 | Parse → verify RSA-PSS → check claims. |
 | `es256_encode` | ES256 | Build claims → ECDSA sign (DER→JOSE) → base64url string. |
 | `es256_decode_verify_validate` | ES256 | Parse → verify ECDSA (JOSE→DER) → check claims. |
+| `ed25519_encode` | Ed25519 | Build claims → Ed25519 sign → base64url string. |
+| `ed25519_decode_verify_validate` | Ed25519 | Parse → verify Ed25519 → check claims. |
 | `unsafe_decode` | (signed token) | Decode an HS256-signed token using the library's public unsafe-decode API — base64 + JSON parse, no signature verification, no claim validation. The token's `alg` is real; the adapter's code path skips crypto entirely. Measures the cost of "give me the claims, I'll verify later." |
 
 Libraries without a public unsafe-decode API emit `N/A` in `unsafe_decode`. The adapter signals this by throwing a sentinel `UnsupportedOperationException`; the result merger preserves N/A in the report. We do not benchmark `alg=none` separately — the operation rewards permissive libraries (those that accept tokens with no signature) and the JSON-parse cost it would expose is already captured by `unsafe_decode` against a real signed token.
 
-The baseline implements all seven benchmarks. Its `unsafe_decode` uses `LatteJSONProcessor` (the project's own zero-dep parser) and skips signature verification entirely — the floor for "decode without crypto" cost.
+The baseline implements every benchmark. Its `unsafe_decode` uses `LatteJSONProcessor` (the project's own zero-dep parser) and skips signature verification entirely — the floor for "decode without crypto" cost.
 
 ### Adapter interface
 
@@ -208,7 +215,7 @@ public interface JwtBenchmarkAdapter {
   Object unsafeDecode(String token);
 }
 
-public enum BenchmarkAlgorithm { HS256, RS256, ES256 }
+public enum BenchmarkAlgorithm { HS256, RS256, PS256, ES256, ED25519 }
 ```
 
 The enum is named `BenchmarkAlgorithm` to avoid clashing with the project's `org.lattejava.jwt.Algorithm` interface inside `latte-jwt`'s adapter — that adapter imports both types.
@@ -226,6 +233,7 @@ All fixture keys are random and committed to the repo with a top-level warning:
 - `hmac-256.key` — 32 bytes from `/dev/urandom`, raw.
 - `rsa-2048-private.pem`, `rsa-2048-public.pem` — generated via `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048` + `openssl rsa -pubout`.
 - `ec-p256-private.pem`, `ec-p256-public.pem` — generated via `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256` + `openssl ec -pubout`.
+- `ed25519-private.pem`, `ed25519-public.pem` — generated via `openssl genpkey -algorithm ed25519` + `openssl pkey -pubout`.
 
 PEM format is PKCS#8 for private, SPKI (`SubjectPublicKeyInfo`) for public — both library-agnostic.
 
@@ -264,7 +272,7 @@ libraries:
   - vertx-auth-jwt
   - inverno-security-jose
 
-algorithms: [HS256, RS256, ES256]
+algorithms: [HS256, RS256, PS256, ES256, Ed25519]
 operations: [encode, decodeVerifyValidate, unsafeDecode]
 
 jmh:
@@ -347,7 +355,7 @@ The surrounding prose (intro, methodology notes, link back to README) is hand-ed
 ### `compare-results.sh`
 
 ```
-compare-results.sh <baseline.json> <candidate.json> [--threshold N] [--algorithm <hs256|rs256|es256>]
+compare-results.sh <baseline.json> <candidate.json> [--threshold N] [--algorithm <hs256|rs256|ps256|es256|ed25519>]
 ```
 
 Reads two merged result files and emits a Markdown table per algorithm × operation:
@@ -427,7 +435,7 @@ Confidence intervals from JMH (`± stdev`) are folded into the cell when the int
 
 ### Top-of-page summary
 
-A single aggregate-leaderboard table at the top of `BENCHMARKS.md` ranks libraries by mean of their three `decode_verify_validate` ops/sec values (HS256, RS256, ES256). This is the single number a reader most often wants — "who's fastest at the most common operation."
+A single aggregate-leaderboard table at the top of `BENCHMARKS.md` ranks libraries by mean of their three `decode_verify_validate` ops/sec values (HS256, RS256, ES256). This is the single number a reader most often wants — "who's fastest at the most common operation." PS256 and Ed25519 stay out of the mean, because auth0-java-jwt has no Ed25519 and its mean would cover fewer algorithms than the others'.
 
 ### `README.md` `## Performance` section
 
@@ -437,7 +445,7 @@ One leaderboard table for **RS256 decode-verify-validate** (the dominant cost in
 
 1. **`@Param`-driven payload variation.** Right now we use one canonical payload. JMH `@Param` lets us add `claimsSize ∈ {minimal, normal, large}` cheaply later, expanding the matrix without restructuring.
 2. **GC profile.** `-prof gc` adds allocation-rate columns; useful for identifying libraries that thrash the heap. Defer until v1 stabilizes.
-3. **EdDSA.** Add Ed25519 once we know which libraries support it cleanly (audit during library-version pinning).
+3. **Ed448 and ML-DSA.** latte-jwt supports both. As of 2026-12-18 no other library here supports ML-DSA, and Ed448 support hasn't been audited. Add them once enough libraries support them to make a leaderboard.
 4. **CI smoke run.** Eventually a `--quick` run on PRs to catch performance regressions, gated on a stable runner. Out of scope for v1.
 5. **Multi-threaded benchmarks.** Threads = 1 for v1 (single-threaded throughput is what real services scale by replicating processes). Adding `-t auto` is a one-line change once we want it.
 6. **Tooling for `vertx-auth-jwt`.** If the async-unwrap overhead turns out to be larger than the underlying crypto cost, the lib's adapter is misleading by design — we will document this prominently rather than hide it.

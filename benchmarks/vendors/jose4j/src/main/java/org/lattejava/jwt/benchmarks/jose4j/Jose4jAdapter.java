@@ -21,9 +21,13 @@ public final class Jose4jAdapter implements JwtBenchmarkAdapter {
   private JwtClaims claims;
   private java.security.PrivateKey ecPrivate;
   private java.security.PublicKey ecPublic;
+  private JwtConsumer ed25519Consumer;
+  private java.security.PrivateKey edPrivate;
+  private java.security.PublicKey edPublic;
   private JwtConsumer es256Consumer;
   private HmacKey hmacKey;
   private JwtConsumer hs256Consumer;
+  private JwtConsumer ps256Consumer;
   private java.security.PrivateKey rsaPrivate;
   private java.security.PublicKey rsaPublic;
   private JwtConsumer rs256Consumer;
@@ -36,6 +40,8 @@ public final class Jose4jAdapter implements JwtBenchmarkAdapter {
     rsaPublic = fixtures.rsaPublic;
     ecPrivate = fixtures.ecPrivate;
     ecPublic = fixtures.ecPublic;
+    edPrivate = fixtures.edPrivate;
+    edPublic = fixtures.edPublic;
 
     claims = new JwtClaims();
     claims.setIssuer("https://benchmarks.lattejava.org");
@@ -53,6 +59,8 @@ public final class Jose4jAdapter implements JwtBenchmarkAdapter {
     hs256Consumer = newConsumer(hmacKey, fixedNow);
     rs256Consumer = newConsumer(rsaPublic, fixedNow);
     es256Consumer = newConsumer(ecPublic, fixedNow);
+    ps256Consumer = newConsumer(rsaPublic, fixedNow);
+    ed25519Consumer = newConsumer(edPublic, fixedNow);
     unsafeConsumer = new JwtConsumerBuilder()
         .setSkipAllValidators()
         .setDisableRequireSignature()
@@ -74,6 +82,10 @@ public final class Jose4jAdapter implements JwtBenchmarkAdapter {
     JsonWebSignature jws = new JsonWebSignature();
     jws.setPayload(claims.toJson());
     switch (alg) {
+      case ED25519 -> {
+        jws.setAlgorithmHeaderValue(AlgorithmIdentifiers.EDDSA);
+        jws.setKey(edPrivate);
+      }
       case ES256 -> {
         jws.setAlgorithmHeaderValue(AlgorithmIdentifiers.ECDSA_USING_P256_CURVE_AND_SHA256);
         jws.setKey(ecPrivate);
@@ -81,6 +93,10 @@ public final class Jose4jAdapter implements JwtBenchmarkAdapter {
       case HS256 -> {
         jws.setAlgorithmHeaderValue(AlgorithmIdentifiers.HMAC_SHA256);
         jws.setKey(hmacKey);
+      }
+      case PS256 -> {
+        jws.setAlgorithmHeaderValue(AlgorithmIdentifiers.RSA_PSS_USING_SHA256);
+        jws.setKey(rsaPrivate);
       }
       case RS256 -> {
         jws.setAlgorithmHeaderValue(AlgorithmIdentifiers.RSA_USING_SHA256);
@@ -93,8 +109,10 @@ public final class Jose4jAdapter implements JwtBenchmarkAdapter {
   @Override
   public Object decodeVerifyValidate(BenchmarkAlgorithm alg, String token) throws Exception {
     return switch (alg) {
+      case ED25519 -> ed25519Consumer.processToClaims(token);
       case ES256 -> es256Consumer.processToClaims(token);
       case HS256 -> hs256Consumer.processToClaims(token);
+      case PS256 -> ps256Consumer.processToClaims(token);
       case RS256 -> rs256Consumer.processToClaims(token);
     };
   }

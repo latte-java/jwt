@@ -10,7 +10,7 @@ package org.lattejava.jwt.benchmarks.harness;
  * For each algorithm, the adapter encodes the canonical claims, decodes its own output, and
  * the round-tripped result is asserted non-null (libraries return wildly different decoded
  * shapes — DecodedJWT, Jws, JwtClaims, etc. — so we verify the call succeeds rather than
- * structurally inspect). For unsafe_decode, the same call is made; UnsupportedOperationException
+ * structurally inspect). For unsafe_decode, the same call is made. In both, UnsupportedOperationException
  * is treated as N/A and not a failure.
  *
  * Exit code 0 = all checks pass (or N/A where applicable).
@@ -43,6 +43,8 @@ public final class ParityChecker {
         } else {
           System.out.println("[" + libraryName + "] " + alg + " parity OK");
         }
+      } catch (UnsupportedOperationException e) {
+        System.out.println("[" + libraryName + "] " + alg + " N/A (" + e.getMessage() + ")");
       } catch (Exception e) {
         System.err.println("[" + libraryName + "] " + alg + " parity FAILED: " + e);
         e.printStackTrace(System.err);
