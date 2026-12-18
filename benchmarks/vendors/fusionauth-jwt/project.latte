@@ -2,7 +2,7 @@
  * Copyright (c) 2026, The Latte Project, All Rights Reserved
  * License: MIT (See LICENSE file in root)
  */
-fusionAuthVersion = "5.3.3"
+fusionAuthVersion = "7.0.0"
 jmhVersion        = "1.37"
 
 project(group: "org.lattejava.jwt.benchmarks", name: "fusionauth-jwt-bench", version: "0.1.0", licenses: ["MIT"]) {
@@ -24,7 +24,16 @@ dependency = loadPlugin(id: "org.lattejava.plugin:dependency:0.1.5")
 idea       = loadPlugin(id: "org.lattejava.plugin:idea:0.1.5")
 java       = loadPlugin(id: "org.lattejava.plugin:java:0.1.8")
 
-java.settings.javaVersion = "21"
+java.settings.javaVersion = "25"
+// fusionauth-jwt 7 targets Java 25, whose javac runs annotation processors only when asked. JMH needs
+// its processor to generate the benchmark list.
+java.settings.compilerArguments = "-g -proc:full"
 
 target(name: "clean") { java.clean() }
-target(name: "build") { java.compileMain(); java.jar() }
+target(name: "build") {
+  java.compileMain()
+  java.jar()
+  dependency.copy(to: "build/lib") {
+    dependencies(group: "compile", transitive: true, fetchSource: false, transitiveGroups: ["compile", "runtime"])
+  }
+}

@@ -130,13 +130,14 @@ Libraries marked N/A are simply absent from the unsafe_decode leaderboard.
 ## Adding a library
 
 1. Create `benchmarks/vendors/<lib>/project.latte` depending on `org.lattejava.jwt.benchmarks:harness:0.1.0-{integration}`,
-   the new library, and JMH (core + annprocess).
+   the new library, and JMH (core + annprocess). Copy its `build` target from an existing adapter: it also copies
+   the dependencies into `build/lib`, which is the classpath `run-benchmarks.sh` runs it with.
 2. Implement `org.lattejava.jwt.benchmarks.<lib>.<Lib>Adapter` against `JwtBenchmarkAdapter`.
 3. Add a one-line `<Lib>Benchmark extends AbstractJwtBenchmark` and a `Main` that calls
    `BenchmarkRunner.run(...)`.
 4. Add the library ID to `benchmarks.yaml`.
 5. Pin the version in [`library-versions.md`](library-versions.md).
-6. Update `main_class_for_library()` and `classpath_for_library()` in `run-benchmarks.sh`.
+6. Update `main_class_for_library()` in `run-benchmarks.sh`.
 7. Update `prettyname()` in `compare-results.sh` and the awk libname mapping in
    `update-benchmarks.sh`.
 

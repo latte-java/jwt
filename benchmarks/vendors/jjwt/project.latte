@@ -2,7 +2,7 @@
  * Copyright (c) 2026, The Latte Project, All Rights Reserved
  * License: MIT (See LICENSE file in root)
  */
-jjwtVersion = "0.12.6"
+jjwtVersion = "0.13.0"
 jmhVersion  = "1.37"
 
 project(group: "org.lattejava.jwt.benchmarks", name: "jjwt-bench", version: "0.1.0", licenses: ["MIT"]) {
@@ -10,7 +10,7 @@ project(group: "org.lattejava.jwt.benchmarks", name: "jjwt-bench", version: "0.1
     standard()
 
     semanticVersions {
-      // jjwt-jackson 0.12.6 depends on jackson-databind 2.12.7.1 (four-part version).
+      // jjwt-jackson 0.13.0 depends on jackson-databind 2.12.7.1 (four-part version).
       mapping(id: "com.fasterxml.jackson.core:jackson-databind:2.12.7.1", version: "2.12.7")
       mapping(id: "com.fasterxml.jackson.core:jackson-annotations:2.12.7", version: "2.12.7")
       mapping(id: "com.fasterxml.jackson.core:jackson-core:2.12.7", version: "2.12.7")
@@ -38,4 +38,10 @@ idea       = loadPlugin(id: "org.lattejava.plugin:idea:0.1.5")
 java.settings.javaVersion = "21"
 
 target(name: "clean") { java.clean() }
-target(name: "build") { java.compileMain(); java.jar() }
+target(name: "build") {
+  java.compileMain()
+  java.jar()
+  dependency.copy(to: "build/lib") {
+    dependencies(group: "compile", transitive: true, fetchSource: false, transitiveGroups: ["compile", "runtime"])
+  }
+}

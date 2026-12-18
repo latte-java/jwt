@@ -3,7 +3,7 @@
  * License: MIT (See LICENSE file in root)
  */
 jmhVersion    = "1.37"
-nimbusVersion = "10.3"
+nimbusVersion = "10.11.1"
 
 project(group: "org.lattejava.jwt.benchmarks", name: "nimbus-jose-jwt-bench", version: "0.1.0", licenses: ["MIT"]) {
   workflow { standard() }
@@ -27,4 +27,10 @@ java       = loadPlugin(id: "org.lattejava.plugin:java:0.1.8")
 java.settings.javaVersion = "21"
 
 target(name: "clean") { java.clean() }
-target(name: "build") { java.compileMain(); java.jar() }
+target(name: "build") {
+  java.compileMain()
+  java.jar()
+  dependency.copy(to: "build/lib") {
+    dependencies(group: "compile", transitive: true, fetchSource: false, transitiveGroups: ["compile", "runtime"])
+  }
+}
