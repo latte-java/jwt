@@ -14,7 +14,7 @@
 - **2026-04-25** — Drop `alg=none` operations; refocus `parse_only` as `unsafe_decode` (each library's public no-verify decode API; N/A where unavailable). JMH config bumped to 3 forks × 3 measurement iterations × 10s for defensible CIs. Add `Mode.AverageTime` to decode-verify-validate. Specify pre-flight parity check, DCE/Blackhole protection, hardware/JVM capture commands, `compare-results.sh` CLI, results `.gitignore` rule, license-header convention, `@Param`-not-used rationale.
 - **2026-04-26** — Status: Draft → Approved. Library version policy clarified: pin the latest stable at time of adapter authoring; bump manually thereafter.
 - **2026-04-26** — Status: Approved → Implemented. Framework shipped: 7 competitor adapters (auth0-java-jwt, jose4j, nimbus-jose-jwt, jjwt, fusionauth-jwt, vertx-auth-jwt) plus baseline + latte-jwt. inverno-security-jose dropped — no public synchronous non-CDI API. Initial smoke-grade snapshot committed (`--quick` config); canonical 3-fork run is left for the operator to produce on a quiet machine.
-- **2026-12-18** — Drop `Mode.AverageTime`: on one thread it is the reciprocal of throughput, and the report never showed it, yet it took 30 % of the run. Measurement iterations shortened from 10s to 5s: iterations within a fork varied by 0.3 % (median), forks by 0.5 %, so forks stay at 3. A full run drops from about 2h45m to about 1h15m.
+- **2026-12-18** — Drop `Mode.AverageTime`: on one thread it is the reciprocal of throughput, and the report never showed it, yet it took 30 % of the run. Measurement iterations shortened from 10s to 5s: iterations within a fork varied by 0.3 % (median), forks by 0.5 %. Forks cut from 3 to 2: a 2-fork, 5s run matched the 3-fork, 10s run within 2.5 % on every baseline and latte-jwt op except baseline `unsafe_decode_full` (+6.6 %). A full run drops from about 2h45m to about 1h.
 
 ## Problem statement
 
@@ -140,7 +140,7 @@ public static void main(String[] args) throws Exception {
 
 The orchestrator passes JMH-native CLI args through (`-wi`, `-i`, `-w`, `-r`, `-f`, `-rff`, etc.), so JMH's standard option parser does the heavy lifting.
 
-**Runtime isolation.** Each library's JAR runs in its own JVM (one orchestrator-launched `java -jar` invocation per library). No transitive dependencies cross between libraries. JMH's `@Fork` is set to **3**: within each library, the harness JVM spawns three sequential child JVMs per benchmark method. Each child has fresh class loading, fresh JIT decisions, and fresh GC tuning — that inter-JVM variance is what JMH's confidence intervals need to mean anything. The orchestrator's per-library invocation gives cross-library isolation; the three forks give cross-JVM-instance variance within a library. Both are needed.
+**Runtime isolation.** Each library's JAR runs in its own JVM (one orchestrator-launched `java -jar` invocation per library). No transitive dependencies cross between libraries. JMH's fork count is set to **2**: within each library, the harness JVM spawns two sequential child JVMs per benchmark method. Each child has fresh class loading, fresh JIT decisions, and fresh GC tuning — that inter-JVM variance is what JMH's confidence intervals need to mean anything. The orchestrator's per-library invocation gives cross-library isolation; the two forks give cross-JVM-instance variance within a library. Both are needed.
 
 ### Benchmark conventions
 
@@ -272,7 +272,7 @@ jmh:
   warmup-time:            5s
   measurement-iterations: 3
   measurement-time:       5s
-  forks:                  3
+  forks:                  2
   threads:                1
   mode:                   throughput
 
@@ -400,7 +400,7 @@ Rows where `|Δ| ≥ threshold` (default 5 %) are flagged with ▲ (faster) or �
 - Hardware: <captured: CPU model + base/turbo, core count, RAM, OS>
 - JVM:      <captured: java version, vendor, GC, max heap>
 - Date:     <captured: ISO 8601, UTC>
-- Config:   warmup 2×5s, measurement 3×5s, 3 forks, 1 thread, throughput mode
+- Config:   warmup 2×5s, measurement 3×5s, 2 forks, 1 thread, throughput mode
 - Full JSON: results/<filename>.json
 
 <!-- BENCHMARKS:END -->

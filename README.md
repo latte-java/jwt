@@ -585,14 +585,14 @@ This table shows throughput on `RS256` decode + verify + validate (ops/sec, high
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| 1 | latte-jwt | 42,144 | 100.0 % | 100.0 % |
-| 2 | vertx-auth-jwt | 41,318 | 98.0 % | 98.0 % |
-| 3 | auth0-java-jwt | 41,266 | 97.9 % | 97.9 % |
-| 4 | fusionauth-jwt | 40,876 | 97.0 % | 97.0 % |
-| 5 | nimbus-jose-jwt | 35,888 | 85.2 % | 85.2 % |
-| 6 | jose4j | 33,608 | 79.7 % | 79.7 % |
-| 7 | jjwt | 33,101 | 78.5 % | 78.5 % |
-| | _baseline (JCA)_ | _42,096_ | _99.9 %_ | _99.9 %_ |
+| 1 | latte-jwt | 42,053 | 100.0 % | 100.0 % |
+| 2 | fusionauth-jwt | 41,158 | 97.9 % | 97.9 % |
+| 3 | auth0-java-jwt | 41,010 | 97.5 % | 97.5 % |
+| 4 | vertx-auth-jwt | 40,149 | 95.5 % | 95.5 % |
+| 5 | nimbus-jose-jwt | 35,573 | 84.6 % | 84.6 % |
+| 6 | jose4j | 33,451 | 79.5 % | 79.5 % |
+| 7 | jjwt | 33,073 | 78.6 % | 78.6 % |
+| | _baseline (JCA)_ | _42,023_ | _99.9 %_ | _99.9 %_ |
 <!-- README:PERFORMANCE:END -->
 
 Full methodology and per-algorithm leaderboards in [`benchmarks/BENCHMARKS.md`](benchmarks/BENCHMARKS.md).

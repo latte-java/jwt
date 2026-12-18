@@ -2,8 +2,8 @@
   "uname": "Darwin 27.2.0 arm64\n",
   "hardware": "      Model Name: MacBook Air\n      Chip: Apple M4\n      Total Number of Cores: 10 (4 Performance and 6 Efficiency)\n      Memory: 24 GB\n",
   "thermal":  "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded\n",
-  "cooldown": "limit 60.0°C\nbaseline: started at 59.7°C after 17s\nlatte-jwt: started at 59.5°C after 17s\nauth0-java-jwt: started at 58.5°C after 17s\njose4j: started at 58.5°C after 17s\nnimbus-jose-jwt: started at 58.3°C after 17s\njjwt: started at 58.3°C after 17s\nfusionauth-jwt: started at 58.3°C after 17s\nvertx-auth-jwt: started at 58.4°C after 17s\n",
+  "cooldown": "limit 57.6°C\nbaseline: started at 57.2°C after 33s\nlatte-jwt: started at 57.2°C after 65s\nauth0-java-jwt: started at 56.9°C after 64s\njose4j: started at 56.8°C after 81s\nnimbus-jose-jwt: started at 57.6°C after 49s\njjwt: started at 57.2°C after 129s\nfusionauth-jwt: started at 56.8°C after 64s\nvertx-auth-jwt: started at 57.3°C after 64s\n",
   "java": "    java.version = 25.0.4\n    java.version.date = 2026-07-21\n    java.vm.compressedOopsMode = Non-zero disjoint base\n    java.vm.info = mixed mode, sharing\n    java.vm.name = OpenJDK 64-Bit Server VM\n    java.vm.specification.name = Java Virtual Machine Specification\n    java.vm.specification.vendor = Oracle Corporation\n    java.vm.specification.version = 25\n    java.vm.vendor = Eclipse Adoptium\n    java.vm.version = 25.0.4+7-LTS\n    os.arch = aarch64\n    os.name = Mac OS X\n    os.version = 27.2.1\n    sun.arch.data.model = 64\n",
-  "jmh_args": "-wi 2 -w 5s -i 3 -r 10s -f 3 -t 1 -rf json",
-  "captured_at": "2026-12-18T05:48:53Z"
+  "jmh_args": "-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json",
+  "captured_at": "2026-12-18T20:20:26Z"
 }

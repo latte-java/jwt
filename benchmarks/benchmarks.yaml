@@ -16,7 +16,7 @@ jmh:
   warmup-time:            5s
   measurement-iterations: 3
   measurement-time:       5s
-  forks:                  3
+  forks:                  2
   threads:                1
   mode:                   throughput
 
