@@ -4,6 +4,7 @@
   <groupId>org.lattejava</groupId>
   <artifactId>jwt</artifactId>
   <version>0.3.1</version>
+  <name>jwt</name>
   <description>Latte's high performance, dependency-less JWT library (with Post-Quantum Crypto support)</description>
   <url>https://lattejava.org/jwt/</url>
   <scm>
