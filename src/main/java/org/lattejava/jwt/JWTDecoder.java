@@ -516,8 +516,7 @@ public class JWTDecoder {
      * deprecation windows where old-algorithm keys remain in the keystore but are no longer accepted, and
      * defense-in-depth pinning.</p>
      *
-     * <p>Null or empty disables the whitelist (all resolvable algorithms
-     * accepted).</p>
+     * <p>Passing {@code null} disables this additional check. An empty set rejects every algorithm.</p>
      *
      * @param expectedAlgorithms the whitelist, or null to disable
      * @return this builder
