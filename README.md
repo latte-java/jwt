@@ -221,6 +221,8 @@ try (JWKS jwks = JWKS.fromIssuer("https://idp.example.com/").build()) {
 }
 ```
 
+`fromIssuer` checks the discovery document's issuer against the configured issuer, ignoring one trailing slash on either side. When decoding a token, use a claims validator to check `iss` and `aud` against the values your application expects. The decoder checks `exp` when present. To require it, configure `requiredClaims(Set.of("exp"))`.
+
 `JWKS` implements `VerifierResolver`, performs an initial synchronous load on `build()` (bounded by `refreshTimeout`), and refreshes on `kid` cache miss (singleflight-coalesced) or on a virtual-thread scheduler tick when `scheduledRefresh(true)` is set. Honors `Cache-Control: max-age` and `Retry-After` from the JWKS endpoint. Implements `AutoCloseable`; call `close()` in shutdown hooks or use try-with-resources.
 
 Other entry points:

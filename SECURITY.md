@@ -8,9 +8,9 @@ Report suspected vulnerabilities privately. Please open a GitHub security adviso
 
 This section documents places where the library's runtime behavior knowingly differs from the letter of a spec, and the reasoning. Each deviation is a deliberate trade-off — they are listed here so integrators can make an informed decision about whether the behavior is acceptable for their threat model.
 
-### RSA modulus minimum: 2047 bits (RFC 8725 §3.5)
+### RSA modulus minimum of 2047 bits
 
-**What the spec says.** RFC 8725 §3.5 ("JSON Web Token Best Current Practices") requires that RSA keys used with JWS be at least **2048 bits**.
+**What the spec says.** RFC 7518 requires RSA keys of at least **2048 bits** for JWS signatures using [RSASSA-PKCS1-v1_5 (§3.3)](https://www.rfc-editor.org/rfc/rfc7518.html#section-3.3) or [RSASSA-PSS (§3.5)](https://www.rfc-editor.org/rfc/rfc7518.html#section-3.5).
 
 **What we do.** `RSAFamily.assertMinimumModulus` accepts any modulus of **2047 bits or more**. See `src/main/java/org/lattejava/jwt/algorithm/rsa/RSAFamily.java`.
 
