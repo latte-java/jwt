@@ -69,19 +69,53 @@ public class MLDSASigner implements Signer {
     return new MLDSASigner(KeyCoercion.privateFromPem(pemPrivateKey, PrivateKey.class), algorithm, kid);
   }
 
+  /**
+   * Build a signer for the given ML-DSA private key. The algorithm, {@code ML-DSA-44}, {@code ML-DSA-65} or
+   * {@code ML-DSA-87}, is taken from the key's parameter set.
+   *
+   * @param privateKey The ML-DSA private key.
+   * @param kid        The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an ML-DSA key.
+   */
   public static MLDSASigner newSigner(PrivateKey privateKey, String kid) {
     return new MLDSASigner(privateKey, null, kid);
   }
 
+  /**
+   * Build a signer for the given ML-DSA private key. The algorithm, {@code ML-DSA-44}, {@code ML-DSA-65} or
+   * {@code ML-DSA-87}, is taken from the key's parameter set.
+   *
+   * @param privateKey The ML-DSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an ML-DSA key.
+   */
   public static MLDSASigner newSigner(PrivateKey privateKey) {
     return new MLDSASigner(privateKey, null, null);
   }
 
+  /**
+   * Build a signer for the given PEM-encoded ML-DSA private key. The algorithm, {@code ML-DSA-44}, {@code ML-DSA-65} or
+   * {@code ML-DSA-87}, is taken from the key's parameter set.
+   *
+   * @param pemPrivateKey The PEM-encoded ML-DSA private key.
+   * @param kid           The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an ML-DSA key.
+   */
   public static MLDSASigner newSigner(String pemPrivateKey, String kid) {
     Objects.requireNonNull(pemPrivateKey);
     return new MLDSASigner(KeyCoercion.privateFromPem(pemPrivateKey, PrivateKey.class), null, kid);
   }
 
+  /**
+   * Build a signer for the given PEM-encoded ML-DSA private key. The algorithm, {@code ML-DSA-44}, {@code ML-DSA-65} or
+   * {@code ML-DSA-87}, is taken from the key's parameter set.
+   *
+   * @param pemPrivateKey The PEM-encoded ML-DSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an ML-DSA key.
+   */
   public static MLDSASigner newSigner(String pemPrivateKey) {
     return newSigner(pemPrivateKey, null);
   }

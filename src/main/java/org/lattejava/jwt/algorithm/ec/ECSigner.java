@@ -59,66 +59,186 @@ public class ECSigner implements Signer {
     ECFamily.assertCurveMatchesAlgorithm(this.privateKey.getParams(), algorithm);
   }
 
+  /**
+   * Build an {@code ES256} signer for the given PEM-encoded EC private key on the P-256 curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EC private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-256 curve.
+   */
   public static ECSigner newSHA256Signer(String pemPrivateKey) {
     return new ECSigner(Algorithm.ES256, pemPrivateKey, null);
   }
 
+  /**
+   * Build an {@code ES256} signer for the given PEM-encoded EC private key on the P-256 curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EC private key.
+   * @param kid           The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-256 curve.
+   */
   public static ECSigner newSHA256Signer(String pemPrivateKey, String kid) {
     return new ECSigner(Algorithm.ES256, pemPrivateKey, kid);
   }
 
+  /**
+   * Build an {@code ES256} signer for the given EC private key on the P-256 curve.
+   *
+   * @param privateKey The EC private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-256 curve.
+   */
   public static ECSigner newSHA256Signer(PrivateKey privateKey) {
     return new ECSigner(Algorithm.ES256, privateKey, null);
   }
 
+  /**
+   * Build an {@code ES256} signer for the given EC private key on the P-256 curve.
+   *
+   * @param privateKey The EC private key.
+   * @param kid        The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-256 curve.
+   */
   public static ECSigner newSHA256Signer(PrivateKey privateKey, String kid) {
     return new ECSigner(Algorithm.ES256, privateKey, kid);
   }
 
+  /**
+   * Build an {@code ES384} signer for the given PEM-encoded EC private key on the P-384 curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EC private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-384 curve.
+   */
   public static ECSigner newSHA384Signer(String pemPrivateKey) {
     return new ECSigner(Algorithm.ES384, pemPrivateKey, null);
   }
 
+  /**
+   * Build an {@code ES384} signer for the given PEM-encoded EC private key on the P-384 curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EC private key.
+   * @param kid           The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-384 curve.
+   */
   public static ECSigner newSHA384Signer(String pemPrivateKey, String kid) {
     return new ECSigner(Algorithm.ES384, pemPrivateKey, kid);
   }
 
+  /**
+   * Build an {@code ES384} signer for the given EC private key on the P-384 curve.
+   *
+   * @param privateKey The EC private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-384 curve.
+   */
   public static ECSigner newSHA384Signer(PrivateKey privateKey) {
     return new ECSigner(Algorithm.ES384, privateKey, null);
   }
 
+  /**
+   * Build an {@code ES384} signer for the given EC private key on the P-384 curve.
+   *
+   * @param privateKey The EC private key.
+   * @param kid        The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-384 curve.
+   */
   public static ECSigner newSHA384Signer(PrivateKey privateKey, String kid) {
     return new ECSigner(Algorithm.ES384, privateKey, kid);
   }
 
+  /**
+   * Build an {@code ES512} signer for the given PEM-encoded EC private key on the P-521 curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EC private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-521 curve.
+   */
   public static ECSigner newSHA512Signer(String pemPrivateKey) {
     return new ECSigner(Algorithm.ES512, pemPrivateKey, null);
   }
 
+  /**
+   * Build an {@code ES512} signer for the given PEM-encoded EC private key on the P-521 curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EC private key.
+   * @param kid           The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-521 curve.
+   */
   public static ECSigner newSHA512Signer(String pemPrivateKey, String kid) {
     return new ECSigner(Algorithm.ES512, pemPrivateKey, kid);
   }
 
+  /**
+   * Build an {@code ES512} signer for the given EC private key on the P-521 curve.
+   *
+   * @param privateKey The EC private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-521 curve.
+   */
   public static ECSigner newSHA512Signer(PrivateKey privateKey) {
     return new ECSigner(Algorithm.ES512, privateKey, null);
   }
 
+  /**
+   * Build an {@code ES512} signer for the given EC private key on the P-521 curve.
+   *
+   * @param privateKey The EC private key.
+   * @param kid        The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the P-521 curve.
+   */
   public static ECSigner newSHA512Signer(PrivateKey privateKey, String kid) {
     return new ECSigner(Algorithm.ES512, privateKey, kid);
   }
 
+  /**
+   * Build an {@code ES256K} signer for the given PEM-encoded EC private key on the secp256k1 curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EC private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the secp256k1 curve.
+   */
   public static ECSigner newSecp256k1Signer(String pemPrivateKey) {
     return new ECSigner(Algorithm.ES256K, pemPrivateKey, null);
   }
 
+  /**
+   * Build an {@code ES256K} signer for the given PEM-encoded EC private key on the secp256k1 curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EC private key.
+   * @param kid           The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the secp256k1 curve.
+   */
   public static ECSigner newSecp256k1Signer(String pemPrivateKey, String kid) {
     return new ECSigner(Algorithm.ES256K, pemPrivateKey, kid);
   }
 
+  /**
+   * Build an {@code ES256K} signer for the given EC private key on the secp256k1 curve.
+   *
+   * @param privateKey The EC private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the secp256k1 curve.
+   */
   public static ECSigner newSecp256k1Signer(PrivateKey privateKey) {
     return new ECSigner(Algorithm.ES256K, privateKey, null);
   }
 
+  /**
+   * Build an {@code ES256K} signer for the given EC private key on the secp256k1 curve.
+   *
+   * @param privateKey The EC private key.
+   * @param kid        The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an EC key on the secp256k1 curve.
+   */
   public static ECSigner newSecp256k1Signer(PrivateKey privateKey, String kid) {
     return new ECSigner(Algorithm.ES256K, privateKey, kid);
   }

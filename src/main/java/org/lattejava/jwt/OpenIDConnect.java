@@ -33,6 +33,8 @@ import org.lattejava.jwt.json.JSONParserConfig;
  * @author Daniel DeGroff
  */
 public class OpenIDConnect {
+  private OpenIDConnect() {
+  }
 
   /**
    * Generate the hash of the Access Token specified by the OpenID Connect Core spec for the <code>at_hash</code>

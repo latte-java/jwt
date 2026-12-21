@@ -17,13 +17,27 @@
 package org.lattejava.jwt.jwks;
 
 /**
+ * Thrown when a {@link JSONWebKey} cannot be turned into a Java key, for example because its key material is malformed
+ * or does not match its {@code x5c} certificate.
+ *
  * @author Daniel DeGroff
  */
 public class JSONWebKeyParserException extends RuntimeException {
+  /**
+   * Creates an exception with a message and a cause.
+   *
+   * @param message The detail message.
+   * @param cause   The underlying failure.
+   */
   public JSONWebKeyParserException(String message, Throwable cause) {
     super(message, cause);
   }
 
+  /**
+   * Creates an exception with a message.
+   *
+   * @param message The detail message.
+   */
   public JSONWebKeyParserException(String message) {
     super(message);
   }

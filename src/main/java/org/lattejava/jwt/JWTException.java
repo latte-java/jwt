@@ -22,13 +22,27 @@ package org.lattejava.jwt;
  * @author Daniel DeGroff
  */
 public class JWTException extends RuntimeException {
+  /**
+   * Create an exception with no message and no cause.
+   */
   public JWTException() {
   }
 
+  /**
+   * Create an exception with the given message.
+   *
+   * @param message The exception message.
+   */
   public JWTException(String message) {
     super(message);
   }
 
+  /**
+   * Create an exception with the given message and cause.
+   *
+   * @param message The exception message.
+   * @param cause   The underlying cause.
+   */
   public JWTException(String message, Throwable cause) {
     super(message, cause);
   }

@@ -104,6 +104,8 @@ public interface KeyType {
   }
 
   /**
+   * Lists the standard key types.
+   *
    * @return a fresh array of all 5 standard {@code KeyType} constants.
    */
   static KeyType[] standardValues() {

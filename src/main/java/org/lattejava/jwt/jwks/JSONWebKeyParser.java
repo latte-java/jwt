@@ -31,9 +31,17 @@ import org.lattejava.jwt.internal.pem.PEMEncoder;
 import static org.lattejava.jwt.jwks.JWKUtils.*;
 
 /**
+ * Converts a {@link JSONWebKey} into a Java {@link PublicKey} and checks whether a JWK holds private key parameters.
+ *
  * @author Daniel DeGroff
  */
 public class JSONWebKeyParser {
+  /**
+   * Creates a parser. It holds no state.
+   */
+  public JSONWebKeyParser() {
+  }
+
   /**
    * Examine JSON Web Key return true if it contains parameters used in private keys. Parameters used to construct
    * public keys are not considered. Does not validate that a private key can be reconstructed from the parameters, so

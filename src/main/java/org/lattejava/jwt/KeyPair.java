@@ -17,6 +17,10 @@
 package org.lattejava.jwt;
 
 /**
+ * A public and private key pair, each encoded as a PEM string.
+ *
+ * @param privateKey the PEM-encoded private key in PKCS#8 format.
+ * @param publicKey  the PEM-encoded public key in X.509 format.
  * @author Daniel DeGroff
  */
 public record KeyPair(String privateKey, String publicKey) {

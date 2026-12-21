@@ -33,16 +33,43 @@ import java.util.*;
  * @author Daniel DeGroff
  */
 public interface Algorithm {
+  /**
+   * ECDSA using the P-256 curve and SHA-256 (RFC 7518).
+   */
   Algorithm ES256 = new StandardAlgorithm("ES256");
 
   // --- Standard constants (18 total) ---
+  /**
+   * ECDSA using the secp256k1 curve and SHA-256 (RFC 8812).
+   */
   Algorithm ES256K = new StandardAlgorithm("ES256K");
+  /**
+   * ECDSA using the P-384 curve and SHA-384 (RFC 7518).
+   */
   Algorithm ES384 = new StandardAlgorithm("ES384");
+  /**
+   * ECDSA using the P-521 curve and SHA-512 (RFC 7518).
+   */
   Algorithm ES512 = new StandardAlgorithm("ES512");
+  /**
+   * EdDSA using the Ed25519 curve (RFC 9864).
+   */
   Algorithm Ed25519 = new StandardAlgorithm("Ed25519");
+  /**
+   * EdDSA using the Ed448 curve (RFC 9864).
+   */
   Algorithm Ed448 = new StandardAlgorithm("Ed448");
+  /**
+   * HMAC using SHA-256 (RFC 7518).
+   */
   Algorithm HS256 = new StandardAlgorithm("HS256");
+  /**
+   * HMAC using SHA-384 (RFC 7518).
+   */
   Algorithm HS384 = new StandardAlgorithm("HS384");
+  /**
+   * HMAC using SHA-512 (RFC 7518).
+   */
   Algorithm HS512 = new StandardAlgorithm("HS512");
   /**
    * ML-DSA-44 (FIPS 204, RFC 9964). A hyphen is not legal in a Java identifier, so the constant is spelled
@@ -57,11 +84,29 @@ public interface Algorithm {
    * ML-DSA-87 (FIPS 204, RFC 9964). {@link #name()} returns {@code "ML-DSA-87"}.
    */
   Algorithm ML_DSA_87 = new StandardAlgorithm("ML-DSA-87");
+  /**
+   * RSASSA-PSS using SHA-256 and MGF1 with SHA-256 (RFC 7518).
+   */
   Algorithm PS256 = new StandardAlgorithm("PS256");
+  /**
+   * RSASSA-PSS using SHA-384 and MGF1 with SHA-384 (RFC 7518).
+   */
   Algorithm PS384 = new StandardAlgorithm("PS384");
+  /**
+   * RSASSA-PSS using SHA-512 and MGF1 with SHA-512 (RFC 7518).
+   */
   Algorithm PS512 = new StandardAlgorithm("PS512");
+  /**
+   * RSASSA-PKCS1-v1_5 using SHA-256 (RFC 7518).
+   */
   Algorithm RS256 = new StandardAlgorithm("RS256");
+  /**
+   * RSASSA-PKCS1-v1_5 using SHA-384 (RFC 7518).
+   */
   Algorithm RS384 = new StandardAlgorithm("RS384");
+  /**
+   * RSASSA-PKCS1-v1_5 using SHA-512 (RFC 7518).
+   */
   Algorithm RS512 = new StandardAlgorithm("RS512");
 
   /**

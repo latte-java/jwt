@@ -22,8 +22,16 @@ import java.io.*;
  * Thrown when an HTTP response exceeds the configured maximum response size.
  */
 public class ResponseTooLargeException extends IOException {
+  /**
+   * The configured maximum response size in bytes.
+   */
   public final int maximumResponseSize;
 
+  /**
+   * Create an exception for the given maximum response size.
+   *
+   * @param maximumResponseSize The configured maximum response size in bytes.
+   */
   public ResponseTooLargeException(int maximumResponseSize) {
     super("Response size exceeded the configured maximum of [" + maximumResponseSize + "] bytes.");
     this.maximumResponseSize = maximumResponseSize;

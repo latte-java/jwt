@@ -27,6 +27,9 @@ import org.lattejava.jwt.internal.pem.PEM;
  * @author Daniel DeGroff
  */
 public class KeyPairs {
+  private KeyPairs() {
+  }
+
   /**
    * Generate a new public / private key pair using a 256-bit EC key. A 256-bit EC key is roughly equivalent to a
    * 3072-bit RSA key.

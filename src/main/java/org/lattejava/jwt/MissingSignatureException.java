@@ -22,6 +22,11 @@ package org.lattejava.jwt;
  * @author Daniel DeGroff
  */
 public class MissingSignatureException extends JWTException {
+  /**
+   * Create an exception with the given message.
+   *
+   * @param message The exception message.
+   */
   public MissingSignatureException(String message) {
     super(message);
   }

@@ -55,6 +55,15 @@ public class EdDSAVerifier implements Verifier {
     this.algorithm = EdDSAFamily.algorithmForCurveName(this.publicKey.getParams().getName());
   }
 
+  /**
+   * Build a verifier for a file that holds a PEM-encoded EdDSA public key or X.509 certificate. The algorithm,
+   * {@code Ed25519} or {@code Ed448}, is taken from the key's curve.
+   *
+   * @param path The path of the file that holds the PEM-encoded EdDSA public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an Ed25519 or Ed448 key.
+   * @throws JWTVerifierException If the file cannot be read.
+   */
   public static EdDSAVerifier newVerifier(Path path) {
     Objects.requireNonNull(path);
     try {
@@ -64,15 +73,39 @@ public class EdDSAVerifier implements Verifier {
     }
   }
 
+  /**
+   * Build a verifier for the UTF-8 bytes of a PEM-encoded EdDSA public key or X.509 certificate. The algorithm,
+   * {@code Ed25519} or {@code Ed448}, is taken from the key's curve.
+   *
+   * @param bytes The UTF-8 bytes of the PEM-encoded EdDSA public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an Ed25519 or Ed448 key.
+   */
   public static EdDSAVerifier newVerifier(byte[] bytes) {
     Objects.requireNonNull(bytes);
     return new EdDSAVerifier(new String(bytes, StandardCharsets.UTF_8));
   }
 
+  /**
+   * Build a verifier for the given EdDSA public key. The algorithm, {@code Ed25519} or {@code Ed448}, is taken from the
+   * key's curve.
+   *
+   * @param publicKey The EdDSA public key.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an Ed25519 or Ed448 key.
+   */
   public static EdDSAVerifier newVerifier(PublicKey publicKey) {
     return new EdDSAVerifier(publicKey);
   }
 
+  /**
+   * Build a verifier for the given PEM-encoded EdDSA public key or X.509 certificate. The algorithm, {@code Ed25519} or
+   * {@code Ed448}, is taken from the key's curve.
+   *
+   * @param pemPublicKey The PEM-encoded EdDSA public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an Ed25519 or Ed448 key.
+   */
   public static EdDSAVerifier newVerifier(String pemPublicKey) {
     return new EdDSAVerifier(pemPublicKey);
   }

@@ -77,6 +77,15 @@ public class MLDSAVerifier implements Verifier {
     return new MLDSAVerifier(KeyCoercion.publicFromPem(pemPublicKey, PublicKey.class), algorithm);
   }
 
+  /**
+   * Build a verifier for a file that holds a PEM-encoded ML-DSA public key or X.509 certificate. The algorithm,
+   * {@code ML-DSA-44}, {@code ML-DSA-65} or {@code ML-DSA-87}, is taken from the key's parameter set.
+   *
+   * @param path The path of the file that holds the PEM-encoded ML-DSA public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an ML-DSA key.
+   * @throws JWTVerifierException If the file cannot be read.
+   */
   public static MLDSAVerifier newVerifier(Path path) {
     Objects.requireNonNull(path);
     try {
@@ -86,15 +95,39 @@ public class MLDSAVerifier implements Verifier {
     }
   }
 
+  /**
+   * Build a verifier for the UTF-8 bytes of a PEM-encoded ML-DSA public key or X.509 certificate. The algorithm,
+   * {@code ML-DSA-44}, {@code ML-DSA-65} or {@code ML-DSA-87}, is taken from the key's parameter set.
+   *
+   * @param bytes The UTF-8 bytes of the PEM-encoded ML-DSA public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an ML-DSA key.
+   */
   public static MLDSAVerifier newVerifier(byte[] bytes) {
     Objects.requireNonNull(bytes);
     return newVerifier(new String(bytes, StandardCharsets.UTF_8));
   }
 
+  /**
+   * Build a verifier for the given ML-DSA public key. The algorithm, {@code ML-DSA-44}, {@code ML-DSA-65} or
+   * {@code ML-DSA-87}, is taken from the key's parameter set.
+   *
+   * @param publicKey The ML-DSA public key.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an ML-DSA key.
+   */
   public static MLDSAVerifier newVerifier(PublicKey publicKey) {
     return new MLDSAVerifier(publicKey, null);
   }
 
+  /**
+   * Build a verifier for the given PEM-encoded ML-DSA public key or X.509 certificate. The algorithm,
+   * {@code ML-DSA-44}, {@code ML-DSA-65} or {@code ML-DSA-87}, is taken from the key's parameter set.
+   *
+   * @param pemPublicKey The PEM-encoded ML-DSA public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an ML-DSA key.
+   */
   public static MLDSAVerifier newVerifier(String pemPublicKey) {
     Objects.requireNonNull(pemPublicKey);
     return new MLDSAVerifier(KeyCoercion.publicFromPem(pemPublicKey, PublicKey.class), null);

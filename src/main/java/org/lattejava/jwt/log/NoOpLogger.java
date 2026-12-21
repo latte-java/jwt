@@ -10,6 +10,9 @@ package org.lattejava.jwt.log;
  * silent unless the integrator opts in.
  */
 public final class NoOpLogger implements Logger {
+  /**
+   * The shared instance.
+   */
   public static final NoOpLogger INSTANCE = new NoOpLogger();
 
   private NoOpLogger() {

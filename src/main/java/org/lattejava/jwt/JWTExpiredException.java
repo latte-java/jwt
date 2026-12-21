@@ -28,24 +28,55 @@ import java.time.*;
  * @author Daniel DeGroff
  */
 public class JWTExpiredException extends JWTException {
+  /**
+   * The clock skew applied to the check, or {@code null}.
+   */
   private final Duration clockSkew;
+  /**
+   * The {@code exp} claim of the JWT, or {@code null}.
+   */
   private final Instant expiration;
+  /**
+   * The clock reading used for the check, or {@code null}.
+   */
   private final Instant now;
 
+  /**
+   * Create an exception with the values used for the {@code exp} check.
+   *
+   * @param expiration The {@code exp} claim of the JWT, which may be null.
+   * @param now        The clock reading used for the check, which may be null.
+   * @param clockSkew  The clock skew applied to the check, which may be null.
+   */
   public JWTExpiredException(Instant expiration, Instant now, Duration clockSkew) {
     this.expiration = expiration;
     this.now = now;
     this.clockSkew = clockSkew;
   }
 
+  /**
+   * Returns the clock skew applied to the check.
+   *
+   * @return The clock skew, or {@code null}.
+   */
   public Duration getClockSkew() {
     return clockSkew;
   }
 
+  /**
+   * Returns the {@code exp} claim of the JWT.
+   *
+   * @return The {@code exp} claim, or {@code null}.
+   */
   public Instant getExpiration() {
     return expiration;
   }
 
+  /**
+   * Returns the clock reading used for the check.
+   *
+   * @return The clock reading, or {@code null}.
+   */
   public Instant getNow() {
     return now;
   }

@@ -22,6 +22,11 @@ package org.lattejava.jwt;
  * @author Daniel DeGroff
  */
 public class InvalidKeyLengthException extends JWTException {
+  /**
+   * Create an exception with the given message.
+   *
+   * @param message The exception message.
+   */
   public InvalidKeyLengthException(String message) {
     super(message);
   }

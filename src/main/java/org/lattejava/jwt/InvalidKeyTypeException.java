@@ -23,10 +23,21 @@ package org.lattejava.jwt;
  * @author Daniel DeGroff
  */
 public class InvalidKeyTypeException extends JWTException {
+  /**
+   * Create an exception with the given message.
+   *
+   * @param message The exception message.
+   */
   public InvalidKeyTypeException(String message) {
     super(message);
   }
 
+  /**
+   * Create an exception with the given message and cause.
+   *
+   * @param message The exception message.
+   * @param cause   The underlying cause.
+   */
   public InvalidKeyTypeException(String message, Throwable cause) {
     super(message, cause);
   }

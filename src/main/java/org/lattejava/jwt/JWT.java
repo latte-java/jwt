@@ -91,6 +91,8 @@ public final class JWT {
 
   /**
    * Returns a fresh {@link Builder} for assembling a {@link JWT} via the fluent API.
+   *
+   * @return a new builder.
    */
   public static Builder builder() {
     return new Builder();
@@ -212,6 +214,9 @@ public final class JWT {
    * <strong>WARNING: This method does NOT verify the JWT signature.</strong>
    * Decode only the payload claims of {@code encodedJWT} via the shared default {@link JWTDecoder}, returning the
    * parsed JSON object as a {@link Map}. See {@link JWTDecoder#decodeClaimsUnsecured(String)} for the full contract.
+   *
+   * @param encodedJWT the compact JWS string; must be non-null.
+   * @return the unverified claims as a map.
    */
   public static Map<String, Object> decodeClaimsUnsecured(String encodedJWT) {
     return JWTDecoder.getDefault().decodeClaimsUnsecured(encodedJWT);
@@ -221,6 +226,9 @@ public final class JWT {
    * <strong>WARNING: This method does NOT verify the JWT signature.</strong>
    * Decode only the header of {@code encodedJWT} via the shared default {@link JWTDecoder}. See
    * {@link JWTDecoder#decodeHeaderUnsecured(String)} for the full contract.
+   *
+   * @param encodedJWT the compact JWS string; must be non-null.
+   * @return the unverified header.
    */
   public static Header decodeHeaderUnsecured(String encodedJWT) {
     return JWTDecoder.getDefault().decodeHeaderUnsecured(encodedJWT);
@@ -237,6 +245,12 @@ public final class JWT {
    * {@link #getMap(String)}, or {@link #getList(String)} on the returned {@link JWT}. To preserve full immutability,
    * callers must not mutate the input map's collection values after this method returns. The same caveat applies to
    * {@code Builder.claim}.</p>
+   *
+   * @param map    the parsed claims object; must not be {@code null}.
+   * @param header the header to attach, or {@code null}.
+   * @return the JWT.
+   * @throws InvalidJWTException if a registered claim has the wrong type or a NumericDate is outside the range of
+   *                             {@link Instant}.
    */
   public static JWT fromMap(Map<String, Object> map, Header header) {
     Objects.requireNonNull(map, "map");
@@ -357,6 +371,8 @@ public final class JWT {
    * strings or a single string; any string values containing a {@code :} must be URIs. This accessor always returns a
    * list (empty if the claim is absent); the {@link AudienceSerialization} mode selects the serialized form and is
    * available via {@link #audienceSerialization()}.
+   *
+   * @return the {@code aud} values as an unmodifiable list; empty when the claim is absent.
    */
   public List<String> audience() {
     return audience;
@@ -364,6 +380,8 @@ public final class JWT {
 
   /**
    * The {@link AudienceSerialization} mode for this JWT, or {@code null} when {@code aud} is absent.
+   *
+   * @return the serialization mode of {@code aud}, or {@code null} when the claim is absent.
    */
   public AudienceSerialization audienceSerialization() {
     return audienceSerialization;
@@ -373,6 +391,8 @@ public final class JWT {
    * Returns all claims (registered + custom) as Java-typed values — timestamps are returned as {@link Instant}, not as
    * epoch-seconds. Suitable for callers reading claim state; for JSON serialization use {@link #toSerializableMap()}
    * which emits timestamps as NumericDate.
+   *
+   * @return an unmodifiable map of all claims.
    */
   public Map<String, Object> claims() {
     Map<String, Object> merged = new LinkedHashMap<>();
@@ -397,6 +417,9 @@ public final class JWT {
    * Returns true if the claim fields of this JWT equal the claim fields of the other JWT. The {@link Header} is
    * intentionally not consulted, and the {@link AudienceSerialization} mode is intentionally ignored - audience is
    * compared by list contents.
+   *
+   * @param other the JWT to compare with; {@code null} returns {@code false}.
+   * @return {@code true} if the claims are equal.
    */
   public boolean claimsEquals(JWT other) {
     if (this == other) return true;
@@ -415,6 +438,8 @@ public final class JWT {
    * The unmodifiable map of custom (non-registered) claims -- everything except {@code iss}, {@code sub},
    * {@code aud}, {@code exp}, {@code nbf}, {@code iat}, and {@code jti}, which have typed accessors. Use
    * {@link #claims()} for a merged view of all claims.
+   *
+   * @return the custom claims; empty when there are none.
    */
   public Map<String, Object> customClaims() {
     return customClaims;
@@ -442,6 +467,8 @@ public final class JWT {
    * <p>
    * The expiration time claim identifies the expiration time on or after which the JWT MUST NOT be accepted for
    * processing. Serialized as NumericDate (seconds since Epoch).
+   *
+   * @return the {@code exp} value, or {@code null} when the claim is absent.
    */
   public Instant expiresAt() {
     return expiresAt;
@@ -459,6 +486,10 @@ public final class JWT {
   /**
    * Look up a numeric claim as a {@link BigDecimal}. Accepts values already of type {@code BigDecimal},
    * {@code BigInteger}, or any {@link Number} (narrowed via {@code doubleValue()}). Returns {@code null} if absent.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON number.
    */
   public BigDecimal getBigDecimal(String name) {
     Object value = lookup(name);
@@ -475,6 +506,10 @@ public final class JWT {
    * Look up a numeric claim as a {@link BigInteger}. Accepts values already of type {@code BigInteger},
    * {@code BigDecimal} (truncated), or any {@link Number} (narrowed via {@code longValue()}). Returns {@code null} if
    * absent.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON number.
    */
   public BigInteger getBigInteger(String name) {
     Object value = lookup(name);
@@ -489,6 +524,10 @@ public final class JWT {
 
   /**
    * Look up a boolean claim. Returns {@code null} if absent; throws if the claim is not a JSON boolean.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON boolean.
    */
   public Boolean getBoolean(String name) {
     Object value = lookup(name);
@@ -504,6 +543,10 @@ public final class JWT {
   /**
    * Look up a numeric claim and narrow to {@code double} via {@link Number#doubleValue()}; returns {@code null} if
    * absent.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON number.
    */
   public Double getDouble(String name) {
     Number n = getNumber(name);
@@ -513,6 +556,10 @@ public final class JWT {
   /**
    * Look up a numeric claim and narrow to {@code float} via {@link Number#floatValue()}; returns {@code null} if
    * absent.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON number.
    */
   public Float getFloat(String name) {
     Number n = getNumber(name);
@@ -521,6 +568,10 @@ public final class JWT {
 
   /**
    * Look up a numeric claim and narrow to {@code int} via {@link Number#intValue()}; returns {@code null} if absent.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON number.
    */
   public Integer getInteger(String name) {
     Number n = getNumber(name);
@@ -529,6 +580,10 @@ public final class JWT {
 
   /**
    * Look up a claim as a raw {@link List}. Returns {@code null} if absent; throws if the claim is not a JSON array.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON array.
    */
   @SuppressWarnings("unchecked")
   public List<Object> getList(String name) {
@@ -546,6 +601,13 @@ public final class JWT {
    * Look up a claim as a list of a specific element type. Returns {@code null} if absent; throws
    * {@link ClassCastException} on the first element that is not an instance of {@code elementType}. Null elements are
    * permitted.
+   *
+   * @param <T>         the element type.
+   * @param name        the claim name.
+   * @param elementType the class every non-null element must be an instance of.
+   * @return a new list of the elements, or {@code null} if the claim is absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON array.
+   * @throws ClassCastException  if an element is not an instance of {@code elementType}.
    */
   public <T> List<T> getList(String name, Class<T> elementType) {
     List<Object> raw = getList(name);
@@ -564,6 +626,10 @@ public final class JWT {
 
   /**
    * Look up a numeric claim and narrow to {@code long} via {@link Number#longValue()}; returns {@code null} if absent.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON number.
    */
   public Long getLong(String name) {
     Number n = getNumber(name);
@@ -572,6 +638,10 @@ public final class JWT {
 
   /**
    * Look up a claim as a {@link Map}. Returns {@code null} if absent; throws if the claim is not a JSON object.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON object.
    */
   @SuppressWarnings("unchecked")
   public Map<String, Object> getMap(String name) {
@@ -588,6 +658,10 @@ public final class JWT {
   /**
    * Look up a numeric claim as a raw {@link Number}. Returns {@code null} if absent; throws if the claim is not a JSON
    * number.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON number.
    */
   public Number getNumber(String name) {
     Object value = lookup(name);
@@ -602,6 +676,9 @@ public final class JWT {
 
   /**
    * Look up a claim as its raw Java value (no type check). Returns {@code null} if absent.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
    */
   public Object getObject(String name) {
     return lookup(name);
@@ -609,6 +686,10 @@ public final class JWT {
 
   /**
    * Look up a claim as a {@link String}. Returns {@code null} if absent; throws if the claim is not a JSON string.
+   *
+   * @param name the claim name.
+   * @return the claim value, or {@code null} if absent.
+   * @throws InvalidJWTException if the claim is present and is not a JSON string.
    */
   public String getString(String name) {
     Object value = lookup(name);
@@ -625,6 +706,9 @@ public final class JWT {
 
   /**
    * Returns {@code true} if {@code value} appears in the {@code aud} claim. {@code null} input returns {@code false}.
+   *
+   * @param value the audience to look for.
+   * @return {@code true} if {@code aud} contains {@code value}.
    */
   public boolean hasAudience(String value) {
     return value != null && audience.contains(value);
@@ -639,6 +723,8 @@ public final class JWT {
   /**
    * The decoded JWT header. This is not considered part of the JWT payload, but is attached here for caller
    * convenience.
+   *
+   * @return the header, or {@code null} if none was attached.
    */
   public Header header() {
     return header;
@@ -648,16 +734,30 @@ public final class JWT {
    * Registered Claim {@code jti} as defined by RFC 7519 §4.1.7. Use of this claim is OPTIONAL.
    * <p>
    * The JWT ID claim provides a unique identifier for the JWT.
+   *
+   * @return the {@code jti} value, or {@code null} when the claim is absent.
    */
   public String id() {
     return id;
   }
 
   // ---------- Convenience ----------
+  /**
+   * Checks the {@code exp} claim against the current system time. See {@link #isExpired(Instant)}.
+   *
+   * @return {@code true} if this JWT has expired.
+   */
   public boolean isExpired() {
     return isExpired(Instant.now(Clock.systemUTC()));
   }
 
+  /**
+   * Checks the {@code exp} claim against {@code now}. A JWT is expired when {@code now} is at or after {@code exp}
+   * (RFC 7519 §4.1.4). A JWT with no {@code exp} never expires.
+   *
+   * @param now the instant to compare against; must be non-null when {@code exp} is present.
+   * @return {@code true} if this JWT has expired.
+   */
   public boolean isExpired(Instant now) {
     // RFC 7519 §4.1.4: "the expiration time on or after which the JWT MUST
     // NOT be accepted". The boundary (now == exp) is expired.
@@ -666,10 +766,22 @@ public final class JWT {
 
   // ---------- Factory ----------
 
+  /**
+   * Checks the {@code nbf} claim against the current system time. See {@link #isUnavailableForProcessing(Instant)}.
+   *
+   * @return {@code true} if this JWT is not yet valid.
+   */
   public boolean isUnavailableForProcessing() {
     return isUnavailableForProcessing(Instant.now(Clock.systemUTC()));
   }
 
+  /**
+   * Checks the {@code nbf} claim against {@code now}. A JWT is unavailable for processing when {@code now} is before
+   * {@code nbf} (RFC 7519 §4.1.5). A JWT with no {@code nbf} is always available.
+   *
+   * @param now the instant to compare against; must be non-null when {@code nbf} is present.
+   * @return {@code true} if this JWT is not yet valid.
+   */
   public boolean isUnavailableForProcessing(Instant now) {
     return notBefore != null && notBefore.isAfter(now);
   }
@@ -679,6 +791,8 @@ public final class JWT {
    * <p>
    * The issued at claim identifies the time at which the JWT was issued. Serialized as NumericDate (seconds since
    * Epoch).
+   *
+   * @return the {@code iat} value, or {@code null} when the claim is absent.
    */
   public Instant issuedAt() {
     return issuedAt;
@@ -688,6 +802,8 @@ public final class JWT {
    * Registered Claim {@code iss} as defined by RFC 7519 §4.1.1. Use of this claim is OPTIONAL.
    * <p>
    * The issuer claim identifies the principal that issued the JWT. If the value contains a {@code :} it must be a URI.
+   *
+   * @return the {@code iss} value, or {@code null} when the claim is absent.
    */
   public String issuer() {
     return issuer;
@@ -698,6 +814,8 @@ public final class JWT {
    * <p>
    * This claim identifies the time before which the JWT MUST NOT be accepted for processing. Serialized as NumericDate
    * (seconds since Epoch).
+   *
+   * @return the {@code nbf} value, or {@code null} when the claim is absent.
    */
   public Instant notBefore() {
     return notBefore;
@@ -708,6 +826,8 @@ public final class JWT {
    * <p>
    * The subject claim identifies the principal that is the subject of the JWT. If the value contains a {@code :} it
    * must be a URI.
+   *
+   * @return the {@code sub} value, or {@code null} when the claim is absent.
    */
   public String subject() {
     return subject;
@@ -718,10 +838,12 @@ public final class JWT {
    * NumericDate (epoch seconds) per RFC 7519 §2, and {@code aud} is emitted as either a single string or an array to
    * match the recorded {@link AudienceSerialization} mode.
    *
-   * @apiNote The returned map is mutable and not shared with the {@code JWT} instance. Callers MUST NOT retain or
-   *     mutate it -- the contract is that each call returns a fresh map intended for immediate handoff to a JSON
-   *     serializer. The {@code aud} value, when present as an array, references the JWT's internal unmodifiable list
-   *     directly; the JSON serializer only iterates it.
+   * <p>The returned map is mutable and not shared with the {@code JWT} instance. Callers MUST NOT retain or mutate it
+   * -- the contract is that each call returns a fresh map intended for immediate handoff to a JSON serializer. The
+   * {@code aud} value, when present as an array, references the JWT's internal unmodifiable list directly; the JSON
+   * serializer only iterates it.</p>
+   *
+   * @return a new map of the claims with JSON-ready values.
    */
   public Map<String, Object> toSerializableMap() {
     Map<String, Object> out = new LinkedHashMap<>();
@@ -760,6 +882,7 @@ public final class JWT {
    * That per-instance choice is why this class writes its own JSON instead of being {@code @JSON} annotated like
    * {@link Header}: a compile-time schema cannot express a value whose shape depends on runtime state.
    *
+   * @return the claims as a JSON object string.
    * @throws JSONProcessingException if a custom claim holds a value that is not a JSON-natural type.
    */
   public String toJSON() {
@@ -776,6 +899,7 @@ public final class JWT {
    *
    * @param json   the UTF-8 claims JSON; must be a JSON object.
    * @param header the header to attach, or {@code null}.
+   * @return the JWT.
    * @throws JSONProcessingException if the bytes are not a JSON object or exceed a cap.
    * @throws InvalidJWTException     if a registered claim has the wrong JSON type.
    */
@@ -1123,6 +1247,9 @@ public final class JWT {
      * This overload sets a single-element audience. Serialization defaults to
      * {@link AudienceSerialization#ALWAYS_ARRAY}; call {@link #audienceSerialization(AudienceSerialization)} to opt in
      * to {@link AudienceSerialization#STRING_WHEN_SINGLE}.
+     *
+     * @param audience the single audience value, or {@code null} to clear the claim.
+     * @return this builder.
      */
     public Builder audience(String audience) {
       this.audience = audience == null ? null : List.of(audience);
@@ -1137,6 +1264,9 @@ public final class JWT {
      * <p>
      * This overload sets the audience from a list. Serialization defaults to
      * {@link AudienceSerialization#ALWAYS_ARRAY}.
+     *
+     * @param audiences the audience values, or {@code null} to clear the claim.
+     * @return this builder.
      */
     public Builder audience(List<String> audiences) {
       if (audiences == null) {
@@ -1150,12 +1280,20 @@ public final class JWT {
     /**
      * Override the serialization form of the {@code aud} claim. Passing {@code null} restores the builder default
      * ({@link AudienceSerialization#ALWAYS_ARRAY}). Has no effect when the audience is absent.
+     *
+     * @param mode the serialization mode, or {@code null} for the default.
+     * @return this builder.
      */
     public Builder audienceSerialization(AudienceSerialization mode) {
       this.audienceSerialization = mode;
       return this;
     }
 
+    /**
+     * Produce an immutable {@link JWT} from the builder's current state.
+     *
+     * @return a new JWT.
+     */
     public JWT build() {
       return new JWT(this);
     }
@@ -1164,6 +1302,11 @@ public final class JWT {
      * Add a claim. If the name matches a registered claim (iss, sub, aud, exp, nbf, iat, jti), the value is routed to
      * the corresponding typed setter with type coercion. A value that cannot be coerced throws
      * {@link IllegalArgumentException}. Unrecognized names are stored in {@code customClaims}.
+     *
+     * @param name  the claim name; must not be {@code null}.
+     * @param value the claim value; a {@code null} value is ignored.
+     * @return this builder.
+     * @throws IllegalArgumentException if the value of a registered claim cannot be coerced to the type of that claim.
      */
     public Builder claim(String name, Object value) {
       Objects.requireNonNull(name, "name");
@@ -1228,6 +1371,9 @@ public final class JWT {
      * <p>
      * The expiration time claim identifies the expiration time on or after which the JWT MUST NOT be accepted for
      * processing. Serialized as NumericDate (seconds since Epoch).
+     *
+     * @param expiration the expiration time, or {@code null} to clear the claim.
+     * @return this builder.
      */
     public Builder expiresAt(Instant expiration) {
       this.expiresAt = expiration;
@@ -1239,6 +1385,9 @@ public final class JWT {
      * <p>
      * The expiration time claim identifies the expiration time on or after which the JWT MUST NOT be accepted for
      * processing. Serialized as NumericDate (seconds since Epoch).
+     *
+     * @param epochSeconds the expiration time in seconds since the Epoch.
+     * @return this builder.
      */
     public Builder expiresAt(long epochSeconds) {
       this.expiresAt = Instant.ofEpochSecond(epochSeconds);
@@ -1249,6 +1398,9 @@ public final class JWT {
      * Registered Claim {@code jti} as defined by RFC 7519 §4.1.7. Use of this claim is OPTIONAL.
      * <p>
      * The JWT ID claim provides a unique identifier for the JWT.
+     *
+     * @param jwtId the JWT ID, or {@code null} to clear the claim.
+     * @return this builder.
      */
     public Builder id(String jwtId) {
       this.id = jwtId;
@@ -1260,6 +1412,9 @@ public final class JWT {
      * <p>
      * The issued at claim identifies the time at which the JWT was issued. Serialized as NumericDate (seconds since
      * Epoch).
+     *
+     * @param issuedAt the time the JWT was issued, or {@code null} to clear the claim.
+     * @return this builder.
      */
     public Builder issuedAt(Instant issuedAt) {
       this.issuedAt = issuedAt;
@@ -1271,6 +1426,9 @@ public final class JWT {
      * <p>
      * The issued at claim identifies the time at which the JWT was issued. Serialized as NumericDate (seconds since
      * Epoch).
+     *
+     * @param epochSeconds the time the JWT was issued in seconds since the Epoch.
+     * @return this builder.
      */
     public Builder issuedAt(long epochSeconds) {
       this.issuedAt = Instant.ofEpochSecond(epochSeconds);
@@ -1282,6 +1440,9 @@ public final class JWT {
      * <p>
      * The issuer claim identifies the principal that issued the JWT. If the value contains a {@code :} it must be a
      * URI.
+     *
+     * @param issuer the issuer, or {@code null} to clear the claim.
+     * @return this builder.
      */
     public Builder issuer(String issuer) {
       this.issuer = issuer;
@@ -1293,6 +1454,9 @@ public final class JWT {
      * <p>
      * This claim identifies the time before which the JWT MUST NOT be accepted for processing. Serialized as
      * NumericDate (seconds since Epoch).
+     *
+     * @param notBefore the time before which the JWT is not valid, or {@code null} to clear the claim.
+     * @return this builder.
      */
     public Builder notBefore(Instant notBefore) {
       this.notBefore = notBefore;
@@ -1304,6 +1468,9 @@ public final class JWT {
      * <p>
      * This claim identifies the time before which the JWT MUST NOT be accepted for processing. Serialized as
      * NumericDate (seconds since Epoch).
+     *
+     * @param epochSeconds the time before which the JWT is not valid in seconds since the Epoch.
+     * @return this builder.
      */
     public Builder notBefore(long epochSeconds) {
       this.notBefore = Instant.ofEpochSecond(epochSeconds);
@@ -1315,6 +1482,9 @@ public final class JWT {
      * <p>
      * The subject claim identifies the principal that is the subject of the JWT. If the value contains a {@code :} it
      * must be a URI.
+     *
+     * @param subject the subject, or {@code null} to clear the claim.
+     * @return this builder.
      */
     public Builder subject(String subject) {
       this.subject = subject;

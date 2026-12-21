@@ -17,17 +17,35 @@
 package org.lattejava.jwt;
 
 /**
+ * Thrown when a PEM-encoded key or certificate cannot be read or decoded.
+ *
  * @author Daniel DeGroff
  */
 public class PEMDecoderException extends RuntimeException {
+  /**
+   * Create an exception with the given message and cause.
+   *
+   * @param message The exception message.
+   * @param cause   The underlying cause.
+   */
   public PEMDecoderException(String message, Throwable cause) {
     super(message, cause);
   }
 
+  /**
+   * Create an exception with the given message.
+   *
+   * @param message The exception message.
+   */
   public PEMDecoderException(String message) {
     super(message);
   }
 
+  /**
+   * Create an exception with the given cause.
+   *
+   * @param cause The underlying cause.
+   */
   public PEMDecoderException(Throwable cause) {
     super(cause);
   }

@@ -14,18 +14,39 @@ import org.lattejava.jwt.*;
  * cause chain.
  */
 public final class JWKSFetchException extends JWTException {
+  /**
+   * The category of the failure.
+   */
   private final Reason reason;
 
+  /**
+   * Creates an exception with a reason and a message.
+   *
+   * @param reason  The category of the failure.
+   * @param message The detail message.
+   */
   public JWKSFetchException(Reason reason, String message) {
     super(message);
     this.reason = reason;
   }
 
+  /**
+   * Creates an exception with a reason, a message and a cause.
+   *
+   * @param reason  The category of the failure.
+   * @param message The detail message.
+   * @param cause   The underlying failure.
+   */
   public JWKSFetchException(Reason reason, String message, Throwable cause) {
     super(message, cause);
     this.reason = reason;
   }
 
+  /**
+   * Returns the category of the failure.
+   *
+   * @return The reason.
+   */
   public Reason reason() {
     return reason;
   }

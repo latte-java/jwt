@@ -16,10 +16,21 @@ package org.lattejava.jwt;
  * mislead {@code catch} blocks targeting JWT-specific failures.</p>
  */
 public class OpenIDConnectException extends RuntimeException {
+  /**
+   * Create an exception with the given message.
+   *
+   * @param message The exception message.
+   */
   public OpenIDConnectException(String message) {
     super(message);
   }
 
+  /**
+   * Create an exception with the given message and cause.
+   *
+   * @param message The exception message.
+   * @param cause   The underlying cause.
+   */
   public OpenIDConnectException(String message, Throwable cause) {
     super(message, cause);
   }

@@ -22,6 +22,11 @@ package org.lattejava.jwt;
  * @author Daniel DeGroff
  */
 public class MissingPrivateKeyException extends JWTException {
+  /**
+   * Create an exception with the given message.
+   *
+   * @param message The exception message.
+   */
   public MissingPrivateKeyException(String message) {
     super(message);
   }

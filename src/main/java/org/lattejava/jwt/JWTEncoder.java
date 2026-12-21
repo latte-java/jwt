@@ -51,6 +51,12 @@ public class JWTEncoder {
   private static final byte[] DOT = {(byte) '.'};
 
   /**
+   * Constructs an encoder. An encoder holds no state, so one instance can be shared across threads.
+   */
+  public JWTEncoder() {
+  }
+
+  /**
    * Encode a JWT using the signer's defaults (no header customization).
    *
    * @param jwt    the JWT to encode; must be non-null

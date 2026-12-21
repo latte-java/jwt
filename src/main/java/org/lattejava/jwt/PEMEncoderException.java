@@ -17,9 +17,16 @@
 package org.lattejava.jwt;
 
 /**
+ * Thrown when a key or certificate cannot be encoded as PEM.
+ *
  * @author Daniel DeGroff
  */
 public class PEMEncoderException extends RuntimeException {
+  /**
+   * Create an exception with the given cause.
+   *
+   * @param cause The underlying cause.
+   */
   public PEMEncoderException(Throwable cause) {
     super(cause);
   }

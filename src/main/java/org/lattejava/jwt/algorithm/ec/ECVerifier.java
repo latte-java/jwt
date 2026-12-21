@@ -61,19 +61,52 @@ public class ECVerifier implements Verifier {
     ECFamily.assertCurveIsUsable(this.algorithm, this.publicKey);
   }
 
+  /**
+   * Build a verifier for the given PEM-encoded EC public key or X.509 certificate. The algorithm, {@code ES256},
+   * {@code ES384}, {@code ES512} or {@code ES256K}, is taken from the key's curve.
+   *
+   * @param pemPublicKey The PEM-encoded EC public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an EC key on a supported curve.
+   */
   public static ECVerifier newVerifier(String pemPublicKey) {
     return new ECVerifier(pemPublicKey);
   }
 
+  /**
+   * Build a verifier for the given EC public key. The algorithm, {@code ES256}, {@code ES384}, {@code ES512} or
+   * {@code ES256K}, is taken from the key's curve.
+   *
+   * @param publicKey The EC public key.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an EC key on a supported curve.
+   */
   public static ECVerifier newVerifier(PublicKey publicKey) {
     return new ECVerifier(publicKey);
   }
 
+  /**
+   * Build a verifier for the UTF-8 bytes of a PEM-encoded EC public key or X.509 certificate. The algorithm,
+   * {@code ES256}, {@code ES384}, {@code ES512} or {@code ES256K}, is taken from the key's curve.
+   *
+   * @param bytes The UTF-8 bytes of the PEM-encoded EC public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an EC key on a supported curve.
+   */
   public static ECVerifier newVerifier(byte[] bytes) {
     Objects.requireNonNull(bytes);
     return new ECVerifier(new String(bytes, StandardCharsets.UTF_8));
   }
 
+  /**
+   * Build a verifier for a file that holds a PEM-encoded EC public key or X.509 certificate. The algorithm,
+   * {@code ES256}, {@code ES384}, {@code ES512} or {@code ES256K}, is taken from the key's curve.
+   *
+   * @param path The path of the file that holds the PEM-encoded EC public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws InvalidKeyTypeException If the key is not an EC key on a supported curve.
+   * @throws JWTVerifierException If the file cannot be read.
+   */
   public static ECVerifier newVerifier(Path path) {
     Objects.requireNonNull(path);
     try {

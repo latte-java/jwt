@@ -58,50 +58,152 @@ public class RSAPSSSigner implements Signer {
     RSAFamily.assertMinimumModulus(this.privateKey.getModulus().bitLength());
   }
 
+  /**
+   * Build a {@code PS256} signer for the given PEM-encoded RSA private key.
+   *
+   * @param pemPrivateKey The PEM-encoded RSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA256Signer(String pemPrivateKey) {
     return new RSAPSSSigner(Algorithm.PS256, pemPrivateKey, null);
   }
 
+  /**
+   * Build a {@code PS256} signer for the given PEM-encoded RSA private key.
+   *
+   * @param pemPrivateKey The PEM-encoded RSA private key.
+   * @param kid           The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA256Signer(String pemPrivateKey, String kid) {
     return new RSAPSSSigner(Algorithm.PS256, pemPrivateKey, kid);
   }
 
+  /**
+   * Build a {@code PS256} signer for the given RSA private key.
+   *
+   * @param privateKey The RSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA256Signer(PrivateKey privateKey) {
     return new RSAPSSSigner(Algorithm.PS256, privateKey, null);
   }
 
+  /**
+   * Build a {@code PS256} signer for the given RSA private key.
+   *
+   * @param privateKey The RSA private key.
+   * @param kid        The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA256Signer(PrivateKey privateKey, String kid) {
     return new RSAPSSSigner(Algorithm.PS256, privateKey, kid);
   }
 
+  /**
+   * Build a {@code PS384} signer for the given PEM-encoded RSA private key.
+   *
+   * @param pemPrivateKey The PEM-encoded RSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA384Signer(String pemPrivateKey) {
     return new RSAPSSSigner(Algorithm.PS384, pemPrivateKey, null);
   }
 
+  /**
+   * Build a {@code PS384} signer for the given PEM-encoded RSA private key.
+   *
+   * @param pemPrivateKey The PEM-encoded RSA private key.
+   * @param kid           The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA384Signer(String pemPrivateKey, String kid) {
     return new RSAPSSSigner(Algorithm.PS384, pemPrivateKey, kid);
   }
 
+  /**
+   * Build a {@code PS384} signer for the given RSA private key.
+   *
+   * @param privateKey The RSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA384Signer(PrivateKey privateKey) {
     return new RSAPSSSigner(Algorithm.PS384, privateKey, null);
   }
 
+  /**
+   * Build a {@code PS384} signer for the given RSA private key.
+   *
+   * @param privateKey The RSA private key.
+   * @param kid        The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA384Signer(PrivateKey privateKey, String kid) {
     return new RSAPSSSigner(Algorithm.PS384, privateKey, kid);
   }
 
+  /**
+   * Build a {@code PS512} signer for the given PEM-encoded RSA private key.
+   *
+   * @param pemPrivateKey The PEM-encoded RSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA512Signer(String pemPrivateKey) {
     return new RSAPSSSigner(Algorithm.PS512, pemPrivateKey, null);
   }
 
+  /**
+   * Build a {@code PS512} signer for the given PEM-encoded RSA private key.
+   *
+   * @param pemPrivateKey The PEM-encoded RSA private key.
+   * @param kid           The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA512Signer(String pemPrivateKey, String kid) {
     return new RSAPSSSigner(Algorithm.PS512, pemPrivateKey, kid);
   }
 
+  /**
+   * Build a {@code PS512} signer for the given RSA private key.
+   *
+   * @param privateKey The RSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA512Signer(PrivateKey privateKey) {
     return new RSAPSSSigner(Algorithm.PS512, privateKey, null);
   }
 
+  /**
+   * Build a {@code PS512} signer for the given RSA private key.
+   *
+   * @param privateKey The RSA private key.
+   * @param kid        The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key.
+   */
   public static RSAPSSSigner newSHA512Signer(PrivateKey privateKey, String kid) {
     return new RSAPSSSigner(Algorithm.PS512, privateKey, kid);
   }

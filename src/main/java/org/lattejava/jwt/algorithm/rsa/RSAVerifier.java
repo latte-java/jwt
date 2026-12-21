@@ -65,19 +65,62 @@ public class RSAVerifier implements Verifier {
     RSAFamily.assertAcceptablePublicExponent(this.publicKey.getPublicExponent());
   }
 
+  /**
+   * Build a verifier bound to the given algorithm for the given RSA public key.
+   *
+   * @param algorithm The algorithm to verify, which must be {@code RS256}, {@code RS384} or {@code RS512}.
+   * @param publicKey The RSA public key.
+   * @return A new verifier.
+   * @throws IllegalArgumentException If {@code algorithm} is not {@code RS256}, {@code RS384} or {@code RS512}.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key or its public exponent is not acceptable.
+   */
   public static RSAVerifier newVerifier(Algorithm algorithm, PublicKey publicKey) {
     return new RSAVerifier(algorithm, publicKey);
   }
 
+  /**
+   * Build a verifier bound to the given algorithm for the given PEM-encoded RSA public key or X.509 certificate.
+   *
+   * @param algorithm    The algorithm to verify, which must be {@code RS256}, {@code RS384} or {@code RS512}.
+   * @param pemPublicKey The PEM-encoded RSA public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws IllegalArgumentException If {@code algorithm} is not {@code RS256}, {@code RS384} or {@code RS512}.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key or its public exponent is not acceptable.
+   */
   public static RSAVerifier newVerifier(Algorithm algorithm, String pemPublicKey) {
     return new RSAVerifier(algorithm, pemPublicKey);
   }
 
+  /**
+   * Build a verifier bound to the given algorithm for the UTF-8 bytes of a PEM-encoded RSA public key or X.509
+   * certificate.
+   *
+   * @param algorithm The algorithm to verify, which must be {@code RS256}, {@code RS384} or {@code RS512}.
+   * @param bytes     The UTF-8 bytes of the PEM-encoded RSA public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws IllegalArgumentException If {@code algorithm} is not {@code RS256}, {@code RS384} or {@code RS512}.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key or its public exponent is not acceptable.
+   */
   public static RSAVerifier newVerifier(Algorithm algorithm, byte[] bytes) {
     Objects.requireNonNull(bytes, "bytes");
     return new RSAVerifier(algorithm, new String(bytes, StandardCharsets.UTF_8));
   }
 
+  /**
+   * Build a verifier bound to the given algorithm for a file that holds a PEM-encoded RSA public key or X.509
+   * certificate.
+   *
+   * @param algorithm The algorithm to verify, which must be {@code RS256}, {@code RS384} or {@code RS512}.
+   * @param path      The path of the file that holds the PEM-encoded RSA public key or X.509 certificate.
+   * @return A new verifier.
+   * @throws IllegalArgumentException If {@code algorithm} is not {@code RS256}, {@code RS384} or {@code RS512}.
+   * @throws InvalidKeyLengthException If the key modulus is shorter than 2048 bits.
+   * @throws InvalidKeyTypeException If the key is not an RSA key or its public exponent is not acceptable.
+   * @throws JWTVerifierException If the file cannot be read.
+   */
   public static RSAVerifier newVerifier(Algorithm algorithm, Path path) {
     Objects.requireNonNull(path, "path");
     try {

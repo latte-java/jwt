@@ -10,5 +10,24 @@ package org.lattejava.jwt.log;
  * {@code Trace < Debug < Info < Warn < Error}.
  */
 public enum Level {
-  Trace, Debug, Info, Warn, Error
+  /**
+   * The most verbose level, for fine-grained diagnostic events.
+   */
+  Trace,
+  /**
+   * Diagnostic events that help when debugging.
+   */
+  Debug,
+  /**
+   * Informational events that report normal operation.
+   */
+  Info,
+  /**
+   * Events that report a problem the library recovered from.
+   */
+  Warn,
+  /**
+   * The least verbose level, for failures.
+   */
+  Error
 }

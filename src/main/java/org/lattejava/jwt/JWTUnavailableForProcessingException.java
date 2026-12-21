@@ -28,24 +28,55 @@ import java.time.*;
  * @author Daniel DeGroff
  */
 public class JWTUnavailableForProcessingException extends JWTException {
+  /**
+   * The clock skew applied to the check, or {@code null}.
+   */
   private final Duration clockSkew;
+  /**
+   * The {@code nbf} claim of the JWT, or {@code null}.
+   */
   private final Instant notBefore;
+  /**
+   * The clock reading used for the check, or {@code null}.
+   */
   private final Instant now;
 
+  /**
+   * Create an exception with the values used for the {@code nbf} check.
+   *
+   * @param notBefore The {@code nbf} claim of the JWT, which may be null.
+   * @param now       The clock reading used for the check, which may be null.
+   * @param clockSkew The clock skew applied to the check, which may be null.
+   */
   public JWTUnavailableForProcessingException(Instant notBefore, Instant now, Duration clockSkew) {
     this.notBefore = notBefore;
     this.now = now;
     this.clockSkew = clockSkew;
   }
 
+  /**
+   * Returns the clock skew applied to the check.
+   *
+   * @return The clock skew, or {@code null}.
+   */
   public Duration getClockSkew() {
     return clockSkew;
   }
 
+  /**
+   * Returns the {@code nbf} claim of the JWT.
+   *
+   * @return The {@code nbf} claim, or {@code null}.
+   */
   public Instant getNotBefore() {
     return notBefore;
   }
 
+  /**
+   * Returns the clock reading used for the check.
+   *
+   * @return The clock reading, or {@code null}.
+   */
   public Instant getNow() {
     return now;
   }

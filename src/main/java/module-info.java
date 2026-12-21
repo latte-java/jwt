@@ -2,6 +2,10 @@
  * Copyright (c) 2026 The Latte Project
  * SPDX-License-Identifier: MIT
  */
+/**
+ * JSON Web Token (JWT) signing, verification, encoding and decoding, with JSON Web Key (JWK), JWKS and OpenID Connect
+ * discovery support.
+ */
 module org.lattejava.jwt {
   requires static org.lattejava.json;
 

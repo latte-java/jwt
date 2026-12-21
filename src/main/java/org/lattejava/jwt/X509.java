@@ -40,6 +40,8 @@ public final class X509 {
 
   /**
    * Returns a new {@link Builder} for constructing an X.509 certificate.
+   *
+   * @return a new builder
    */
   public static Builder builder() {
     return new Builder();
@@ -130,6 +132,9 @@ public final class X509 {
 
   /**
    * SHA-1 thumbprint of {@code der}; see {@link #thumbprintSHA1(X509Certificate)}.
+   *
+   * @param der the DER-encoded certificate bytes; non-null
+   * @return base64URL-no-pad of the SHA-1 digest of {@code der}
    */
   public static String thumbprintSHA1(byte[] der) {
     return base64URL(digest("SHA-1", der));
@@ -152,6 +157,9 @@ public final class X509 {
 
   /**
    * SHA-256 thumbprint of {@code der}; see {@link #thumbprintSHA256(X509Certificate)}.
+   *
+   * @param der the DER-encoded certificate bytes; non-null
+   * @return base64URL-no-pad of the SHA-256 digest of {@code der}
    */
   public static String thumbprintSHA256(byte[] der) {
     return base64URL(digest("SHA-256", der));
@@ -231,6 +239,9 @@ public final class X509 {
     /**
      * Build the certificate, sign it with the configured signing key under the configured signature algorithm, and
      * return the parsed {@link X509Certificate}.
+     *
+     * @return the signed certificate
+     * @throws IllegalStateException if a required field is not set, or {@code notBefore} is after {@code notAfter}
      */
     public X509Certificate build() {
       require(signingKey != null, "signingKey");
@@ -266,6 +277,9 @@ public final class X509 {
     /**
      * Set the issuer Distinguished Name as a comma-separated list of {@code "ATTR=value"} pairs (CN, C, L, ST, O, OU).
      * For self-signed certificates, pass the same DN as {@link #subject(String)}.
+     *
+     * @param dn the issuer Distinguished Name
+     * @return this builder
      */
     public Builder issuer(String dn) {
       this.issuerDn = dn;
@@ -274,6 +288,9 @@ public final class X509 {
 
     /**
      * Set the public key embedded in the certificate's SubjectPublicKeyInfo.
+     *
+     * @param key the subject's public key
+     * @return this builder
      */
     public Builder publicKey(PublicKey key) {
       this.publicKey = key;
@@ -282,6 +299,9 @@ public final class X509 {
 
     /**
      * Set the certificate serial number (required, must be non-null).
+     *
+     * @param serial the serial number
+     * @return this builder
      */
     public Builder serialNumber(BigInteger serial) {
       this.serialNumber = serial;
@@ -295,6 +315,10 @@ public final class X509 {
      *
      * <p>Rejected at setter time with an {@link IllegalArgumentException} so the
      * problem surfaces at the call site rather than during {@link #build()}.</p>
+     *
+     * @param algorithm the signature algorithm; non-null
+     * @return this builder
+     * @throws IllegalArgumentException if the algorithm cannot sign an X.509 certificate
      */
     public Builder signatureAlgorithm(Algorithm algorithm) {
       Objects.requireNonNull(algorithm, "algorithm");
@@ -321,6 +345,9 @@ public final class X509 {
     /**
      * Set the private key used to sign the certificate. For a self-signed certificate this must correspond to
      * {@link #publicKey(PublicKey)} so the cert verifies against itself.
+     *
+     * @param key the private key that signs the certificate
+     * @return this builder
      */
     public Builder signingKey(PrivateKey key) {
       this.signingKey = key;
@@ -332,6 +359,9 @@ public final class X509 {
     /**
      * Set the subject Distinguished Name as a comma-separated list of {@code "ATTR=value"} pairs (CN, C, L, ST, O,
      * OU).
+     *
+     * @param dn the subject Distinguished Name
+     * @return this builder
      */
     public Builder subject(String dn) {
       this.subjectDn = dn;
@@ -341,6 +371,10 @@ public final class X509 {
     /**
      * Set the certificate validity window. {@code notBefore} must not be after {@code notAfter}; violated at
      * {@link #build()} time.
+     *
+     * @param notBefore the start of the validity window
+     * @param notAfter  the end of the validity window
+     * @return this builder
      */
     public Builder validity(Instant notBefore, Instant notAfter) {
       this.notBefore = notBefore;

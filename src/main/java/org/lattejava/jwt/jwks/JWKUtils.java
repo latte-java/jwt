@@ -22,9 +22,17 @@ import java.util.*;
 import org.lattejava.jwt.internal.*;
 
 /**
+ * Encodes and decodes the Base64urlUInt values (RFC 7518 §2) that JWK parameters such as {@code n} and {@code e} use.
+ *
  * @author Daniel DeGroff
  */
 public class JWKUtils {
+  /**
+   * Creates an instance. Every method is static, so an instance is not needed.
+   */
+  public JWKUtils() {
+  }
+
   /**
    * Decode an un-signed integer from a <code>String</code> to a <code>BigInteger</code> object.
    *

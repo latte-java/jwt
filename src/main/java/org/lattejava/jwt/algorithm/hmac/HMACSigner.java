@@ -63,50 +63,140 @@ public class HMACSigner implements Signer {
     this(algorithm, secret == null ? null : secret.getBytes(StandardCharsets.UTF_8), kid);
   }
 
+  /**
+   * Build an {@code HS256} signer for the given shared secret bytes.
+   *
+   * @param secret The shared secret bytes.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 32 bytes.
+   */
   public static HMACSigner newSHA256Signer(byte[] secret) {
     return new HMACSigner(Algorithm.HS256, secret, null);
   }
 
+  /**
+   * Build an {@code HS256} signer for the given shared secret string.
+   *
+   * @param secret The shared secret, which is encoded as UTF-8.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 32 bytes.
+   */
   public static HMACSigner newSHA256Signer(String secret) {
     return new HMACSigner(Algorithm.HS256, secret, null);
   }
 
+  /**
+   * Build an {@code HS256} signer for the given shared secret bytes.
+   *
+   * @param secret The shared secret bytes.
+   * @param kid    The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 32 bytes.
+   */
   public static HMACSigner newSHA256Signer(byte[] secret, String kid) {
     return new HMACSigner(Algorithm.HS256, secret, kid);
   }
 
+  /**
+   * Build an {@code HS256} signer for the given shared secret string.
+   *
+   * @param secret The shared secret, which is encoded as UTF-8.
+   * @param kid    The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 32 bytes.
+   */
   public static HMACSigner newSHA256Signer(String secret, String kid) {
     return new HMACSigner(Algorithm.HS256, secret, kid);
   }
 
+  /**
+   * Build an {@code HS384} signer for the given shared secret bytes.
+   *
+   * @param secret The shared secret bytes.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 48 bytes.
+   */
   public static HMACSigner newSHA384Signer(byte[] secret) {
     return new HMACSigner(Algorithm.HS384, secret, null);
   }
 
+  /**
+   * Build an {@code HS384} signer for the given shared secret string.
+   *
+   * @param secret The shared secret, which is encoded as UTF-8.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 48 bytes.
+   */
   public static HMACSigner newSHA384Signer(String secret) {
     return new HMACSigner(Algorithm.HS384, secret, null);
   }
 
+  /**
+   * Build an {@code HS384} signer for the given shared secret bytes.
+   *
+   * @param secret The shared secret bytes.
+   * @param kid    The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 48 bytes.
+   */
   public static HMACSigner newSHA384Signer(byte[] secret, String kid) {
     return new HMACSigner(Algorithm.HS384, secret, kid);
   }
 
+  /**
+   * Build an {@code HS384} signer for the given shared secret string.
+   *
+   * @param secret The shared secret, which is encoded as UTF-8.
+   * @param kid    The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 48 bytes.
+   */
   public static HMACSigner newSHA384Signer(String secret, String kid) {
     return new HMACSigner(Algorithm.HS384, secret, kid);
   }
 
+  /**
+   * Build an {@code HS512} signer for the given shared secret bytes.
+   *
+   * @param secret The shared secret bytes.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 64 bytes.
+   */
   public static HMACSigner newSHA512Signer(byte[] secret) {
     return new HMACSigner(Algorithm.HS512, secret, null);
   }
 
+  /**
+   * Build an {@code HS512} signer for the given shared secret string.
+   *
+   * @param secret The shared secret, which is encoded as UTF-8.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 64 bytes.
+   */
   public static HMACSigner newSHA512Signer(String secret) {
     return new HMACSigner(Algorithm.HS512, secret, null);
   }
 
+  /**
+   * Build an {@code HS512} signer for the given shared secret bytes.
+   *
+   * @param secret The shared secret bytes.
+   * @param kid    The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 64 bytes.
+   */
   public static HMACSigner newSHA512Signer(byte[] secret, String kid) {
     return new HMACSigner(Algorithm.HS512, secret, kid);
   }
 
+  /**
+   * Build an {@code HS512} signer for the given shared secret string.
+   *
+   * @param secret The shared secret, which is encoded as UTF-8.
+   * @param kid    The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyLengthException If the secret is shorter than 64 bytes.
+   */
   public static HMACSigner newSHA512Signer(String secret, String kid) {
     return new HMACSigner(Algorithm.HS512, secret, kid);
   }

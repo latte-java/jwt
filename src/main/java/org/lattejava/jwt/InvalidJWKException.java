@@ -11,18 +11,39 @@ package org.lattejava.jwt;
  * as {@link Reason#ALG_CRV_MISMATCH} at warn while logging benign ones at debug).
  */
 public final class InvalidJWKException extends JWTException {
+  /**
+   * The category of the rejection.
+   */
   private final Reason reason;
 
+  /**
+   * Create an exception with the given reason and message.
+   *
+   * @param reason  The category of the rejection.
+   * @param message The exception message.
+   */
   public InvalidJWKException(Reason reason, String message) {
     super(message);
     this.reason = reason;
   }
 
+  /**
+   * Create an exception with the given reason, message and cause.
+   *
+   * @param reason  The category of the rejection.
+   * @param message The exception message.
+   * @param cause   The underlying cause.
+   */
   public InvalidJWKException(Reason reason, String message, Throwable cause) {
     super(message, cause);
     this.reason = reason;
   }
 
+  /**
+   * Returns the category of the rejection.
+   *
+   * @return The reason.
+   */
   public Reason reason() {
     return reason;
   }

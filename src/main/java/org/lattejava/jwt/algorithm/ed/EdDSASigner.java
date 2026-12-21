@@ -54,18 +54,52 @@ public class EdDSASigner implements Signer {
     this.algorithm = EdDSAFamily.algorithmForCurveName(this.privateKey.getParams().getName());
   }
 
+  /**
+   * Build a signer for the given EdDSA private key. The algorithm, {@code Ed25519} or {@code Ed448}, is taken from the
+   * key's curve.
+   *
+   * @param privateKey The EdDSA private key.
+   * @param kid        The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an Ed25519 or Ed448 key.
+   */
   public static EdDSASigner newSigner(PrivateKey privateKey, String kid) {
     return new EdDSASigner(privateKey, kid);
   }
 
+  /**
+   * Build a signer for the given EdDSA private key. The algorithm, {@code Ed25519} or {@code Ed448}, is taken from the
+   * key's curve.
+   *
+   * @param privateKey The EdDSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an Ed25519 or Ed448 key.
+   */
   public static EdDSASigner newSigner(PrivateKey privateKey) {
     return new EdDSASigner(privateKey, null);
   }
 
+  /**
+   * Build a signer for the given PEM-encoded EdDSA private key. The algorithm, {@code Ed25519} or {@code Ed448}, is
+   * taken from the key's curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EdDSA private key.
+   * @param kid           The optional key ID for the {@code kid} header parameter, which may be null.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an Ed25519 or Ed448 key.
+   */
   public static EdDSASigner newSigner(String pemPrivateKey, String kid) {
     return new EdDSASigner(pemPrivateKey, kid);
   }
 
+  /**
+   * Build a signer for the given PEM-encoded EdDSA private key. The algorithm, {@code Ed25519} or {@code Ed448}, is
+   * taken from the key's curve.
+   *
+   * @param pemPrivateKey The PEM-encoded EdDSA private key.
+   * @return A new signer.
+   * @throws InvalidKeyTypeException If the key is not an Ed25519 or Ed448 key.
+   */
   public static EdDSASigner newSigner(String pemPrivateKey) {
     return new EdDSASigner(pemPrivateKey, null);
   }

@@ -67,6 +67,8 @@ public final class Header {
 
   /**
    * Returns a new, empty {@link Builder}.
+   *
+   * @return a new builder.
    */
   @JSONBuilder
   public static Builder builder() {
@@ -79,6 +81,11 @@ public final class Header {
    * resolved to one of the two.
    *
    * <p>Enforces the same RFC 7515 structural rules on registered parameters as {@link #fromMap(Map)}.
+   *
+   * @param json the UTF-8 header JSON; must be a JSON object.
+   * @return the parsed header.
+   * @throws JSONProcessingException if the bytes are not a JSON object or exceed a cap.
+   * @throws InvalidJWTException     if {@code alg} is missing or a registered parameter has the wrong shape.
    */
   public static Header fromJSON(byte[] json) {
     return fromJSON(json, JSONHardening.CONFIG);
@@ -129,7 +136,9 @@ public final class Header {
    * not mutate the input map's collection values after this method returns. The same caveat applies to
    * {@code Builder.parameter}.</p>
    *
-   * @throws InvalidJWTException if a registered parameter has the wrong shape
+   * @param map the parsed header object; must not be {@code null}.
+   * @return the header.
+   * @throws InvalidJWTException if {@code alg} is missing or a registered parameter has the wrong shape.
    */
   public static Header fromMap(Map<String, Object> map) {
     Objects.requireNonNull(map, "map");
@@ -256,6 +265,8 @@ public final class Header {
 
   /**
    * The signing algorithm declared in the {@code alg} header (RFC 7515 §4.1.1). Never null for a parsed header.
+   *
+   * @return the {@code alg} value.
    */
   public Algorithm alg() {
     return alg;
@@ -264,6 +275,8 @@ public final class Header {
   /**
    * The unmodifiable map of custom (non-registered) header parameters -- everything except {@code alg}, {@code typ},
    * and {@code kid}, which have typed accessors. Use {@link #parameters()} for a merged view of all parameters.
+   *
+   * @return the custom parameters; empty when there are none.
    */
   public Map<String, Object> customParameters() {
     return customParameters;
@@ -304,6 +317,9 @@ public final class Header {
   /**
    * Convenience accessor that returns {@link #get(String)} coerced via {@link Object#toString()}; returns {@code null}
    * when the parameter is absent.
+   *
+   * @param name the parameter name; {@code null} returns {@code null}.
+   * @return the parameter value as a string, or {@code null} if absent.
    */
   public String getString(String name) {
     Object value = get(name);
@@ -319,6 +335,8 @@ public final class Header {
 
   /**
    * The key identifier declared in {@code kid} (RFC 7515 §4.1.4), or null when unset.
+   *
+   * @return the {@code kid} value, or {@code null} when unset.
    */
   public String kid() {
     return kid;
@@ -327,6 +345,8 @@ public final class Header {
   /**
    * Return all header parameters as an unmodifiable map. Standard parameters appear with their typed values (e.g.
    * {@code alg} is an {@link Algorithm}); use {@link #toSerializableMap()} if you need JSON-ready values.
+   *
+   * @return an unmodifiable map of all header parameters.
    */
   public Map<String, Object> parameters() {
     Map<String, Object> merged = new LinkedHashMap<>();
@@ -341,9 +361,10 @@ public final class Header {
    * Return a freshly allocated map suitable for JSON serialization. {@code alg} is serialized by
    * {@link Algorithm#name()}; {@code null}-valued custom parameters are omitted.
    *
-   * @apiNote The returned map is mutable and not shared with the {@code Header} instance. Callers MUST NOT retain
-   *     or mutate it -- the contract is that each call returns a fresh map intended for immediate handoff to a JSON
-   *     serializer.
+   * <p>The returned map is mutable and not shared with the {@code Header} instance. Callers MUST NOT retain or mutate
+   * it -- the contract is that each call returns a fresh map intended for immediate handoff to a JSON serializer.</p>
+   *
+   * @return a new map of the header parameters with JSON-ready values.
    */
   public Map<String, Object> toSerializableMap() {
     Map<String, Object> out = new LinkedHashMap<>();
@@ -366,6 +387,8 @@ public final class Header {
   /**
    * Serializes this header to JSON. {@code alg} is written via {@link Algorithm#toString()}, which the interface
    * requires to be the JWA name.
+   *
+   * @return the header as a JSON object string.
    */
   public String toJSON() {
     return JSONBridge.write(() -> HeaderJSON.toJSON(this));
@@ -378,6 +401,8 @@ public final class Header {
   /**
    * The media type of the token declared in {@code typ} (RFC 7515 §4.1.9). Defaults to {@code "JWT"} on the builder
    * side; may be null on a parsed header.
+   *
+   * @return the {@code typ} value, or {@code null} when unset.
    */
   public String typ() {
     return typ;
@@ -400,6 +425,9 @@ public final class Header {
     /**
      * The signing algorithm declared in the {@code alg} header (RFC 7515 §4.1.1). Never null for a parsed header;
      * required before {@link #build()} for signed JWTs.
+     *
+     * @param algorithm the signing algorithm.
+     * @return this builder.
      */
     @JSONField(asString = true)
     public Builder alg(Algorithm algorithm) {
@@ -409,6 +437,8 @@ public final class Header {
 
     /**
      * Produce an immutable {@link Header} from the builder's current state.
+     *
+     * @return a new header.
      */
     public Header build() {
       return new Header(this);
@@ -417,6 +447,9 @@ public final class Header {
     /**
      * The key identifier declared in {@code kid} (RFC 7515 §4.1.4), or null when unset. Passing {@code null} clears
      * it.
+     *
+     * @param keyId the key identifier, or {@code null} to clear it.
+     * @return this builder.
      */
     public Builder kid(String keyId) {
       this.kid = keyId;
@@ -426,6 +459,10 @@ public final class Header {
     /**
      * Adds every entry of {@code customParameters} through {@link #parameter(String, Object)}, so each one is
      * validated the same way.
+     *
+     * @param customParameters the parameters to add; must not be {@code null}.
+     * @return this builder.
+     * @throws IllegalArgumentException if a value for {@code alg}, {@code typ} or {@code kid} has the wrong type.
      */
     @JSONCatchAll
     public Builder customParameters(Map<String, Object> customParameters) {
@@ -446,6 +483,11 @@ public final class Header {
      * <p>
      * Other names are stored in the custom-parameters map. Passing a
      * {@code null} value clears the parameter.
+     *
+     * @param name  the parameter name; must not be {@code null}.
+     * @param value the parameter value, or {@code null} to clear the parameter.
+     * @return this builder.
+     * @throws IllegalArgumentException if a value for {@code alg}, {@code typ} or {@code kid} has the wrong type.
      */
     public Builder parameter(String name, Object value) {
       Objects.requireNonNull(name, "name");
@@ -501,6 +543,9 @@ public final class Header {
     /**
      * The media type of the token declared in {@code typ} (RFC 7515 §4.1.9). Defaults to {@code "JWT"} on the builder
      * side; may be null on a parsed header. Passing {@code null} clears it.
+     *
+     * @param type the media type, or {@code null} to clear it.
+     * @return this builder.
      */
     public Builder typ(String type) {
       this.typ = type;

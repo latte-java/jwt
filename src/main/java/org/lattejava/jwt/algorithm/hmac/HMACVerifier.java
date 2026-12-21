@@ -71,14 +71,42 @@ public class HMACVerifier implements Verifier {
     this(algorithm, secret == null ? null : secret.getBytes(StandardCharsets.UTF_8));
   }
 
+  /**
+   * Build a verifier bound to the given algorithm for the given shared secret string.
+   *
+   * @param algorithm The algorithm to verify, which must be {@code HS256}, {@code HS384} or {@code HS512}.
+   * @param secret    The shared secret, which is encoded as UTF-8.
+   * @return A new verifier.
+   * @throws IllegalArgumentException If {@code algorithm} is not {@code HS256}, {@code HS384} or {@code HS512}.
+   * @throws InvalidKeyLengthException If the secret is shorter than the hash output of {@code algorithm}.
+   */
   public static HMACVerifier newVerifier(Algorithm algorithm, String secret) {
     return new HMACVerifier(algorithm, secret);
   }
 
+  /**
+   * Build a verifier bound to the given algorithm for the given shared secret bytes.
+   *
+   * @param algorithm The algorithm to verify, which must be {@code HS256}, {@code HS384} or {@code HS512}.
+   * @param bytes     The shared secret bytes.
+   * @return A new verifier.
+   * @throws IllegalArgumentException If {@code algorithm} is not {@code HS256}, {@code HS384} or {@code HS512}.
+   * @throws InvalidKeyLengthException If the secret is shorter than the hash output of {@code algorithm}.
+   */
   public static HMACVerifier newVerifier(Algorithm algorithm, byte[] bytes) {
     return new HMACVerifier(algorithm, bytes);
   }
 
+  /**
+   * Build a verifier bound to the given algorithm for a file whose bytes are the shared secret.
+   *
+   * @param algorithm The algorithm to verify, which must be {@code HS256}, {@code HS384} or {@code HS512}.
+   * @param path      The path of the file whose bytes are the shared secret.
+   * @return A new verifier.
+   * @throws IllegalArgumentException If {@code algorithm} is not {@code HS256}, {@code HS384} or {@code HS512}.
+   * @throws InvalidKeyLengthException If the secret is shorter than the hash output of {@code algorithm}.
+   * @throws JWTVerifierException If the file cannot be read.
+   */
   public static HMACVerifier newVerifier(Algorithm algorithm, Path path) {
     Objects.requireNonNull(path, "path");
     try {

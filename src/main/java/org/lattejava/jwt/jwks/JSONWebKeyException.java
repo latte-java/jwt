@@ -27,10 +27,21 @@ package org.lattejava.jwt.jwks;
  * @author Daniel DeGroff
  */
 public class JSONWebKeyException extends RuntimeException {
+  /**
+   * Creates an exception with a message and a cause.
+   *
+   * @param message The detail message.
+   * @param cause   The underlying failure.
+   */
   public JSONWebKeyException(String message, Throwable cause) {
     super(message, cause);
   }
 
+  /**
+   * Creates an exception with a message.
+   *
+   * @param message The detail message.
+   */
   public JSONWebKeyException(String message) {
     super(message);
   }

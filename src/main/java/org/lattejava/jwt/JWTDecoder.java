@@ -94,6 +94,8 @@ public class JWTDecoder {
   /**
    * Returns a new {@link Builder} preconfigured with library defaults. This is the canonical entry point for advanced
    * decoder construction.
+   *
+   * @return a new builder
    */
   public static Builder builder() {
     return new Builder();
@@ -450,6 +452,11 @@ public class JWTDecoder {
     private Builder() {
     }
 
+    /**
+     * Produce an immutable {@link JWTDecoder} from the builder's current state.
+     *
+     * @return a new decoder.
+     */
     public JWTDecoder build() {
       return new JWTDecoder(this);
     }
@@ -459,12 +466,22 @@ public class JWTDecoder {
      *
      * <p><strong>Tests and time travelers only.</strong> Production code must
      * leave this at {@link Clock#systemUTC()}.</p>
+     *
+     * @param clock the clock; must be non-null.
+     * @return this builder.
      */
     public Builder clock(Clock clock) {
       this.clock = Objects.requireNonNull(clock, "clock");
       return this;
     }
 
+    /**
+     * Clock skew applied symmetrically to the {@code exp} and {@code nbf} checks. Defaults to {@link Duration#ZERO}.
+     *
+     * @param clockSkew the allowed skew; must be non-null and non-negative.
+     * @return this builder.
+     * @throws IllegalArgumentException if {@code clockSkew} is negative.
+     */
     public Builder clockSkew(Duration clockSkew) {
       Objects.requireNonNull(clockSkew, "clockSkew");
       if (clockSkew.isNegative()) {
@@ -474,6 +491,14 @@ public class JWTDecoder {
       return this;
     }
 
+    /**
+     * Header parameter names this decoder understands when a token lists them in the {@code crit} header (RFC 7515
+     * §4.1.11). A token whose {@code crit} names a parameter outside this set is rejected with
+     * {@link InvalidJWTException}.
+     *
+     * @param criticalHeaders the understood parameter names, or null for none (the default).
+     * @return this builder.
+     */
     public Builder criticalHeaders(Set<String> criticalHeaders) {
       this.criticalHeaders = criticalHeaders == null
           ? Collections.emptySet()
@@ -504,6 +529,13 @@ public class JWTDecoder {
       return this;
     }
 
+    /**
+     * The value the {@code typ} header must have, compared without regard to case. A token with a different or absent
+     * {@code typ} is rejected with {@link InvalidJWTException}.
+     *
+     * @param expectedType the required {@code typ} value, or null to disable the check (the default).
+     * @return this builder.
+     */
     public Builder expectedType(String expectedType) {
       this.expectedType = expectedType;
       return this;

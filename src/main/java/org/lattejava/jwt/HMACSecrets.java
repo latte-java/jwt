@@ -25,6 +25,9 @@ import java.util.*;
  * @author Daniel DeGroff
  */
 public class HMACSecrets {
+  private HMACSecrets() {
+  }
+
   /**
    * Generate a 32 byte (256 bit) HMAC secret for use with a SHA-256 hash.
    *

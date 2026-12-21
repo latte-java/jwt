@@ -26,6 +26,9 @@ package org.lattejava.jwt;
  * @author Daniel DeGroff
  */
 public class InvalidJWTSignatureException extends JWTException {
+  /**
+   * Create an exception with no message and no cause.
+   */
   public InvalidJWTSignatureException() {
   }
 }

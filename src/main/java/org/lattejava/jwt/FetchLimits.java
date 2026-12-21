@@ -36,14 +36,30 @@ public final class FetchLimits {
     this.maxResponseBytes = b.maxResponseBytes;
   }
 
+  /**
+   * Returns a new {@link Builder} set to the default limits.
+   *
+   * @return a new builder.
+   */
   public static Builder builder() {
     return new Builder();
   }
 
+  /**
+   * Returns the shared instance that holds the default limits: no cross-origin redirects, at most 3 redirects, a 1 MiB
+   * response cap and this library's default JSON parse caps.
+   *
+   * @return the shared default instance.
+   */
   public static FetchLimits defaults() {
     return DEFAULTS;
   }
 
+  /**
+   * Whether a redirect whose (scheme, host, port) differs from the original request is followed.
+   *
+   * @return {@code true} if cross-origin redirects are permitted.
+   */
   public boolean allowCrossOriginRedirects() {
     return allowCrossOriginRedirects;
   }
@@ -51,15 +67,27 @@ public final class FetchLimits {
   /**
    * The parse-time caps applied to a fetched document: nesting depth, number length, and object and array size.
    * Duplicate keys are always rejected.
+   *
+   * @return the JSON parser configuration.
    */
   public JSONParserConfig jsonParserConfig() {
     return jsonParserConfig;
   }
 
+  /**
+   * The maximum number of HTTP redirects followed during a fetch. Zero means redirects are not followed.
+   *
+   * @return the redirect limit.
+   */
   public int maxRedirects() {
     return maxRedirects;
   }
 
+  /**
+   * The maximum number of bytes read from an HTTP response body.
+   *
+   * @return the response size limit in bytes.
+   */
   public int maxResponseBytes() {
     return maxResponseBytes;
   }
@@ -91,6 +119,8 @@ public final class FetchLimits {
     }
 
     /**
+     * Builds the limits from the current builder state.
+     *
      * @return a new immutable {@link FetchLimits} from the current builder state.
      */
     public FetchLimits build() {

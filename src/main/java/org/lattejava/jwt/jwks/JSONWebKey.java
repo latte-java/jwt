@@ -121,23 +121,56 @@ public final class JSONWebKey {
 
   // ---------- Typed accessors ----------
 
+  /**
+   * Creates an empty builder for a {@link JSONWebKey}.
+   *
+   * @return A new builder.
+   */
   @JSONBuilder
   public static Builder builder() {
     return new Builder();
   }
 
+  /**
+   * Builds a JWK from the public key of an X.509 certificate.
+   *
+   * @param certificate The X.509 certificate.
+   * @return The JWK for the certificate.
+   * @throws JSONWebKeyException If the certificate or its key cannot be converted.
+   */
   public static JSONWebKey from(Certificate certificate) {
     return new JSONWebKeyConverter().build(certificate);
   }
 
+  /**
+   * Builds a JWK from a private key. The result holds the private key parameters.
+   *
+   * @param privateKey The private key.
+   * @return The JWK for the private key.
+   * @throws JSONWebKeyException If the key cannot be converted.
+   */
   public static JSONWebKey from(PrivateKey privateKey) {
     return new JSONWebKeyConverter().build(privateKey);
   }
 
+  /**
+   * Builds a JWK from a public key.
+   *
+   * @param publicKey The public key.
+   * @return The JWK for the public key.
+   * @throws JSONWebKeyException If the key cannot be converted.
+   */
   public static JSONWebKey from(PublicKey publicKey) {
     return new JSONWebKeyConverter().build(publicKey);
   }
 
+  /**
+   * Builds a JWK from a PEM-encoded private key, public key or X.509 certificate.
+   *
+   * @param encodedPEM The PEM text.
+   * @return The JWK for the key in the PEM.
+   * @throws JSONWebKeyException If the PEM holds no key or the key cannot be converted.
+   */
   public static JSONWebKey from(String encodedPEM) {
     return new JSONWebKeyConverter().build(encodedPEM);
   }
@@ -147,6 +180,8 @@ public final class JSONWebKey {
    * {@code "key_ops"}/{@code "x5u"} into their typed fields. Registered parameters are typed as strictly as
    * {@link #fromJSON(byte[])} types them: a value of the wrong JSON type is rejected and never coerced.
    *
+   * @param map The parsed JSON object. An entry with a {@code null} value is skipped.
+   * @return The JWK built from the map.
    * @throws IllegalArgumentException if a registered parameter has the wrong type.
    */
   public static JSONWebKey fromMap(Map<String, Object> map) {
@@ -161,6 +196,15 @@ public final class JSONWebKey {
     return b.build();
   }
 
+  /**
+   * Builds the {@link PublicKey} that a JWK describes. When the JWK has an {@code x5c} chain, the public key of its
+   * first certificate must match the JWK.
+   *
+   * @param key The JWK.
+   * @return The public key.
+   * @throws JSONWebKeyParserException     If the key material is malformed.
+   * @throws UnsupportedOperationException If the JWK's {@code kty} is not RSA, EC, OKP, or AKP.
+   */
   public static PublicKey parse(JSONWebKey key) {
     return new JSONWebKeyParser().parse(key);
   }
@@ -183,6 +227,8 @@ public final class JSONWebKey {
 
   /**
    * The {@code alg} parameter (RFC 7517 §4.4) identifies the algorithm intended for use with this key.
+   *
+   * @return The algorithm, or {@code null} if {@code alg} is not set.
    */
   public Algorithm alg() {
     return alg;
@@ -194,6 +240,8 @@ public final class JSONWebKey {
    *   <li>{@code P-256}, {@code P-384}, {@code P-521} — EC (RFC 7518 §6.2.1.1)</li>
    *   <li>{@code Ed25519}, {@code Ed448} — OKP (RFC 8037 §2)</li>
    * </ul>
+   *
+   * @return The {@code crv} value, or {@code null} if it is not set.
    */
   public String crv() {
     return crv;
@@ -203,6 +251,8 @@ public final class JSONWebKey {
    * The {@code d} parameter. For RSA (RFC 7518 §6.3.2.1) this is the private exponent. For EC (RFC 7518 §6.2.2.1) and
    * OKP (RFC 8037 §2) this is the private key value. Represented as a Base64urlUInt-encoded value for RSA/EC and a
    * base64URL-encoded octet string for OKP.
+   *
+   * @return The {@code d} value, or {@code null} if it is not set.
    */
   public String d() {
     return d;
@@ -211,6 +261,8 @@ public final class JSONWebKey {
   /**
    * The {@code dp} parameter (RFC 7518 §6.3.2.4): the first factor CRT (Chinese Remainder Theorem) exponent for the RSA
    * private key. Represented as a Base64urlUInt-encoded value.
+   *
+   * @return The {@code dp} value, or {@code null} if it is not set.
    */
   public String dp() {
     return dp;
@@ -219,6 +271,8 @@ public final class JSONWebKey {
   /**
    * The {@code dq} parameter (RFC 7518 §6.3.2.5): the second factor CRT (Chinese Remainder Theorem) exponent for the
    * RSA private key. Represented as a Base64urlUInt-encoded value.
+   *
+   * @return The {@code dq} value, or {@code null} if it is not set.
    */
   public String dq() {
     return dq;
@@ -227,6 +281,8 @@ public final class JSONWebKey {
   /**
    * The {@code e} parameter (RFC 7518 §6.3.1.2): the public exponent of the RSA public key. Represented as a
    * Base64urlUInt-encoded value.
+   *
+   * @return The {@code e} value, or {@code null} if it is not set.
    */
   public String e() {
     return e;
@@ -263,8 +319,11 @@ public final class JSONWebKey {
   }
 
   /**
+   * Returns the value of a JWK parameter by name.
+   *
    * @return the value of {@code name}; returns the typed field for registered names or the value from the
    *     custom-parameters map.
+   * @param name The parameter name as it appears in JSON, for example {@code kid} or {@code x5t#S256}.
    */
   public Object get(String name) {
     if (name == null) return null;
@@ -329,6 +388,8 @@ public final class JSONWebKey {
   /**
    * The {@code k} parameter (RFC 7518 §6.4.1): the base64URL-encoded value of a symmetric {@code oct} key. This is
    * secret key material.
+   *
+   * @return The {@code k} value, or {@code null} if it is not set.
    */
   public String k() {
     return k;
@@ -338,6 +399,8 @@ public final class JSONWebKey {
    * The {@code key_ops} parameter (RFC 7517 §4.3) identifying the operations this key is intended for. Values include
    * {@code sign}, {@code verify}, {@code encrypt}, {@code decrypt}, {@code wrapKey}, {@code unwrapKey},
    * {@code deriveKey}, {@code deriveBits}.
+   *
+   * @return The unmodifiable {@code key_ops} list, or {@code null} if it is not set.
    */
   public List<String> keyOps() {
     return key_ops;
@@ -346,6 +409,8 @@ public final class JSONWebKey {
   /**
    * The {@code kid} parameter (RFC 7517 §4.5): key identifier. Used to match a key to a JWS header's {@code kid}
    * parameter during signature verification.
+   *
+   * @return The {@code kid} value, or {@code null} if it is not set.
    */
   public String kid() {
     return kid;
@@ -360,6 +425,8 @@ public final class JSONWebKey {
    *   <li>{@code oct} — Octet sequence, used for symmetric keys (RFC 7518 §6.4)</li>
    *   <li>{@code AKP} — Algorithm Key Pair, used for ML-DSA (RFC 9964)</li>
    * </ul>
+   *
+   * @return The key type, or {@code null} if {@code kty} is not set.
    */
   public KeyType kty() {
     return kty;
@@ -370,6 +437,8 @@ public final class JSONWebKey {
   /**
    * The {@code n} parameter (RFC 7518 §6.3.1.1): the modulus of the RSA public key. Represented as a
    * Base64urlUInt-encoded value.
+   *
+   * @return The {@code n} value, or {@code null} if it is not set.
    */
   public String n() {
     return n;
@@ -377,6 +446,8 @@ public final class JSONWebKey {
 
   /**
    * Returns the unmodifiable map of custom (non-registered) JWK parameters.
+   *
+   * @return The custom parameters. The map is empty when there are none.
    */
   public Map<String, Object> customParameters() {
     return customParameters;
@@ -387,6 +458,8 @@ public final class JSONWebKey {
   /**
    * The {@code p} parameter (RFC 7518 §6.3.2.2): the first prime factor of the RSA private key. Represented as a
    * Base64urlUInt-encoded value.
+   *
+   * @return The {@code p} value, or {@code null} if it is not set.
    */
   public String p() {
     return p;
@@ -395,6 +468,8 @@ public final class JSONWebKey {
   /**
    * The {@code priv} parameter (RFC 9964 §3) of an {@code AKP} key: the base64URL-encoded private key. For ML-DSA this
    * is the 32-byte {@code ML-DSA.KeyGen} seed, never the expanded private key (RFC 9964 §4).
+   *
+   * @return The {@code priv} value, or {@code null} if it is not set.
    */
   public String priv() {
     return priv;
@@ -403,6 +478,8 @@ public final class JSONWebKey {
   /**
    * The {@code pub} parameter (RFC 9964 §3) of an {@code AKP} key: the base64URL-encoded public key in the encoding
    * defined by the algorithm named in {@code alg}. For ML-DSA this is the raw FIPS 204 public key.
+   *
+   * @return The {@code pub} value, or {@code null} if it is not set.
    */
   public String pub() {
     return pub;
@@ -413,6 +490,8 @@ public final class JSONWebKey {
   /**
    * The {@code q} parameter (RFC 7518 §6.3.2.3): the second prime factor of the RSA private key. Represented as a
    * Base64urlUInt-encoded value.
+   *
+   * @return The {@code q} value, or {@code null} if it is not set.
    */
   public String q() {
     return q;
@@ -421,6 +500,8 @@ public final class JSONWebKey {
   /**
    * The {@code qi} parameter (RFC 7518 §6.3.2.6): the first CRT (Chinese Remainder Theorem) coefficient for the RSA
    * private key. Represented as a Base64urlUInt-encoded value.
+   *
+   * @return The {@code qi} value, or {@code null} if it is not set.
    */
   public String qi() {
     return qi;
@@ -457,6 +538,8 @@ public final class JSONWebKey {
   /**
    * Serializes this key to JSON, private key material included. {@code alg} and {@code kty} are written via their
    * {@code toString()}, which both interfaces require to be the registered name.
+   *
+   * @return The JSON text.
    */
   public String toJSON() {
     return JSONBridge.write(() -> JSONWebKeyJSON.toJSON(this));
@@ -470,8 +553,10 @@ public final class JSONWebKey {
    * <p>A registered parameter of the wrong JSON type fails inside the parser rather than with the targeted message
    * {@link #fromMap(Map)} produces; a {@code key_ops} that is not an array of strings is one example.
    *
-   * @throws JSONProcessingException if the bytes are not a JSON object, exceed a cap, carry a registered member with
-   *                                 the wrong JSON type, or carry a null element in {@code key_ops} or {@code x5c}.
+   * @param json The UTF-8 JSON bytes of one JWK.
+   * @return The parsed JWK.
+   * @throws org.lattejava.jwt.JSONProcessingException if the bytes are not a JSON object, exceed a cap, carry a
+   *     registered member with the wrong JSON type, or carry a null element in {@code key_ops} or {@code x5c}.
    */
   public static JSONWebKey fromJSON(byte[] json) {
     try {
@@ -490,6 +575,8 @@ public final class JSONWebKey {
    *
    * <p>A symmetric {@code oct} key has no public form: its only key material is the secret {@code k} (RFC 7518
    * §6.4.1), so the result carries the key's metadata and no key material.</p>
+   *
+   * @return A new JWK without private key material.
    */
   public JSONWebKey toPublicJSONWebKey() {
     Builder b = new Builder()
@@ -530,10 +617,12 @@ public final class JSONWebKey {
    * Map suitable for JSON serialization. The Java field {@code x5tS256} is emitted under the wire-form key
    * {@code "x5t#S256"} per RFC 7517 §4.9.
    *
-   * @apiNote The returned map is mutable and not shared with the {@code JSONWebKey} instance. Callers MUST NOT
-   *     retain or mutate it -- the contract is that each call returns a fresh map intended for immediate handoff to a
-   *     JSON serializer. List values ({@code key_ops}, {@code x5c}) reference the JWK's internal unmodifiable lists
-   *     directly; the JSON serializer only iterates them.
+   * <p>The returned map is mutable and not shared with the {@code JSONWebKey} instance. Callers MUST NOT retain or
+   * mutate it -- the contract is that each call returns a fresh map intended for immediate handoff to a JSON
+   * serializer. List values ({@code key_ops}, {@code x5c}) reference the JWK's internal unmodifiable lists directly;
+   * the JSON serializer only iterates them.</p>
+   *
+   * @return A new map of the parameters that are set, keyed by their JSON names.
    */
   public Map<String, Object> toSerializableMap() {
     Map<String, Object> out = new LinkedHashMap<>();
@@ -590,6 +679,8 @@ public final class JSONWebKey {
    *   <li>{@code sig} — signature</li>
    *   <li>{@code enc} — encryption</li>
    * </ul>
+   *
+   * @return The {@code use} value, or {@code null} if it is not set.
    */
   public String use() {
     return use;
@@ -600,6 +691,8 @@ public final class JSONWebKey {
   /**
    * The {@code x} parameter. For EC (RFC 7518 §6.2.1.2) this is the x coordinate of the public point,
    * Base64urlUInt-encoded. For OKP (RFC 8037 §2) this is the public key octet string, base64URL-encoded.
+   *
+   * @return The {@code x} value, or {@code null} if it is not set.
    */
   public String x() {
     return x;
@@ -612,6 +705,8 @@ public final class JSONWebKey {
    * <p><strong>The chain is not validated.</strong> {@link #parse(JSONWebKey)} only checks the leaf certificate's
    * public key against this JWK's own key material — no path building, validity dates, key usage, or revocation.
    * Validate the chain yourself if your application relies on it.</p>
+   *
+   * @return The unmodifiable {@code x5c} list, or {@code null} if it is not set.
    */
   public List<String> x5c() {
     return x5c;
@@ -620,6 +715,8 @@ public final class JSONWebKey {
   /**
    * The {@code x5t} parameter (RFC 7517 §4.8): the base64URL-encoded SHA-1 thumbprint of the DER-encoded X.509
    * certificate matching this key. Prefer {@link #x5tS256()} for new use; see RFC 6194 on SHA-1 collision resistance.
+   *
+   * @return The {@code x5t} value, or {@code null} if it is not set.
    */
   public String x5t() {
     return x5t;
@@ -628,6 +725,8 @@ public final class JSONWebKey {
   /**
    * The {@code x5t#S256} parameter (RFC 7517 §4.9): the base64URL-encoded SHA-256 thumbprint of the DER-encoded X.509
    * certificate matching this key.
+   *
+   * @return The {@code x5t#S256} value, or {@code null} if it is not set.
    */
   public String x5tS256() {
     return x5tS256;
@@ -636,6 +735,8 @@ public final class JSONWebKey {
   /**
    * The {@code x5u} parameter (RFC 7517 §4.6): a URI that refers to a resource for the X.509 public key certificate or
    * certificate chain.
+   *
+   * @return The {@code x5u} value, or {@code null} if it is not set.
    */
   public String x5u() {
     return x5u;
@@ -646,6 +747,8 @@ public final class JSONWebKey {
   /**
    * The {@code y} parameter (RFC 7518 §6.2.1.3): the y coordinate of the EC public point. Represented as a
    * Base64urlUInt-encoded value.
+   *
+   * @return The {@code y} value, or {@code null} if it is not set.
    */
   public String y() {
     return y;
@@ -687,6 +790,9 @@ public final class JSONWebKey {
 
     /**
      * The {@code alg} parameter (RFC 7517 §4.4) identifies the algorithm intended for use with this key.
+     *
+     * @param v The algorithm, or {@code null} to clear it.
+     * @return This builder.
      */
     @JSONField(asString = true)
     public Builder alg(Algorithm v) {
@@ -695,6 +801,9 @@ public final class JSONWebKey {
     }
 
     /**
+     * Builds a {@link JSONWebKey} from this builder's current state.
+     *
+     * @return A new immutable JWK.
      * @throws IllegalArgumentException if {@code key_ops} or {@code x5c} holds a null element.
      */
     public JSONWebKey build() {
@@ -709,6 +818,9 @@ public final class JSONWebKey {
      *   <li>{@code P-256}, {@code P-384}, {@code P-521} — EC (RFC 7518 §6.2.1.1)</li>
      *   <li>{@code Ed25519}, {@code Ed448} — OKP (RFC 8037 §2)</li>
      * </ul>
+     *
+     * @param v The {@code crv} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder crv(String v) {
       this.crv = v;
@@ -719,6 +831,9 @@ public final class JSONWebKey {
      * The {@code d} parameter. For RSA (RFC 7518 §6.3.2.1) this is the private exponent. For EC (RFC 7518 §6.2.2.1) and
      * OKP (RFC 8037 §2) this is the private key value. Represented as a Base64urlUInt-encoded value for RSA/EC and a
      * base64URL-encoded octet string for OKP.
+     *
+     * @param v The {@code d} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder d(String v) {
       this.d = v;
@@ -728,6 +843,9 @@ public final class JSONWebKey {
     /**
      * The {@code dp} parameter (RFC 7518 §6.3.2.4): the first factor CRT (Chinese Remainder Theorem) exponent for the
      * RSA private key. Represented as a Base64urlUInt-encoded value.
+     *
+     * @param v The {@code dp} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder dp(String v) {
       this.dp = v;
@@ -737,6 +855,9 @@ public final class JSONWebKey {
     /**
      * The {@code dq} parameter (RFC 7518 §6.3.2.5): the second factor CRT (Chinese Remainder Theorem) exponent for the
      * RSA private key. Represented as a Base64urlUInt-encoded value.
+     *
+     * @param v The {@code dq} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder dq(String v) {
       this.dq = v;
@@ -746,6 +867,9 @@ public final class JSONWebKey {
     /**
      * The {@code e} parameter (RFC 7518 §6.3.1.2): the public exponent of the RSA public key. Represented as a
      * Base64urlUInt-encoded value.
+     *
+     * @param v The {@code e} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder e(String v) {
       this.e = v;
@@ -755,6 +879,9 @@ public final class JSONWebKey {
     /**
      * The {@code k} parameter (RFC 7518 §6.4.1): the base64URL-encoded value of a symmetric {@code oct} key. This is
      * secret key material.
+     *
+     * @param v The {@code k} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder k(String v) {
       this.k = v;
@@ -765,6 +892,9 @@ public final class JSONWebKey {
      * The {@code key_ops} parameter (RFC 7517 §4.3) identifying the operations this key is intended for. Values include
      * {@code sign}, {@code verify}, {@code encrypt}, {@code decrypt}, {@code wrapKey}, {@code unwrapKey},
      * {@code deriveKey}, {@code deriveBits}.
+     *
+     * @param v The {@code key_ops} values, or {@code null} to clear them.
+     * @return This builder.
      */
     @JSONField(name = "key_ops")
     public Builder keyOps(List<String> v) {
@@ -775,6 +905,9 @@ public final class JSONWebKey {
     /**
      * The {@code kid} parameter (RFC 7517 §4.5): key identifier. Used to match a key to a JWS header's {@code kid}
      * parameter during signature verification.
+     *
+     * @param v The {@code kid} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder kid(String v) {
       this.kid = v;
@@ -790,6 +923,9 @@ public final class JSONWebKey {
      *   <li>{@code oct} — Octet sequence, used for symmetric keys (RFC 7518 §6.4)</li>
      *   <li>{@code AKP} — Algorithm Key Pair, used for ML-DSA (RFC 9964)</li>
      * </ul>
+     *
+     * @param v The key type, or {@code null} to clear it.
+     * @return This builder.
      */
     @JSONField(asString = true)
     public Builder kty(KeyType v) {
@@ -800,6 +936,9 @@ public final class JSONWebKey {
     /**
      * The {@code n} parameter (RFC 7518 §6.3.1.1): the modulus of the RSA public key. Represented as a
      * Base64urlUInt-encoded value.
+     *
+     * @param v The {@code n} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder n(String v) {
       this.n = v;
@@ -809,6 +948,9 @@ public final class JSONWebKey {
     /**
      * The {@code p} parameter (RFC 7518 §6.3.2.2): the first prime factor of the RSA private key. Represented as a
      * Base64urlUInt-encoded value.
+     *
+     * @param v The {@code p} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder p(String v) {
       this.p = v;
@@ -818,6 +960,9 @@ public final class JSONWebKey {
     /**
      * Adds every entry of {@code customParameters} through {@link #parameter(String, Object)}, so each one is
      * validated the same way.
+     *
+     * @param customParameters The parameters to add, keyed by name.
+     * @return This builder.
      */
     @JSONCatchAll
     public Builder customParameters(Map<String, Object> customParameters) {
@@ -832,6 +977,9 @@ public final class JSONWebKey {
      * {@code x5c} take a {@code List} of strings. Any other name is stored as a custom parameter. A {@code null} value
      * clears a registered parameter.
      *
+     * @param name  The parameter name as it appears in JSON.
+     * @param value The parameter value.
+     * @return This builder.
      * @throws IllegalArgumentException if a registered parameter has the wrong type.
      */
     public Builder parameter(String name, Object value) {
@@ -942,6 +1090,9 @@ public final class JSONWebKey {
     /**
      * The {@code priv} parameter (RFC 9964 §3) of an {@code AKP} key: the base64URL-encoded private key. For ML-DSA
      * this is the 32-byte {@code ML-DSA.KeyGen} seed, never the expanded private key (RFC 9964 §4).
+     *
+     * @param v The {@code priv} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder priv(String v) {
       this.priv = v;
@@ -951,6 +1102,9 @@ public final class JSONWebKey {
     /**
      * The {@code pub} parameter (RFC 9964 §3) of an {@code AKP} key: the base64URL-encoded public key. For ML-DSA this
      * is the raw FIPS 204 public key.
+     *
+     * @param v The {@code pub} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder pub(String v) {
       this.pub = v;
@@ -960,6 +1114,9 @@ public final class JSONWebKey {
     /**
      * The {@code q} parameter (RFC 7518 §6.3.2.3): the second prime factor of the RSA private key. Represented as a
      * Base64urlUInt-encoded value.
+     *
+     * @param v The {@code q} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder q(String v) {
       this.q = v;
@@ -969,6 +1126,9 @@ public final class JSONWebKey {
     /**
      * The {@code qi} parameter (RFC 7518 §6.3.2.6): the first CRT (Chinese Remainder Theorem) coefficient for the RSA
      * private key. Represented as a Base64urlUInt-encoded value.
+     *
+     * @param v The {@code qi} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder qi(String v) {
       this.qi = v;
@@ -981,6 +1141,9 @@ public final class JSONWebKey {
      *   <li>{@code sig} — signature</li>
      *   <li>{@code enc} — encryption</li>
      * </ul>
+     *
+     * @param v The {@code use} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder use(String v) {
       this.use = v;
@@ -990,6 +1153,9 @@ public final class JSONWebKey {
     /**
      * The {@code x} parameter. For EC (RFC 7518 §6.2.1.2) this is the x coordinate of the public point,
      * Base64urlUInt-encoded. For OKP (RFC 8037 §2) this is the public key octet string, base64URL-encoded.
+     *
+     * @param v The {@code x} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder x(String v) {
       this.x = v;
@@ -999,6 +1165,9 @@ public final class JSONWebKey {
     /**
      * The {@code x5c} parameter (RFC 7517 §4.7): the X.509 certificate chain. Each entry is a base64-encoded (not
      * base64URL) DER-encoded X.509 certificate; the first entry holds the certificate matching this key.
+     *
+     * @param v The {@code x5c} certificates, or {@code null} to clear them.
+     * @return This builder.
      */
     public Builder x5c(List<String> v) {
       this.x5c = v;
@@ -1009,6 +1178,9 @@ public final class JSONWebKey {
      * The {@code x5t} parameter (RFC 7517 §4.8): the base64URL-encoded SHA-1 thumbprint of the DER-encoded X.509
      * certificate matching this key. Prefer {@link #x5tS256(String)} for new use; see RFC 6194 on SHA-1 collision
      * resistance.
+     *
+     * @param v The {@code x5t} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder x5t(String v) {
       this.x5t = v;
@@ -1018,6 +1190,9 @@ public final class JSONWebKey {
     /**
      * The {@code x5t#S256} parameter (RFC 7517 §4.9): the base64URL-encoded SHA-256 thumbprint of the DER-encoded X.509
      * certificate matching this key.
+     *
+     * @param v The {@code x5t#S256} value, or {@code null} to clear it.
+     * @return This builder.
      */
     @JSONField(name = "x5t#S256")
     public Builder x5tS256(String v) {
@@ -1028,6 +1203,9 @@ public final class JSONWebKey {
     /**
      * The {@code x5u} parameter (RFC 7517 §4.6): a URI that refers to a resource for the X.509 public key certificate
      * or certificate chain.
+     *
+     * @param v The {@code x5u} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder x5u(String v) {
       this.x5u = v;
@@ -1037,6 +1215,9 @@ public final class JSONWebKey {
     /**
      * The {@code y} parameter (RFC 7518 §6.2.1.3): the y coordinate of the EC public point. Represented as a
      * Base64urlUInt-encoded value.
+     *
+     * @param v The {@code y} value, or {@code null} to clear it.
+     * @return This builder.
      */
     public Builder y(String v) {
       this.y = v;

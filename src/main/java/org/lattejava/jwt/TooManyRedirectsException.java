@@ -13,10 +13,21 @@ package org.lattejava.jwt;
  * @author Daniel DeGroff
  */
 public class TooManyRedirectsException extends JWTException {
+  /**
+   * Create an exception with the given message.
+   *
+   * @param message The exception message.
+   */
   public TooManyRedirectsException(String message) {
     super(message);
   }
 
+  /**
+   * Create an exception with the given message and cause.
+   *
+   * @param message The exception message.
+   * @param cause   The underlying cause.
+   */
   public TooManyRedirectsException(String message, Throwable cause) {
     super(message, cause);
   }

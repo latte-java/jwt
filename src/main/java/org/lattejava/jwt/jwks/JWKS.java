@@ -208,6 +208,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
    * Builds from a discovery document that has already been fetched, using its {@code jwks_uri}.
    *
    * @param cfg the previously fetched provider configuration
+   * @return A builder for the JWKS.
    */
   public static Builder fromConfiguration(OpenIDConnectConfiguration cfg) {
     Objects.requireNonNull(cfg, "cfg");
@@ -218,6 +219,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
    * Builds from an OIDC issuer, discovering the JWKS URL from the issuer's {@code /.well-known/openid-configuration}.
    *
    * @param issuer the OIDC issuer URL
+   * @return A builder for the JWKS.
    */
   public static Builder fromIssuer(String issuer) {
     return new Builder(FetchSource.ISSUER, issuer);
@@ -227,6 +229,7 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
    * Builds from a JWKS endpoint directly, skipping discovery.
    *
    * @param jwksURL the JWKS endpoint URL
+   * @return A builder for the JWKS.
    */
   public static Builder fromJWKS(String jwksURL) {
     return new Builder(FetchSource.JWKS, jwksURL);
@@ -236,15 +239,30 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
    * Builds from a fully-qualified discovery URL, taking the JWKS URL from the document it returns.
    *
    * @param wellKnownURL the discovery document URL
+   * @return A builder for the JWKS.
    */
   public static Builder fromWellKnown(String wellKnownURL) {
     return new Builder(FetchSource.WELL_KNOWN, wellKnownURL);
   }
 
+  /**
+   * Creates a static JWKS from the given keys. It never fetches or refreshes, and a key that cannot produce a verifier
+   * is left out.
+   *
+   * @param keys The keys, or {@code null} for none.
+   * @return The static JWKS.
+   */
   public static JWKS of(JSONWebKey... keys) {
     return new JWKS(keys == null ? List.of() : Arrays.asList(keys));
   }
 
+  /**
+   * Creates a static JWKS from the given keys. It never fetches or refreshes, and a key that cannot produce a verifier
+   * is left out.
+   *
+   * @param keys The keys.
+   * @return The static JWKS.
+   */
   public static JWKS of(List<JSONWebKey> keys) {
     Objects.requireNonNull(keys, "keys");
     return new JWKS(keys);
@@ -410,41 +428,82 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
     if (logger.isDebugEnabled()) logger.debug("JWKS closed");
   }
 
+  /**
+   * Returns the number of refreshes that have failed in a row since the last success.
+   *
+   * @return The failure count, which is always 0 for a static JWKS.
+   */
   public int consecutiveFailures() {
     if (staticMode) return 0;
     return ref.get().consecutiveFailures();
   }
 
+  /**
+   * Returns the cached key with the given {@code kid}, without fetching.
+   *
+   * @param kid The key identifier.
+   * @return The key, or {@code null} if {@code kid} is {@code null} or no cached key has it.
+   */
   public JSONWebKey get(String kid) {
     if (kid == null) return null;
     return ref.get().jwkByKid().get(kid);
   }
 
+  /**
+   * Returns the {@code kid} values of the cached keys that can verify a token.
+   *
+   * @return An unmodifiable copy of the key identifiers.
+   */
   public Set<String> keyIds() {
     return Collections.unmodifiableSet(new LinkedHashSet<>(ref.get().jwkByKid().keySet()));
   }
 
+  /**
+   * Returns the cached keys, including keys that have no {@code kid}.
+   *
+   * @return An unmodifiable copy of the keys.
+   */
   public Collection<JSONWebKey> keys() {
     return Collections.unmodifiableCollection(new ArrayList<>(ref.get().allKeys()));
   }
 
+  /**
+   * Returns when a refresh last failed.
+   *
+   * @return The time of the last failed refresh, or {@code null} if none is recorded or this is a static JWKS.
+   */
   public Instant lastFailedRefresh() {
     if (staticMode) return null;
     return ref.get().lastFailedRefresh();
   }
 
+  /**
+   * Returns when a refresh was last attempted, whether it succeeded or failed.
+   *
+   * @return The time of the last attempt, or {@code null} if there has been none or this is a static JWKS.
+   */
   public Instant lastRefreshAttempt() {
     if (staticMode) return null;
     Snapshot s = ref.get();
     return s.lastAttemptAt().equals(Instant.EPOCH) ? null : s.lastAttemptAt();
   }
 
+  /**
+   * Returns when the keys were last fetched successfully.
+   *
+   * @return The time of the last successful refresh, or {@code null} if there has been none or this is a static JWKS.
+   */
   public Instant lastSuccessfulRefresh() {
     if (staticMode) return null;
     Snapshot s = ref.get();
     return s.fetchedAt().equals(Instant.EPOCH) ? null : s.fetchedAt();
   }
 
+  /**
+   * Returns when the next scheduled refresh is due.
+   *
+   * @return The time the next refresh is due, or {@code null} for a static JWKS.
+   */
   public Instant nextDueAt() {
     if (staticMode) return null;
     return ref.get().nextDueAt();
@@ -869,6 +928,9 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
 
   enum FetchSource {ISSUER, JWKS, WELL_KNOWN}
 
+  /**
+   * Configures and builds a {@link JWKS} that fetches its keys from a remote endpoint. Not thread-safe.
+   */
   public static final class Builder {
     private final OpenIDConnectConfiguration cfg;
     private final FetchSource source;
@@ -896,6 +958,15 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
       this.cfg = cfg;
     }
 
+    /**
+     * Validates the settings, performs the initial fetch and returns the JWKS. Unless {@link #failFast(boolean)} is
+     * set, a failed initial fetch returns a JWKS with no keys that fetches again later.
+     *
+     * @return The JWKS.
+     * @throws IllegalArgumentException If the URL is empty or a duration setting is out of range.
+     * @throws JWKSFetchException       If {@code failFast} is set and the initial JWKS fetch fails.
+     * @throws OpenIDConnectException   If {@code failFast} is set and the initial discovery fails.
+     */
     public JWKS build() {
       if (cfg != null) {
         if (cfg.jwksURI() == null || cfg.jwksURI().isEmpty()) {
@@ -939,31 +1010,69 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
       return jwks;
     }
 
+    /**
+     * Sets how the endpoint's {@code Cache-Control} header affects the refresh schedule. The default is
+     * {@link CacheControlPolicy#CLAMP}.
+     *
+     * @param p The policy.
+     * @return This builder.
+     */
     public Builder cacheControlPolicy(CacheControlPolicy p) {
       this.cacheControlPolicy = Objects.requireNonNull(p, "cacheControlPolicy");
       return this;
     }
 
+    /**
+     * Sets the clock used for refresh timing and staleness checks. The default is the system UTC clock.
+     *
+     * @param c The clock.
+     * @return This builder.
+     */
     public Builder clock(Clock c) {
       this.clock = Objects.requireNonNull(c, "clock");
       return this;
     }
 
+    /**
+     * Sets whether {@link #build()} throws when the initial fetch fails. The default is {@code false}.
+     *
+     * @param failFast {@code true} to throw from {@code build()} on a failed initial fetch.
+     * @return This builder.
+     */
     public Builder failFast(boolean failFast) {
       this.failFast = failFast;
       return this;
     }
 
+    /**
+     * Sets the limits applied to each fetch. The default is {@link FetchLimits#defaults()}.
+     *
+     * @param limits The fetch limits.
+     * @return This builder.
+     */
     public Builder fetchLimits(FetchLimits limits) {
       this.fetchLimits = Objects.requireNonNull(limits, "fetchLimits");
       return this;
     }
 
+    /**
+     * Sets a callback that can change each {@link HttpURLConnection} before the request is sent, for example to add a
+     * header.
+     *
+     * @param c The callback, or {@code null} for none.
+     * @return This builder.
+     */
     public Builder httpConnectionCustomizer(Consumer<HttpURLConnection> c) {
       this.httpConnectionCustomizer = c;
       return this;
     }
 
+    /**
+     * Sets the logger. The default logs nothing.
+     *
+     * @param l The logger, or {@code null} to log nothing.
+     * @return This builder.
+     */
     public Builder logger(Logger l) {
       this.logger = (l == null) ? NoOpLogger.INSTANCE : l;
       return this;
@@ -993,26 +1102,60 @@ public final class JWKS implements VerifierResolver, AutoCloseable {
       return this;
     }
 
+    /**
+     * Sets the shortest time between refresh attempts, which is also the first backoff delay after a failed refresh.
+     * The default is 30 seconds.
+     *
+     * @param d The minimum interval. It must be positive and no longer than {@code refreshInterval}.
+     * @return This builder.
+     */
     public Builder minRefreshInterval(Duration d) {
       this.minRefreshInterval = Objects.requireNonNull(d, "minRefreshInterval");
       return this;
     }
 
+    /**
+     * Sets the longest time between refreshes, which is also the cap on the backoff delay after failed refreshes. The
+     * default is 60 minutes.
+     *
+     * @param d The refresh interval. It must be positive and no shorter than {@code minRefreshInterval}.
+     * @return This builder.
+     */
     public Builder refreshInterval(Duration d) {
       this.refreshInterval = Objects.requireNonNull(d, "refreshInterval");
       return this;
     }
 
+    /**
+     * Sets whether {@link JWKS#resolve(Header)} refreshes the keys when a token's {@code kid} is not cached. The
+     * default is {@code true}.
+     *
+     * @param enabled {@code true} to refresh on an unknown {@code kid}.
+     * @return This builder.
+     */
     public Builder refreshOnMiss(boolean enabled) {
       this.refreshOnMiss = enabled;
       return this;
     }
 
+    /**
+     * Sets how long {@link #build()}, {@link JWKS#refresh()} and {@link JWKS#resolve(Header)} wait for a refresh to
+     * finish. The default is 2 seconds.
+     *
+     * @param d The timeout. It must be positive.
+     * @return This builder.
+     */
     public Builder refreshTimeout(Duration d) {
       this.refreshTimeout = Objects.requireNonNull(d, "refreshTimeout");
       return this;
     }
 
+    /**
+     * Sets whether a background thread refreshes the keys when they come due. The default is {@code false}.
+     *
+     * @param enabled {@code true} to refresh in the background.
+     * @return This builder.
+     */
     public Builder scheduledRefresh(boolean enabled) {
       this.scheduledRefresh = enabled;
       return this;
