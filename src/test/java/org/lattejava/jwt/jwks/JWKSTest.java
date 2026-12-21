@@ -1499,6 +1499,47 @@ public class JWKSTest extends BaseTest {
     assertEquals(skipped.get(), 0, "refresh() calls that returned without fetching");
   }
 
+  @DataProvider
+  public Object[][] rotatedKeyIds() {
+    return new Object[][]{
+        {"k1", InvalidJWTSignatureException.class},
+        {"k2", MissingVerifierException.class}
+    };
+  }
+
+  @Test(dataProvider = "rotatedKeyIds")
+  public void refresh_retiresPreviousKey(String nextKid, Class<? extends JWTException> rejection) throws Exception {
+    // Use case: After a successful refresh only the replacement key verifies tokens, even when the key ID is reused.
+    var generator = java.security.KeyPairGenerator.getInstance("RSA");
+    generator.initialize(2048);
+    var original = generator.generateKeyPair();
+    var replacement = generator.generateKeyPair();
+    var claims = JWT.builder().subject("alice").build();
+    var encoder = new JWTEncoder();
+    String oldToken = encoder.encode(claims, Signers.forAsymmetric(Algorithm.RS256, original.getPrivate(), "k1"));
+    String newToken = encoder.encode(claims, Signers.forAsymmetric(Algorithm.RS256, replacement.getPrivate(), nextKid));
+
+    // Publish the original key and verify the token before retiring it.
+    var response = new ExpectedResponse();
+    response.response = jwksBody(rsaJWKJSON("k1", (java.security.interfaces.RSAPublicKey) original.getPublic()));
+    startHttpServer(server -> server.listenOn(PORT).handleURI("/jwks.json").andReturn(response));
+    try (var source = JWKS.fromJWKS("http://localhost:" + PORT + "/jwks.json").refreshOnMiss(false).build()) {
+      assertEquals(JWT.decode(oldToken, source).subject(), "alice");
+
+      // Replace the entire key set and refresh the same resolver.
+      response.response = jwksBody(rsaJWKJSON(nextKid, (java.security.interfaces.RSAPublicKey) replacement.getPublic()));
+      source.refresh();
+
+      assertEquals(JWT.decode(newToken, source).subject(), "alice");
+      var error = expectThrows(rejection, () -> JWT.decode(oldToken, source));
+      if (error instanceof MissingVerifierException) {
+        assertEquals(error.getMessage(), "No verifier provided to verify signature signed using [RS256]");
+      } else {
+        assertNull(error.getMessage());
+      }
+    }
+  }
+
   @Test
   public void refresh_succeeds_updatesSnapshot() throws Exception {
     // Use case: An explicit refresh fetches the key set from the endpoint again.
