@@ -44,8 +44,19 @@ them to `results/latest.json` and `results/latest.conditions.json`, the only res
 4. Compare: `./compare-results.sh results/<...>-before.json results/<...>-after.json`. Rows that moved by 5 %
    or more are flagged (`--threshold` changes that) and the script exits 1 if any got worse.
 5. When the change ships, publish with `./update-benchmarks.sh results/<...>-after.json` and commit
-   `results/latest.json`, `results/latest.conditions.json`, `BENCHMARKS.md` and `README.md`. If a later run
-   replaced the `latest` files, copy the labelled file and its sidecar over them first.
+   `results/latest.json`, `results/latest.conditions.json`, `BENCHMARKS.md` and `README.md`.
+
+Each scenario ranks competitors best first and shows both the leader and Latte comparisons to one decimal place.
+Bold every cell in the Latte row, including its rank. Run `bash test-update-benchmarks.sh` from `benchmarks/`
+after changing the generator.
+
+Publish a labelled run with its matching `.conditions.json` file. The generator copies both files to
+`results/latest.json` and `results/latest.conditions.json`. From the repository root, stage
+the source and both reports together and commit them on the same branch.
+
+```bash
+git add README.md benchmarks/BENCHMARKS.md benchmarks/results/latest.json benchmarks/results/latest.conditions.json
+```
 
 Use `--cooldown` for runs you publish. On a fanless laptop heat builds up over a long run and later libraries
 run slower, so narrow both runs to the same `--libraries` and `--include`, or alternate short runs of each

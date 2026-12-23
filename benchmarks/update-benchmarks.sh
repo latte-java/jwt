@@ -5,7 +5,10 @@ set -euo pipefail
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 RESULTS_FILE="${1:-${SCRIPT_DIR}/results/latest.json}"
 CONDITIONS_FILE="${RESULTS_FILE%.json}.conditions.json"
-[[ -f "${CONDITIONS_FILE}" ]] || CONDITIONS_FILE="${SCRIPT_DIR}/results/latest.conditions.json"
+if [[ ! -f "${CONDITIONS_FILE}" ]]; then
+  echo "Missing run conditions [${CONDITIONS_FILE}]" >&2
+  exit 1
+fi
 TARGET="${SCRIPT_DIR}/BENCHMARKS.md"
 
 # extract per-(library, op, mode) score from JMH JSON
@@ -82,7 +85,10 @@ render_leaderboard() {
       else if (libn == "Vertx")      libn = "vertx-auth-jwt"
       else                           libn = tolower(libn)
       vs_latte_str = (lt > 0) ? sprintf("%.1f %%", ($4 / lt) * 100) : "—"
-      printf "| %d | %s | %s | %.1f %% | %s |\n", rank, libn, commafmt(ops_per_sec), vs_leader, vs_latte_str
+      if (libn == "latte-jwt")
+        printf "| **%d** | **%s** | **%s** | **%.1f %%** | **%s** |\n", rank, libn, commafmt(ops_per_sec), vs_leader, vs_latte_str
+      else
+        printf "| %d | %s | %s | %.1f %% | %s |\n", rank, libn, commafmt(ops_per_sec), vs_leader, vs_latte_str
     }
   '
 
@@ -154,7 +160,10 @@ render_aggregate() {
       else if (libn == "FusionAuth") libn = "fusionauth-jwt"
       else if (libn == "Vertx")      libn = "vertx-auth-jwt"
       else                           libn = tolower(libn)
-      printf "| %d | %s | %s |\n", rank, libn, commafmt($2 * 1000000)
+      if (libn == "latte-jwt")
+        printf "| **%d** | **%s** | **%s** |\n", rank, libn, commafmt($2 * 1000000)
+      else
+        printf "| %d | %s | %s |\n", rank, libn, commafmt($2 * 1000000)
     }
   '
 
@@ -269,3 +278,14 @@ if [[ -f "${README}" ]] && grep -q 'README:PERFORMANCE:START' "${README}"; then
   rm -f "${README_BODY_FILE}"
   echo "wrote ${README}"
 fi
+
+# Keep the original run, including every trial, so the published tables can be regenerated.
+mkdir -p "${SCRIPT_DIR}/results"
+if [[ ! "${RESULTS_FILE}" -ef "${SCRIPT_DIR}/results/latest.json" ]]; then
+  cp "${RESULTS_FILE}" "${SCRIPT_DIR}/results/latest.json"
+fi
+if [[ ! "${CONDITIONS_FILE}" -ef "${SCRIPT_DIR}/results/latest.conditions.json" ]]; then
+  cp "${CONDITIONS_FILE}" "${SCRIPT_DIR}/results/latest.conditions.json"
+fi
+echo "Stage the report and its source from the repository root"
+echo "git add README.md benchmarks/BENCHMARKS.md benchmarks/results/latest.json benchmarks/results/latest.conditions.json"
