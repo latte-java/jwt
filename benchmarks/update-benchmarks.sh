@@ -85,10 +85,7 @@ render_leaderboard() {
       else if (libn == "Vertx")      libn = "vertx-auth-jwt"
       else                           libn = tolower(libn)
       vs_latte_str = (lt > 0) ? sprintf("%.1f %%", ($4 / lt) * 100) : "—"
-      if (libn == "latte-jwt")
-        printf "| **%d** | **%s** | **%s** | **%.1f %%** | **%s** |\n", rank, libn, commafmt(ops_per_sec), vs_leader, vs_latte_str
-      else
-        printf "| %d | %s | %s | %.1f %% | %s |\n", rank, libn, commafmt(ops_per_sec), vs_leader, vs_latte_str
+      printf "| %d | %s | %s | %.1f %% | %s |\n", rank, libn, commafmt(ops_per_sec), vs_leader, vs_latte_str
     }
   '
 
@@ -160,10 +157,7 @@ render_aggregate() {
       else if (libn == "FusionAuth") libn = "fusionauth-jwt"
       else if (libn == "Vertx")      libn = "vertx-auth-jwt"
       else                           libn = tolower(libn)
-      if (libn == "latte-jwt")
-        printf "| **%d** | **%s** | **%s** |\n", rank, libn, commafmt($2 * 1000000)
-      else
-        printf "| %d | %s | %s |\n", rank, libn, commafmt($2 * 1000000)
+      printf "| %d | %s | %s |\n", rank, libn, commafmt($2 * 1000000)
     }
   '
 
@@ -212,21 +206,30 @@ generate_body() {
   render_leaderboard "unsafe_decode_full"   "thrpt" "Unsafe decode — full (header + claims, no signature verification)" "no-baseline"
 
   echo "## Run conditions"
-  if [[ -f "${CONDITIONS_FILE}" ]]; then
-    echo
-    echo '```json'
-    jq . "${CONDITIONS_FILE}"
-    echo '```'
-    echo
-    echo "To reproduce:"
-    echo
-    echo '```bash'
-    echo "cd benchmarks"
-    # Conditions files from before the command was recorded get the default run, with --cooldown if it was on.
-    jq -r '.command // "./run-benchmarks.sh\(if has("cooldown") then " --cooldown" else "" end)"' "${CONDITIONS_FILE}"
-    echo "./update-benchmarks.sh"
-    echo '```'
-  fi
+  echo
+  jq -r '
+    def lines: split("\n") | map(gsub("^\\s+|\\s+$"; "") | select(length > 0));
+    def field($key): [.java | lines[] | select(startswith($key + " = ")) | split(" = ")[1]][0];
+    "| Setting | Value |",
+    "|:--|:--|",
+    "| Date | \(.captured_at) |",
+    "| Machine | \(.hardware | lines | map(select(test("^(Model Name|Chip|Total Number of Cores|Memory|Model name|CPU\\(s\\))\\s*:"))) | join(", ")) |",
+    "| OS | \(field("os.name")) \(field("os.version")) (\(field("os.arch"))) |",
+    "| Java | \(field("java.vm.name")) \(field("java.vm.version")), \(field("java.vm.vendor")) |",
+    (if .thermal then "| Thermal | \(.thermal | lines | join("<br>")) |" else empty end),
+    (if .cpufreq_governor then "| CPU governor | \(.cpufreq_governor | lines | join(", ")) |" else empty end),
+    "| Cooldown | \(.cooldown // "off" | lines | join("<br>")) |",
+    "| JMH args | `\(.jmh_args)` |",
+    "",
+    "### Benchmark command",
+    "",
+    (if .command then empty else "The original command was not recorded. This example uses the available run settings.", "" end),
+    "```bash",
+    "cd benchmarks",
+    (.command // "./run-benchmarks.sh\(if .cooldown then " --cooldown" else "" end)"),
+    "./update-benchmarks.sh",
+    "```"
+  ' "${CONDITIONS_FILE}"
   echo
   echo "<!-- BENCHMARKS:END -->"
 }

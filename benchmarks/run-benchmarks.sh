@@ -66,8 +66,8 @@ capture_run_conditions() {
       printf '  "cooldown": %s,\n' "$(printf 'limit %s°C\n%s' "${COOLDOWN_LIMIT_C}" "${COOLDOWN_LOG}" | jq -Rs .)"
     fi
     printf '  "java": %s,\n' "$(java -XshowSettings:properties -version 2>&1 | grep -E "^[[:space:]]+(java\.version|os\.|sun\.arch|java\.vm)" | jq -Rs .)"
-    printf '  "command": %s,\n' "$(printf './run-benchmarks.sh%s' "${RUN_ARGS:+ ${RUN_ARGS}}" | jq -Rs .)"
-    printf '  "jmh_args": "%s",\n' "${JMH_ARGS[*]}"
+    printf '  "command": %s,\n' "$(printf '%s' "${RUN_COMMAND}" | jq -Rs .)"
+    printf '  "jmh_args": %s,\n' "$(printf '%s' "${JMH_ARGS[*]}" | jq -Rs .)"
     printf '  "captured_at": "%s"\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo '}'
   } > "${out}"
@@ -103,7 +103,11 @@ cooldown() {
 
 # ── arg parsing
 # The options this run was started with, recorded in the results so the report can show how to reproduce it.
-RUN_ARGS="$*"
+RUN_COMMAND="./run-benchmarks.sh"
+if (( $# > 0 )); then
+  printf -v RUN_ARGS ' %q' "$@"
+  RUN_COMMAND+="${RUN_ARGS}"
+fi
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --libraries)  LIBRARIES="$2";  shift 2 ;;

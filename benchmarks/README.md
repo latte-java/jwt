@@ -47,8 +47,9 @@ them to `results/latest.json` and `results/latest.conditions.json`, the only res
    `results/latest.json`, `results/latest.conditions.json`, `BENCHMARKS.md` and `README.md`.
 
 Each scenario ranks competitors best first and shows both the leader and Latte comparisons to one decimal place.
-Bold every cell in the Latte row, including its rank. Run `bash test-update-benchmarks.sh` from `benchmarks/`
-after changing the generator.
+Use plain text for every row. Follow the results with a two-column run conditions table and a Bash block
+showing the recorded benchmark command, including its options. Label suggested commands for older runs
+when the original invocation is unknown. Run `bash test-update-benchmarks.sh` after changing the generator.
 
 Publish a labelled run with its matching `.conditions.json` file. The generator copies both files to
 `results/latest.json` and `results/latest.conditions.json`. From the repository root, stage

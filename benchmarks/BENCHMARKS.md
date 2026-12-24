@@ -26,7 +26,7 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 | # | Library | mean ops/sec |
 |--:|---------|-------------:|
-| **1** | **latte-jwt** | **469,923** |
+| 1 | latte-jwt | 469,923 |
 | 2 | fusionauth-jwt | 280,346 |
 | 3 | vertx-auth-jwt | 276,945 |
 | 4 | auth0-java-jwt | 256,083 |
@@ -41,7 +41,7 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| **1** | **latte-jwt** | **1,644,679** | **100.0 %** | **100.0 %** |
+| 1 | latte-jwt | 1,644,679 | 100.0 % | 100.0 % |
 | 2 | vertx-auth-jwt | 1,213,939 | 73.8 % | 73.8 % |
 | 3 | fusionauth-jwt | 900,493 | 54.8 % | 54.8 % |
 | 4 | auth0-java-jwt | 849,964 | 51.7 % | 51.7 % |
@@ -54,7 +54,7 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| **1** | **latte-jwt** | **1,364,348** | **100.0 %** | **100.0 %** |
+| 1 | latte-jwt | 1,364,348 | 100.0 % | 100.0 % |
 | 2 | fusionauth-jwt | 796,523 | 58.4 % | 58.4 % |
 | 3 | vertx-auth-jwt | 787,321 | 57.7 % | 57.7 % |
 | 4 | auth0-java-jwt | 723,877 | 53.1 % | 53.1 % |
@@ -67,7 +67,7 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| **1** | **latte-jwt** | **1,694** | **100.0 %** | **100.0 %** |
+| 1 | latte-jwt | 1,694 | 100.0 % | 100.0 % |
 | 2 | auth0-java-jwt | 1,687 | 99.6 % | 99.6 % |
 | 3 | fusionauth-jwt | 1,685 | 99.5 % | 99.5 % |
 | 4 | jose4j | 1,677 | 99.0 % | 99.0 % |
@@ -80,7 +80,7 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| **1** | **latte-jwt** | **42,053** | **100.0 %** | **100.0 %** |
+| 1 | latte-jwt | 42,053 | 100.0 % | 100.0 % |
 | 2 | fusionauth-jwt | 41,158 | 97.9 % | 97.9 % |
 | 3 | auth0-java-jwt | 41,010 | 97.5 % | 97.5 % |
 | 4 | vertx-auth-jwt | 40,149 | 95.5 % | 95.5 % |
@@ -93,7 +93,7 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| **1** | **latte-jwt** | **11,039** | **100.0 %** | **100.0 %** |
+| 1 | latte-jwt | 11,039 | 100.0 % | 100.0 % |
 | 2 | vertx-auth-jwt | 10,953 | 99.2 % | 99.2 % |
 | 3 | auth0-java-jwt | 10,951 | 99.2 % | 99.2 % |
 | 4 | fusionauth-jwt | 10,916 | 98.9 % | 98.9 % |
@@ -106,7 +106,7 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| **1** | **latte-jwt** | **3,369** | **100.0 %** | **100.0 %** |
+| 1 | latte-jwt | 3,369 | 100.0 % | 100.0 % |
 | 2 | vertx-auth-jwt | 3,364 | 99.8 % | 99.8 % |
 | 3 | auth0-java-jwt | 3,361 | 99.8 % | 99.8 % |
 | 4 | fusionauth-jwt | 3,356 | 99.6 % | 99.6 % |
@@ -121,7 +121,7 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| **1** | **latte-jwt** | **2,572,975** | **100.0 %** | **100.0 %** |
+| 1 | latte-jwt | 2,572,975 | 100.0 % | 100.0 % |
 | 2 | fusionauth-jwt | 1,830,552 | 71.1 % | 71.1 % |
 | 3 | nimbus-jose-jwt | 310,852 | 12.1 % | 12.1 % |
 
@@ -129,26 +129,26 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| **1** | **latte-jwt** | **2,313,345** | **100.0 %** | **100.0 %** |
+| 1 | latte-jwt | 2,313,345 | 100.0 % | 100.0 % |
 | 2 | nimbus-jose-jwt | 1,729,986 | 74.8 % | 74.8 % |
 | 3 | auth0-java-jwt | 1,279,215 | 55.3 % | 55.3 % |
 | 4 | jose4j | 179,949 | 7.8 % | 7.8 % |
 
 ## Run conditions
 
-```json
-{
-  "uname": "Darwin 27.2.0 arm64\n",
-  "hardware": "      Model Name: MacBook Air\n      Chip: Apple M4\n      Total Number of Cores: 10 (4 Performance and 6 Efficiency)\n      Memory: 24 GB\n",
-  "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded\n",
-  "cooldown": "limit 57.6°C\nbaseline: started at 57.2°C after 33s\nlatte-jwt: started at 57.2°C after 65s\nauth0-java-jwt: started at 56.9°C after 64s\njose4j: started at 56.8°C after 81s\nnimbus-jose-jwt: started at 57.6°C after 49s\njjwt: started at 57.2°C after 129s\nfusionauth-jwt: started at 56.8°C after 64s\nvertx-auth-jwt: started at 57.3°C after 64s\n",
-  "java": "    java.version = 25.0.4\n    java.version.date = 2026-07-21\n    java.vm.compressedOopsMode = Non-zero disjoint base\n    java.vm.info = mixed mode, sharing\n    java.vm.name = OpenJDK 64-Bit Server VM\n    java.vm.specification.name = Java Virtual Machine Specification\n    java.vm.specification.vendor = Oracle Corporation\n    java.vm.specification.version = 25\n    java.vm.vendor = Eclipse Adoptium\n    java.vm.version = 25.0.4+7-LTS\n    os.arch = aarch64\n    os.name = Mac OS X\n    os.version = 27.2.1\n    sun.arch.data.model = 64\n",
-  "jmh_args": "-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json",
-  "captured_at": "2026-12-18T20:20:26Z"
-}
-```
+| Setting | Value |
+|:--|:--|
+| Date | 2026-12-18T20:20:26Z |
+| Machine | Model Name: MacBook Air, Chip: Apple M4, Total Number of Cores: 10 (4 Performance and 6 Efficiency), Memory: 24 GB |
+| OS | Mac OS X 27.2.1 (aarch64) |
+| Java | OpenJDK 64-Bit Server VM 25.0.4+7-LTS, Eclipse Adoptium |
+| Thermal | Note: No thermal warning level has been recorded<br>Note: No performance warning level has been recorded<br>Note: No CPU power status has been recorded |
+| Cooldown | limit 57.6°C<br>baseline: started at 57.2°C after 33s<br>latte-jwt: started at 57.2°C after 65s<br>auth0-java-jwt: started at 56.9°C after 64s<br>jose4j: started at 56.8°C after 81s<br>nimbus-jose-jwt: started at 57.6°C after 49s<br>jjwt: started at 57.2°C after 129s<br>fusionauth-jwt: started at 56.8°C after 64s<br>vertx-auth-jwt: started at 57.3°C after 64s |
+| JMH args | `-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json` |
 
-To reproduce:
+### Benchmark command
+
+The original command was not recorded. This example uses the available run settings.
 
 ```bash
 cd benchmarks

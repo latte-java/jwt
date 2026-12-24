@@ -587,7 +587,7 @@ This table shows throughput on `RS256` decode + verify + validate (ops/sec, high
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| **1** | **latte-jwt** | **42,053** | **100.0 %** | **100.0 %** |
+| 1 | latte-jwt | 42,053 | 100.0 % | 100.0 % |
 | 2 | fusionauth-jwt | 41,158 | 97.9 % | 97.9 % |
 | 3 | auth0-java-jwt | 41,010 | 97.5 % | 97.5 % |
 | 4 | vertx-auth-jwt | 40,149 | 95.5 % | 95.5 % |
