@@ -217,6 +217,15 @@ generate_body() {
     echo '```json'
     jq . "${CONDITIONS_FILE}"
     echo '```'
+    echo
+    echo "To reproduce:"
+    echo
+    echo '```bash'
+    echo "cd benchmarks"
+    # Conditions files from before the command was recorded get the default run, with --cooldown if it was on.
+    jq -r '.command // "./run-benchmarks.sh\(if has("cooldown") then " --cooldown" else "" end)"' "${CONDITIONS_FILE}"
+    echo "./update-benchmarks.sh"
+    echo '```'
   fi
   echo
   echo "<!-- BENCHMARKS:END -->"

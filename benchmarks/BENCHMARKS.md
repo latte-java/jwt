@@ -148,5 +148,13 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 }
 ```
 
+To reproduce:
+
+```bash
+cd benchmarks
+./run-benchmarks.sh --cooldown
+./update-benchmarks.sh
+```
+
 <!-- BENCHMARKS:END -->
 
