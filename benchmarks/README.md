@@ -7,11 +7,11 @@ plus a hand-rolled JCA baseline as a theoretical floor.
 The full design is in [`../specs/benchmark-framework.md`](../specs/benchmark-framework.md).
 The latest committed results are in [`BENCHMARKS.md`](BENCHMARKS.md).
 
-## Running
+## Quick Start
 
 ```bash
-# Full run (~1h20m with the canonical config: 2 forks × 3×5s measurement, plus the cooldown before
-# each library)
+# The standard run: all libraries, 2 forks × 3×5s measurement (~1h20m plus the cooldown before each library).
+# Use it for results you publish or compare; see "Running on EC2" for the same run there.
 ./run-benchmarks.sh --cooldown
 
 # Subset of libraries
@@ -43,12 +43,15 @@ them to `results/latest.json` and `results/latest.conditions.json`, the only res
 5. When the change ships, publish with `./update-benchmarks.sh results/<...>-after.json` and commit
    `results/latest.json`, `results/latest.conditions.json`, `BENCHMARKS.md` and `README.md`.
 
+## Publishing
+
 Each scenario ranks competitors best first and shows both the leader and Latte comparisons to one decimal place.
 Use plain text for every row. The machine, versions, settings, cooldown and command come from `run-conditions.jq`,
 in the report and in the root `README.md`. The http, json and jwt repositories hold identical copies of that file, so
 change all three together. A run from before the command was recorded shows a suggested command, labelled as one.
 Run `bash test-update-benchmarks.sh` after changing the generator.
 
+After `./ec2/bench.sh all` or `./ec2/bench.sh fetch`, use the publish command printed for the selected full run.
 Publish a labelled run with its matching `.conditions.json` file. The generator copies both files to
 `results/latest.json` and `results/latest.conditions.json`. From the repository root, stage
 the source and both reports together and commit them on the same branch.
@@ -89,15 +92,15 @@ under the requested profiler — useful for sweeping, slow for targeted investig
 
 ## Running on EC2
 
-`ec2/bench.sh` runs the suite on a bare metal EC2 instance made with OpenTofu, copies the results and run
-conditions into `results/`, and removes the instance. It needs `tofu`, `ssh`, `jq`, `curl` and AWS credentials
-in the environment.
+`ec2/bench.sh` runs the suite on a bare metal EC2 instance made with OpenTofu, copies the results into `results/`,
+and removes the instance. It needs `tofu`, `ssh`, `jq`, `curl` and AWS credentials in the environment
+(`AWS_PROFILE`, or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`).
 
 ```bash
-# Create the instance, run the full suite on the HEAD commit, fetch the results, destroy the instance
+# The standard run: create the instance, run the full suite on the HEAD commit, fetch the results, destroy the instance
 ./ec2/bench.sh all
 
-# The same, with options passed on to run-benchmarks.sh
+# A short run that checks the whole path; don't publish it
 ./ec2/bench.sh all -- --libraries baseline,latte-jwt --quick
 
 # One step at a time
@@ -108,11 +111,35 @@ in the environment.
 ./ec2/bench.sh down
 ```
 
-The run uses the HEAD commit, sent as a git bundle, so commit tracked changes first; the commit does not have to
-be pushed. As in a local run, the `latte-jwt` it measures is the release `vendors/latte-jwt/project.latte` names.
-Results files are labelled `ec2-<instance-type>`, and every run gets `--cooldown`. If a step fails, the instance
-stays up for `./ec2/bench.sh ssh`, and it terminates itself 8 hours after boot. The region, instance type and
-lifetime limit are at the top of `ec2/main.tf`.
+This is the same run as `./run-benchmarks.sh --cooldown` locally: `bench.sh` adds `--cooldown` itself. Keep the options
+the same in both places so the results can be compared. Ops/sec from two different machines measures the hardware, so
+between a local and an EC2 run compare the `vs leader` and `vs latte-jwt` percentages. Use `compare-results.sh` for runs on
+the same kind of machine.
+
+The run uses the HEAD commit, sent as a git bundle, so commit tracked changes first; the commit does not have to be
+pushed. Results files are labelled `ec2-<instance-type>`. If a step fails, the instance stays up for
+`./ec2/bench.sh ssh`, and it terminates itself 8 hours after boot. The region, instance type and lifetime limit are at
+the top of `ec2/main.tf`. To publish the results, see [Publishing](#publishing).
+
+As in a local run, the `latte-jwt` it measures is the release `vendors/latte-jwt/project.latte` names.
+
+## Cooldown
+
+Use `--cooldown` for every run you compare or publish. Libraries run one after another, and a machine slows down as it
+heats, so without a pause the run order favors the ones that go first. `run-benchmarks.sh` warns when a full run leaves
+it out, and the report says so.
+
+On macOS on Apple Silicon, the script waits before each library until the hottest CPU die sensor is back within 2°C of
+its reading before the build, for up to 30 minutes. It reads the sensors with `thermal/cpu-temp.swift`, compiled on
+first use with `swiftc` from the Xcode Command Line Tools; no root is needed. If the sensors can't be read, the run
+stops before the build and says why. The starting temperatures are in the run-conditions sidecar JSON and in `BENCHMARKS.md`.
+
+On Linux the script doesn't read a temperature. It pauses 60 seconds before each library instead, on bare metal and
+virtual machines alike. The length is an estimate, not a measurement: virtual machines don't normally expose the
+host's sensors. `--cooldown-pause <seconds>` changes it, for example to see whether it affects the results.
+
+`ec2/bench.sh` always passes `--cooldown`, because everything it compares runs on one instance. The only runs that
+don't need it are ones that give each library a brand new instance.
 
 ## Quiet-machine guidance
 
@@ -121,19 +148,7 @@ JMH numbers depend on what else the CPU is doing. For results worth quoting:
 - **macOS:** connect AC power, disable Low Power Mode, close other applications. The
   orchestrator runs `pmset -g therm` and writes the result into the run-conditions sidecar JSON.
   If `CPU_Speed_Limit` is below 100, your CPU was throttled and absolute numbers are unreliable.
-- **Cooldown (`--cooldown`):** use it for every run you compare or publish. Libraries run one after
-  another, and a machine slows down as it heats, so without a pause the run order favors the libraries
-  that go first. `run-benchmarks.sh` warns when a full run leaves it out, and the report says so.
-  On macOS on Apple Silicon, the orchestrator waits before each library until the hottest CPU die
-  sensor is back within 2°C of its reading before the build, for up to 30 minutes. It reads the
-  sensors with `thermal/cpu-temp.swift`, which it compiles on first use with `swiftc` from the Xcode
-  Command Line Tools. If the sensors can't be read, the run stops before the build and says why. The
-  starting temperatures are in the run-conditions sidecar JSON and in `BENCHMARKS.md`.
-  On Linux it doesn't read a temperature. It pauses 60 seconds before each library instead, on bare
-  metal and virtual machines alike. The length is an estimate, not a measurement: virtual machines
-  don't normally expose the host's sensors. `--cooldown-pause <seconds>` changes it, for example to see
-  whether it affects the results. `ec2/bench.sh` always passes `--cooldown`. The only runs
-  that don't need it are ones that give each library a brand new instance.
+- **Cooldown:** use `--cooldown`; see [Cooldown](#cooldown).
 - **Linux:** set the `cpufreq` governor to `performance` and consider disabling Turbo Boost:
 
   ```bash
