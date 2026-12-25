@@ -303,6 +303,8 @@ The YAML is **runner config only** — it selects what to run and how, but does 
 --duration   <time>      Shortcut: sets warmup-time AND measurement-time
 --quick                  Preset: 5s warmup, 5s measurement, 1 fork
 --no-build               Skip `latte build`, reuse existing JARs
+--cooldown               Let the CPU cool before each library; use it for any run you compare or publish
+--cooldown-pause <s>     Seconds --cooldown pauses on Linux (default: 60)
 --update                 Also regenerate BENCHMARKS.md after run completes
 -h, --help               Print usage and exit
 ```
@@ -328,13 +330,13 @@ CLI flags override YAML for the duration of the invocation; they do not rewrite 
 
 ### Run-condition capture
 
-Before launching benchmarks, the orchestrator gathers run conditions and writes them as a sidecar JSON header alongside the merged result file:
+After the merge, the orchestrator writes the run conditions to a `.conditions.json` sidecar next to the merged result file. Its fields match the http and json results files, and `run-conditions.jq` renders all three:
 
-- `uname -a`
-- macOS: `system_profiler SPHardwareDataType` (CPU, core count, RAM); `pmset -g therm` to detect thermal throttling — `CPU_Speed_Limit < 100` warns prominently in the report
-- Linux: `lscpu`; `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor` if present
-- `java -XshowSettings:properties -version 2>&1 | grep -E '^\s+(java\.version|os\.|sun\.arch|java\.vm)'`
-- The full JMH command line as recorded in the JSON
+- `timestamp` and `command`, the exact `run-benchmarks.sh` invocation
+- `system`: OS, architecture, machine model, CPU, core count, RAM and Java version, plus `pmset -g therm` on macOS and the `cpufreq` governor on Linux
+- `tools`: the JMH version and arguments, and the version of each library
+- `git`: the commit, and whether tracked files had changes
+- `cooldown`: the temperature limit and each library's starting temperature on macOS, the pause on Linux, or null without `--cooldown`
 
 `benchmarks/README.md` documents operator guidance: close other applications; on macOS connect AC power and disable Low Power Mode; on Linux set the `cpufreq` governor to `performance` and consider disabling Turbo Boost for stable absolutes (`echo 1 > /sys/devices/system/cpu/intel_pstate/no_turbo`). Relative numbers between libraries remain meaningful even on a noisy machine; absolute ops/sec do not.
 
@@ -405,11 +407,13 @@ Rows where `|Δ| ≥ threshold` (default 5 %) are flagged with ▲ (faster) or �
 (leaderboard table; libs without a public unsafe-decode API render as N/A)
 
 ## Run conditions
-- Hardware: <captured: CPU model + base/turbo, core count, RAM, OS>
-- JVM:      <captured: java version, vendor, GC, max heap>
-- Date:     <captured: ISO 8601, UTC>
-- Config:   warmup 2×5s, measurement 3×5s, 2 forks, 1 thread, throughput mode
-- Full JSON: results/<filename>.json
+
+| Setting | Value |
+|:--|:--|
+| Date, Machine, OS, Java, Versions, Settings, Cooldown, Commit | <captured> |
+
+### Benchmark command
+<captured: the exact run-benchmarks.sh invocation>
 
 <!-- BENCHMARKS:END -->
 ```

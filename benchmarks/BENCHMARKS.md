@@ -24,16 +24,16 @@ because those operations don't invoke any JCA crypto.
 
 Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode):
 
-| # | Library | mean ops/sec |
-|--:|---------|-------------:|
-| 1 | latte-jwt | 469,923 |
-| 2 | fusionauth-jwt | 280,346 |
-| 3 | vertx-auth-jwt | 276,945 |
-| 4 | auth0-java-jwt | 256,083 |
-| 5 | nimbus-jose-jwt | 99,077 |
-| 6 | jjwt | 69,946 |
-| 7 | jose4j | 66,197 |
-| | _baseline (JCA)_ | _447,629_ |
+| # | Library | mean ops/sec | vs leader | vs latte-jwt |
+|--:|---------|-------------:|----------:|-------------:|
+| 1 | latte-jwt | 469,923 | 100.0 % | 100.0 % |
+| 2 | fusionauth-jwt | 280,346 | 59.7 % | 59.7 % |
+| 3 | vertx-auth-jwt | 276,945 | 58.9 % | 58.9 % |
+| 4 | auth0-java-jwt | 256,083 | 54.5 % | 54.5 % |
+| 5 | nimbus-jose-jwt | 99,077 | 21.1 % | 21.1 % |
+| 6 | jjwt | 69,946 | 14.9 % | 14.9 % |
+| 7 | jose4j | 66,197 | 14.1 % | 14.1 % |
+| | _baseline (JCA)_ | _447,629_ | _95.3 %_ | _95.3 %_ |
 
 ## Throughput by algorithm (ops/sec, higher is better)
 
@@ -139,12 +139,13 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 | Setting | Value |
 |:--|:--|
 | Date | 2026-12-18T20:20:26Z |
-| Machine | Model Name: MacBook Air, Chip: Apple M4, Total Number of Cores: 10 (4 Performance and 6 Efficiency), Memory: 24 GB |
-| OS | Mac OS X 27.2.1 (aarch64) |
-| Java | OpenJDK 64-Bit Server VM 25.0.4+7-LTS, Eclipse Adoptium |
-| Thermal | Note: No thermal warning level has been recorded<br>Note: No performance warning level has been recorded<br>Note: No CPU power status has been recorded |
-| Cooldown | limit 57.6°C<br>baseline: started at 57.2°C after 33s<br>latte-jwt: started at 57.2°C after 65s<br>auth0-java-jwt: started at 56.9°C after 64s<br>jose4j: started at 56.8°C after 81s<br>nimbus-jose-jwt: started at 57.6°C after 49s<br>jjwt: started at 57.2°C after 129s<br>fusionauth-jwt: started at 56.8°C after 64s<br>vertx-auth-jwt: started at 57.3°C after 64s |
-| JMH args | `-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json` |
+| Machine | MacBook Air, Apple M4, 10 cores, 24 GB RAM |
+| OS | macOS 27.2.1 (arm64) |
+| Java | openjdk version "25.0.4" 2026-07-21 LTS |
+| Versions | latte-jwt 0.3.0, auth0-java-jwt 4.6.2, jose4j 0.9.7, nimbus-jose-jwt 10.11.1, jjwt 0.13.0, fusionauth-jwt 7.0.0, vertx-auth-jwt 5.2.5, JMH 1.37 |
+| Settings | JMH `-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json` |
+| Cooldown | waited for 57.6 °C or below before each library (started at: baseline 57.2 °C after 33 s, latte-jwt 57.2 °C after 65 s, auth0-java-jwt 56.9 °C after 64 s, jose4j 56.8 °C after 81 s, nimbus-jose-jwt 57.6 °C after 49 s, jjwt 57.2 °C after 129 s, fusionauth-jwt 56.8 °C after 64 s, vertx-auth-jwt 57.3 °C after 64 s) |
+| Commit | not recorded |
 
 ### Benchmark command
 

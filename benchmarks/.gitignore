@@ -10,6 +10,9 @@ results/*.json
 # a failed build, never committed.
 results/*.build.log
 
+# Run logs that ec2/bench.sh copies back next to the results.
+results/*.log
+
 # Per-batch raw run files (canonical multi-batch runs preserve per-library JSONs here
 # for the merge step). Kept on disk for audit but not committed — latest.json is the
 # canonical merged form that gets committed.

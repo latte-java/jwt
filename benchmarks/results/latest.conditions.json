@@ -1,9 +1,72 @@
 {
-  "uname": "Darwin 27.2.0 arm64\n",
-  "hardware": "      Model Name: MacBook Air\n      Chip: Apple M4\n      Total Number of Cores: 10 (4 Performance and 6 Efficiency)\n      Memory: 24 GB\n",
-  "thermal":  "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded\n",
-  "cooldown": "limit 57.6°C\nbaseline: started at 57.2°C after 33s\nlatte-jwt: started at 57.2°C after 65s\nauth0-java-jwt: started at 56.9°C after 64s\njose4j: started at 56.8°C after 81s\nnimbus-jose-jwt: started at 57.6°C after 49s\njjwt: started at 57.2°C after 129s\nfusionauth-jwt: started at 56.8°C after 64s\nvertx-auth-jwt: started at 57.3°C after 64s\n",
-  "java": "    java.version = 25.0.4\n    java.version.date = 2026-07-21\n    java.vm.compressedOopsMode = Non-zero disjoint base\n    java.vm.info = mixed mode, sharing\n    java.vm.name = OpenJDK 64-Bit Server VM\n    java.vm.specification.name = Java Virtual Machine Specification\n    java.vm.specification.vendor = Oracle Corporation\n    java.vm.specification.version = 25\n    java.vm.vendor = Eclipse Adoptium\n    java.vm.version = 25.0.4+7-LTS\n    os.arch = aarch64\n    os.name = Mac OS X\n    os.version = 27.2.1\n    sun.arch.data.model = 64\n",
-  "jmh_args": "-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json",
-  "captured_at": "2026-12-18T20:20:26Z"
+  "timestamp": "2026-12-18T20:20:26Z",
+  "system": {
+    "os": "Darwin",
+    "arch": "arm64",
+    "osVersion": "macOS 27.2.1",
+    "machineModel": "MacBook Air",
+    "cpuModel": "Apple M4",
+    "cpuCores": 10,
+    "ramGB": 24,
+    "javaVersion": "openjdk version \"25.0.4\" 2026-07-21 LTS",
+    "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded"
+  },
+  "tools": {
+    "jmhVersion": "1.37",
+    "jmhArgs": "-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json",
+    "libraryVersions": {
+      "latte-jwt": "0.3.0",
+      "auth0-java-jwt": "4.6.2",
+      "jose4j": "0.9.7",
+      "nimbus-jose-jwt": "10.11.1",
+      "jjwt": "0.13.0",
+      "fusionauth-jwt": "7.0.0",
+      "vertx-auth-jwt": "5.2.5"
+    }
+  },
+  "cooldown": {
+    "limitC": 57.6,
+    "libraries": [
+      {
+        "library": "baseline",
+        "startC": 57.2,
+        "waitedS": 33
+      },
+      {
+        "library": "latte-jwt",
+        "startC": 57.2,
+        "waitedS": 65
+      },
+      {
+        "library": "auth0-java-jwt",
+        "startC": 56.9,
+        "waitedS": 64
+      },
+      {
+        "library": "jose4j",
+        "startC": 56.8,
+        "waitedS": 81
+      },
+      {
+        "library": "nimbus-jose-jwt",
+        "startC": 57.6,
+        "waitedS": 49
+      },
+      {
+        "library": "jjwt",
+        "startC": 57.2,
+        "waitedS": 129
+      },
+      {
+        "library": "fusionauth-jwt",
+        "startC": 56.8,
+        "waitedS": 64
+      },
+      {
+        "library": "vertx-auth-jwt",
+        "startC": 57.3,
+        "waitedS": 64
+      }
+    ]
+  }
 }
