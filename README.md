@@ -595,6 +595,20 @@ This table shows throughput on `RS256` decode + verify + validate (ops/sec, high
 | 6 | jose4j | 33,451 | 79.5 % | 79.5 % |
 | 7 | jjwt | 33,073 | 78.6 % | 78.6 % |
 | | _baseline (JCA)_ | _42,023_ | _99.9 %_ | _99.9 %_ |
+
+_Benchmark performed 2026-12-18 on MacBook Air, Apple M4, 10 cores, 24 GB RAM._
+_OS: macOS 27.2.1 (arm64)._
+_Java: openjdk version "25.0.4" 2026-07-21 LTS._
+_Versions: latte-jwt 0.3.0, auth0-java-jwt 4.6.2, jose4j 0.9.7, nimbus-jose-jwt 10.11.1, jjwt 0.13.0, fusionauth-jwt 7.0.0, vertx-auth-jwt 5.2.5, JMH 1.37._
+_Cooldown: waited for 57.6 °C or below before each library._
+
+The original command was not recorded. This example uses the available run settings.
+
+```bash
+cd benchmarks
+./run-benchmarks.sh --cooldown
+./update-benchmarks.sh
+```
 <!-- README:PERFORMANCE:END -->
 
 Full methodology and per-algorithm leaderboards in [`benchmarks/BENCHMARKS.md`](benchmarks/BENCHMARKS.md).

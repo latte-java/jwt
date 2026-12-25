@@ -5,8 +5,19 @@ set -euo pipefail
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 RESULTS_FILE="${1:-${SCRIPT_DIR}/results/latest.json}"
 CONDITIONS_FILE="${RESULTS_FILE%.json}.conditions.json"
-[[ -f "${CONDITIONS_FILE}" ]] || CONDITIONS_FILE="${SCRIPT_DIR}/results/latest.conditions.json"
+if [[ ! -f "${CONDITIONS_FILE}" ]]; then
+  echo "Missing run conditions [${CONDITIONS_FILE}]" >&2
+  exit 1
+fi
 TARGET="${SCRIPT_DIR}/BENCHMARKS.md"
+
+# Args: $1=format (report or readme)
+run_conditions() {
+  jq -r --arg format "$1" --arg heading "##" --arg noun library \
+    --arg settings "JMH \`$(jq -r '.tools.jmhArgs' "${CONDITIONS_FILE}")\`" \
+    --arg fallback "./run-benchmarks.sh$(jq -r 'if .cooldown then " --cooldown" else "" end' "${CONDITIONS_FILE}")" \
+    -f "${SCRIPT_DIR}/run-conditions.jq" "${CONDITIONS_FILE}"
+}
 
 # extract per-(library, op, mode) score from JMH JSON
 # outputs TSV: lib op mode score err unit
@@ -117,18 +128,25 @@ render_aggregate() {
   echo
   echo "Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode):"
   echo
-  echo "| # | Library | mean ops/sec |"
-  echo "|--:|---------|-------------:|"
+  echo "| # | Library | mean ops/sec | vs leader | vs latte-jwt |"
+  echo "|--:|---------|-------------:|----------:|-------------:|"
 
-  extract | awk -F'\t' '
-    $2 ~ /^(hs256|rs256|es256)_decode_verify_validate$/ && $3 == "thrpt" && $1 != "BaselineBenchmark" {
+  # library, mean score; best first, baseline included
+  local means leader_mean latte_mean
+  means="$(extract | awk -F'\t' '
+    $2 ~ /^(hs256|rs256|es256)_decode_verify_validate$/ && $3 == "thrpt" {
       sum[$1] += $4
       n[$1]++
     }
     END {
       for (lib in sum) printf "%s\t%.9f\n", lib, sum[lib] / n[lib]
     }
-  ' | sort -t$'\t' -k2 -gr | awk -F'\t' '
+  ' | sort -t$'\t' -k2 -gr)"
+  leader_mean="$(awk -F'\t' '$1 != "BaselineBenchmark" { print $2; exit }' <<< "${means}")"
+  latte_mean="$(awk -F'\t' '$1 == "LatteJWTBenchmark" { print $2 }' <<< "${means}")"
+
+  awk -F'\t' -v ld="${leader_mean}" -v lt="${latte_mean}" '
+    function pct(n, base) { return base > 0 ? sprintf("%.1f %%", n / base * 100) : "—" }
     function commafmt(n,    s, neg, len, i, out) {
       s = sprintf("%d", n)
       if (substr(s,1,1) == "-") { neg = 1; s = substr(s,2) }
@@ -140,7 +158,7 @@ render_aggregate() {
       }
       return (neg ? "-" : "") out
     }
-    BEGIN { rank = 0 }
+    $1 == "BaselineBenchmark" { baseline = $2; next }
     {
       rank++
       libn = $1
@@ -154,30 +172,13 @@ render_aggregate() {
       else if (libn == "FusionAuth") libn = "fusionauth-jwt"
       else if (libn == "Vertx")      libn = "vertx-auth-jwt"
       else                           libn = tolower(libn)
-      printf "| %d | %s | %s |\n", rank, libn, commafmt($2 * 1000000)
-    }
-  '
-
-  extract | awk -F'\t' '
-    function commafmt(n,    s, neg, len, i, out) {
-      s = sprintf("%d", n)
-      if (substr(s,1,1) == "-") { neg = 1; s = substr(s,2) }
-      len = length(s)
-      out = ""
-      for (i = 1; i <= len; i++) {
-        if (i > 1 && (len - i + 1) % 3 == 0) out = out ","
-        out = out substr(s, i, 1)
-      }
-      return (neg ? "-" : "") out
-    }
-    $2 ~ /^(hs256|rs256|es256)_decode_verify_validate$/ && $3 == "thrpt" && $1 == "BaselineBenchmark" {
-      sum += $4
-      n++
+      printf "| %d | %s | %s | %s | %s |\n", rank, libn, commafmt($2 * 1000000), pct($2, ld), pct($2, lt)
     }
     END {
-      if (n > 0) printf "| | _baseline (JCA)_ | _%s_ |\n", commafmt((sum / n) * 1000000)
+      if (baseline > 0)
+        printf "| | _baseline (JCA)_ | _%s_ | _%s_ | _%s_ |\n", commafmt(baseline * 1000000), pct(baseline, ld), pct(baseline, lt)
     }
-  '
+  ' <<< "${means}"
   echo
 }
 
@@ -202,13 +203,7 @@ generate_body() {
   render_leaderboard "unsafe_decode_claims" "thrpt" "Unsafe decode — claims only (base64 + JSON parse of payload, no signature verification, no header parse)" "no-baseline"
   render_leaderboard "unsafe_decode_full"   "thrpt" "Unsafe decode — full (header + claims, no signature verification)" "no-baseline"
 
-  echo "## Run conditions"
-  if [[ -f "${CONDITIONS_FILE}" ]]; then
-    echo
-    echo '```json'
-    jq . "${CONDITIONS_FILE}"
-    echo '```'
-  fi
+  run_conditions report
   echo
   echo "<!-- BENCHMARKS:END -->"
 }
@@ -253,7 +248,7 @@ echo "wrote ${TARGET}"
 # ── README.md performance section
 README="${SCRIPT_DIR}/../README.md"
 if [[ -f "${README}" ]] && grep -q 'README:PERFORMANCE:START' "${README}"; then
-  README_BODY="$(render_leaderboard "rs256_decode_verify_validate" "thrpt" "RS256 — decode + verify + validate")"
+  README_BODY="$(render_leaderboard "rs256_decode_verify_validate" "thrpt" "RS256 — decode + verify + validate"; run_conditions readme)"
   # write body to temp file (same pattern as the BENCHMARKS.md awk replace)
   README_BODY_FILE="$(mktemp)"
   echo "${README_BODY}" > "${README_BODY_FILE}"
@@ -269,3 +264,14 @@ if [[ -f "${README}" ]] && grep -q 'README:PERFORMANCE:START' "${README}"; then
   rm -f "${README_BODY_FILE}"
   echo "wrote ${README}"
 fi
+
+# Keep the original run, including every trial, so the published tables can be regenerated.
+mkdir -p "${SCRIPT_DIR}/results"
+if [[ ! "${RESULTS_FILE}" -ef "${SCRIPT_DIR}/results/latest.json" ]]; then
+  cp "${RESULTS_FILE}" "${SCRIPT_DIR}/results/latest.json"
+fi
+if [[ ! "${CONDITIONS_FILE}" -ef "${SCRIPT_DIR}/results/latest.conditions.json" ]]; then
+  cp "${CONDITIONS_FILE}" "${SCRIPT_DIR}/results/latest.conditions.json"
+fi
+echo "Stage the report and its source from the repository root"
+echo "git add README.md benchmarks/BENCHMARKS.md benchmarks/results/latest.json benchmarks/results/latest.conditions.json"

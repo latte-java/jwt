@@ -24,16 +24,16 @@ because those operations don't invoke any JCA crypto.
 
 Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode):
 
-| # | Library | mean ops/sec |
-|--:|---------|-------------:|
-| 1 | latte-jwt | 469,923 |
-| 2 | fusionauth-jwt | 280,346 |
-| 3 | vertx-auth-jwt | 276,945 |
-| 4 | auth0-java-jwt | 256,083 |
-| 5 | nimbus-jose-jwt | 99,077 |
-| 6 | jjwt | 69,946 |
-| 7 | jose4j | 66,197 |
-| | _baseline (JCA)_ | _447,629_ |
+| # | Library | mean ops/sec | vs leader | vs latte-jwt |
+|--:|---------|-------------:|----------:|-------------:|
+| 1 | latte-jwt | 469,923 | 100.0 % | 100.0 % |
+| 2 | fusionauth-jwt | 280,346 | 59.7 % | 59.7 % |
+| 3 | vertx-auth-jwt | 276,945 | 58.9 % | 58.9 % |
+| 4 | auth0-java-jwt | 256,083 | 54.5 % | 54.5 % |
+| 5 | nimbus-jose-jwt | 99,077 | 21.1 % | 21.1 % |
+| 6 | jjwt | 69,946 | 14.9 % | 14.9 % |
+| 7 | jose4j | 66,197 | 14.1 % | 14.1 % |
+| | _baseline (JCA)_ | _447,629_ | _95.3 %_ | _95.3 %_ |
 
 ## Throughput by algorithm (ops/sec, higher is better)
 
@@ -136,16 +136,25 @@ Mean ops/sec across HS256, RS256, ES256 decode-verify-validate (Throughput mode)
 
 ## Run conditions
 
-```json
-{
-  "uname": "Darwin 27.2.0 arm64\n",
-  "hardware": "      Model Name: MacBook Air\n      Chip: Apple M4\n      Total Number of Cores: 10 (4 Performance and 6 Efficiency)\n      Memory: 24 GB\n",
-  "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded\n",
-  "cooldown": "limit 57.6°C\nbaseline: started at 57.2°C after 33s\nlatte-jwt: started at 57.2°C after 65s\nauth0-java-jwt: started at 56.9°C after 64s\njose4j: started at 56.8°C after 81s\nnimbus-jose-jwt: started at 57.6°C after 49s\njjwt: started at 57.2°C after 129s\nfusionauth-jwt: started at 56.8°C after 64s\nvertx-auth-jwt: started at 57.3°C after 64s\n",
-  "java": "    java.version = 25.0.4\n    java.version.date = 2026-07-21\n    java.vm.compressedOopsMode = Non-zero disjoint base\n    java.vm.info = mixed mode, sharing\n    java.vm.name = OpenJDK 64-Bit Server VM\n    java.vm.specification.name = Java Virtual Machine Specification\n    java.vm.specification.vendor = Oracle Corporation\n    java.vm.specification.version = 25\n    java.vm.vendor = Eclipse Adoptium\n    java.vm.version = 25.0.4+7-LTS\n    os.arch = aarch64\n    os.name = Mac OS X\n    os.version = 27.2.1\n    sun.arch.data.model = 64\n",
-  "jmh_args": "-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json",
-  "captured_at": "2026-12-18T20:20:26Z"
-}
+| Setting | Value |
+|:--|:--|
+| Date | 2026-12-18T20:20:26Z |
+| Machine | MacBook Air, Apple M4, 10 cores, 24 GB RAM |
+| OS | macOS 27.2.1 (arm64) |
+| Java | openjdk version "25.0.4" 2026-07-21 LTS |
+| Versions | latte-jwt 0.3.0, auth0-java-jwt 4.6.2, jose4j 0.9.7, nimbus-jose-jwt 10.11.1, jjwt 0.13.0, fusionauth-jwt 7.0.0, vertx-auth-jwt 5.2.5, JMH 1.37 |
+| Settings | JMH `-wi 2 -w 5s -i 3 -r 5s -f 2 -t 1 -rf json` |
+| Cooldown | waited for 57.6 °C or below before each library (started at: baseline 57.2 °C after 33 s, latte-jwt 57.2 °C after 65 s, auth0-java-jwt 56.9 °C after 64 s, jose4j 56.8 °C after 81 s, nimbus-jose-jwt 57.6 °C after 49 s, jjwt 57.2 °C after 129 s, fusionauth-jwt 56.8 °C after 64 s, vertx-auth-jwt 57.3 °C after 64 s) |
+| Commit | not recorded |
+
+### Benchmark command
+
+The original command was not recorded. This example uses the available run settings.
+
+```bash
+cd benchmarks
+./run-benchmarks.sh --cooldown
+./update-benchmarks.sh
 ```
 
 <!-- BENCHMARKS:END -->

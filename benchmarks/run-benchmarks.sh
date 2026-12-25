@@ -22,6 +22,7 @@ DO_UPDATE=0
 PROFILES=()
 INCLUDE=""
 COOLDOWN=0
+COOLDOWN_PAUSE_S=60
 
 usage() {
   cat <<'EOF'
@@ -36,7 +37,9 @@ Usage: run-benchmarks.sh [options]
   --no-build            Skip latte build, reuse existing JARs
   --cooldown            Before each library, wait until the CPU is back within 2°C of its
                         temperature before the build, so run order gives no library an edge.
-                        macOS on Apple Silicon only; anywhere else it fails before the build.
+                        On Linux it pauses 60s before each one instead.
+                        Strongly recommended for any run you compare or publish.
+  --cooldown-pause <s>  Seconds --cooldown pauses on Linux (default: 60)
   --update              Run update-benchmarks.sh after the run completes
   --profile    <name>   Enable a JMH profiler. Repeatable: --profile gc --profile stack.
                         Common choices: gc (allocation rate / B-per-op), stack (sampled
@@ -48,28 +51,76 @@ Usage: run-benchmarks.sh [options]
 EOF
 }
 
+# Prints the version a library's project.latte pins. Args: $1=library
+library_version() {
+  local file="${BENCH_DIR}/vendors/$1/project.latte" variable
+  case "$1" in
+    auth0-java-jwt)  variable=auth0Version ;;
+    fusionauth-jwt)  variable=fusionAuthVersion ;;
+    jjwt)            variable=jjwtVersion ;;
+    jose4j)          variable=jose4jVersion ;;
+    nimbus-jose-jwt) variable=nimbusVersion ;;
+    vertx-auth-jwt)  variable=vertxVersion ;;
+    latte-jwt)       sed -n 's/.*"org.lattejava:jwt:\([^"]*\)".*/\1/p' "${file}"; return ;;
+    *)               return ;;
+  esac
+  sed -n "s/^${variable} *= *\"\([^\"]*\)\".*/\1/p" "${file}"
+}
+
+# Writes the run-conditions sidecar. Its fields match the http and json results files, so run-conditions.jq reads all
+# three. Args: $1=output file
 capture_run_conditions() {
-  local out="$1"
-  {
-    echo '{'
-    printf '  "uname": %s,\n' "$(uname -srm | jq -Rs .)"
-    if [[ "$(uname -s)" == "Darwin" ]]; then
-      printf '  "hardware": %s,\n' "$(system_profiler SPHardwareDataType 2>/dev/null | grep -E "Model Name|Chip|Total Number of Cores|Memory" | jq -Rs .)"
-      printf '  "thermal":  %s,\n' "$(pmset -g therm 2>/dev/null | jq -Rs .)"
-    else
-      printf '  "hardware": %s,\n' "$(lscpu 2>/dev/null | jq -Rs .)"
-      if [[ -r /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor ]]; then
-        printf '  "cpufreq_governor": %s,\n' "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor | jq -Rs .)"
-      fi
-    fi
-    if (( COOLDOWN == 1 )); then
-      printf '  "cooldown": %s,\n' "$(printf 'limit %s°C\n%s' "${COOLDOWN_LIMIT_C}" "${COOLDOWN_LOG}" | jq -Rs .)"
-    fi
-    printf '  "java": %s,\n' "$(java -XshowSettings:properties -version 2>&1 | grep -E "^[[:space:]]+(java\.version|os\.|sun\.arch|java\.vm)" | jq -Rs .)"
-    printf '  "jmh_args": "%s",\n' "${JMH_ARGS[*]}"
-    printf '  "captured_at": "%s"\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo '}'
-  } > "${out}"
+  local os arch cores cpu ram model os_version thermal="" governor="" versions="{}" version dirty=false lib
+  os="$(uname -s)"
+  arch="$(uname -m)"
+  cores="$(getconf _NPROCESSORS_ONLN)"
+  if [[ "${os}" == "Darwin" ]]; then
+    cpu="$(sysctl -n machdep.cpu.brand_string)"
+    ram="$(( $(sysctl -n hw.memsize) / 1073741824 ))"
+    model="$(system_profiler SPHardwareDataType 2>/dev/null | sed -n 's/.*Model Name: *//p')"
+    os_version="$(sw_vers -productName) $(sw_vers -productVersion)"
+    thermal="$(pmset -g therm 2>/dev/null || true)"
+  else
+    cpu="$(lscpu | sed -n 's/^Model name: *//p' | head -1)"
+    ram="$(( $(awk '/MemTotal/ { print $2 }' /proc/meminfo) / 1048576 ))"
+    model="$(cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || echo unknown)"
+    os_version="$(. /etc/os-release && echo "${PRETTY_NAME}")"
+    governor="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || true)"
+  fi
+  for lib in "${LIBS_ARRAY[@]}"; do
+    version="$(library_version "${lib}")"
+    [[ -z "${version}" ]] || versions="$(jq -c --arg l "${lib}" --arg v "${version}" '.[$l] = $v' <<< "${versions}")"
+  done
+  if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+    dirty=true
+  fi
+
+  jq -n \
+    --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --arg command "${RUN_COMMAND}" \
+    --arg os "${os}" --arg arch "${arch}" --arg osVersion "${os_version}" \
+    --arg machineModel "${model}" --arg cpuModel "${cpu}" --argjson cpuCores "${cores}" --argjson ramGB "${ram}" \
+    --arg javaVersion "$(java -version 2>&1 | head -1)" \
+    --arg thermal "${thermal}" --arg governor "${governor}" \
+    --arg jmhVersion "$(jq -r '.[0].jmhVersion' "${MERGED}")" --arg jmhArgs "${JMH_ARGS[*]}" \
+    --argjson libraryVersions "${versions}" \
+    --arg gitCommit "$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo unknown)" --argjson gitDirty "${dirty}" \
+    --argjson cooldown "${COOLDOWN}" --argjson cooldownPause "${COOLDOWN_PAUSE_S}" \
+    --arg cooldownLimit "${COOLDOWN_LIMIT_C}" --argjson cooldownLibraries "${COOLDOWN_JSON}" \
+    '{
+      timestamp: $timestamp,
+      command: $command,
+      system: ({
+        os: $os, arch: $arch, osVersion: $osVersion, machineModel: $machineModel,
+        cpuModel: $cpuModel, cpuCores: $cpuCores, ramGB: $ramGB, javaVersion: $javaVersion
+      } + (if $thermal == "" then {} else { thermal: $thermal } end)
+        + (if $governor == "" then {} else { cpufreqGovernor: $governor } end)),
+      tools: { jmhVersion: $jmhVersion, jmhArgs: $jmhArgs, libraryVersions: $libraryVersions },
+      git: { commit: $gitCommit, dirty: $gitDirty },
+      cooldown: (if $cooldown == 0 then null
+                 elif $cooldownLimit == "" then { pauseS: $cooldownPause }
+                 else { limitC: ($cooldownLimit | tonumber), libraries: $cooldownLibraries } end)
+    }' > "$1"
 }
 
 # Prints the hottest CPU die temperature in °C, or nothing when it can't be read. macOS on Apple Silicon only: it runs
@@ -83,10 +134,15 @@ cpu_temp() {
   "${tool}" 2>/dev/null || true
 }
 
-# Waits until the CPU is back at or below COOLDOWN_LIMIT_C, for at most COOLDOWN_MAX_S, and records the temperature
-# the library starts at.
+# On macOS, waits until the CPU is back at or below COOLDOWN_LIMIT_C, for at most COOLDOWN_MAX_S, and records the
+# temperature the library starts at in COOLDOWN_JSON. Elsewhere, pauses for COOLDOWN_PAUSE_S.
 cooldown() {
   local lib="$1" start="${SECONDS}" temp
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "    cooldown: pausing ${COOLDOWN_PAUSE_S}s"
+    sleep "${COOLDOWN_PAUSE_S}"
+    return
+  fi
   temp="$(cpu_temp)"
   while awk -v t="${temp}" -v limit="${COOLDOWN_LIMIT_C}" 'BEGIN { exit !(t > limit) }'; do
     if (( SECONDS - start >= COOLDOWN_MAX_S )); then
@@ -97,10 +153,18 @@ cooldown() {
     temp="$(cpu_temp)"
   done
   echo "    cooldown: ${temp}°C after $(( SECONDS - start ))s"
-  COOLDOWN_LOG+="${lib}: started at ${temp}°C after $(( SECONDS - start ))s"$'\n'
+  COOLDOWN_JSON="$(jq -c --arg l "${lib}" --arg t "${temp}" --argjson w "$(( SECONDS - start ))" \
+    '. + [{library: $l, startC: ($t | if . == "" then null else tonumber end), waitedS: $w}]' <<< "${COOLDOWN_JSON}")"
 }
 
 # ── arg parsing
+# The options this run was started with, recorded in the results so the report can show how to reproduce it.
+RUN_COMMAND="./run-benchmarks.sh"
+for arg in "$@"; do
+  # Quote only what the shell would change. %q alone also escapes the commas in a list.
+  [[ "${arg}" =~ ^[A-Za-z0-9_,./:=-]+$ ]] || printf -v arg '%q' "${arg}"
+  RUN_COMMAND+=" ${arg}"
+done
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --libraries)  LIBRARIES="$2";  shift 2 ;;
@@ -111,6 +175,7 @@ while [[ $# -gt 0 ]]; do
     --quick)      QUICK=1;         shift   ;;
     --no-build)   NO_BUILD=1;      shift   ;;
     --cooldown)   COOLDOWN=1;      shift   ;;
+    --cooldown-pause) COOLDOWN_PAUSE_S="$2"; shift 2 ;;
     --update)     DO_UPDATE=1;     shift   ;;
     --profile)    PROFILES+=("$2"); shift 2 ;;
     --include)    INCLUDE="$2";    shift 2 ;;
@@ -118,6 +183,15 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown option: $1" >&2; usage; exit 2 ;;
   esac
 done
+
+if [[ ! "${COOLDOWN_PAUSE_S}" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: --cooldown-pause takes a whole number of seconds, not [${COOLDOWN_PAUSE_S}]." >&2
+  exit 1
+fi
+if [[ "${COOLDOWN}" -eq 0 && "${QUICK}" -eq 0 ]]; then
+  echo "WARNING: Running without --cooldown. Each library starts on a CPU the ones before it heated, so run order" >&2
+  echo "can change the ranking. Use --cooldown for any run you compare or publish." >&2
+fi
 
 # ── load YAML (parse a few keys via grep/sed)
 yaml_libraries() { sed -n '/^libraries:/,/^[a-zA-Z]/p' "${BENCH_DIR}/benchmarks.yaml" | sed -n 's/^  - //p'; }
@@ -153,11 +227,6 @@ java -version 2>&1 | head -1 | grep -qE 'version "(2[5-9]|[3-9][0-9])' || {
   java -version >&2
   exit 1
 }
-if (( COOLDOWN == 1 )) && [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "--cooldown is only available on macOS on Apple Silicon. It waits on CPU die temperatures, which this script" >&2
-  echo "can't read on $(uname -s). Run without --cooldown." >&2
-  exit 1
-fi
 [[ -d "${FIXTURES_DIR}" ]] || { echo "fixtures missing: ${FIXTURES_DIR}" >&2; exit 1; }
 [[ -f "${FIXTURES_DIR}/claims.json" ]] || { echo "fixtures incomplete (no claims.json)" >&2; exit 1; }
 IFS=',' read -ra LIBS_ARRAY <<< "${LIBS_TO_RUN}"
@@ -174,8 +243,8 @@ echo "  ok"
 COOLDOWN_TOLERANCE_C=2
 COOLDOWN_MAX_S=1800
 COOLDOWN_LIMIT_C=""
-COOLDOWN_LOG=""
-if (( COOLDOWN == 1 )); then
+COOLDOWN_JSON="[]"
+if (( COOLDOWN == 1 )) && [[ "$(uname -s)" == "Darwin" ]]; then
   # The first call can compile the reader, so let that heat pass before the reference reading.
   cpu_temp >/dev/null
   sleep 15
