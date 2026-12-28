@@ -10,7 +10,8 @@ The latest committed results are in [`BENCHMARKS.md`](BENCHMARKS.md).
 ## Quick Start
 
 ```bash
-# The standard run: all libraries, 2 forks × 3×5s measurement (~1h20m plus the cooldown before each library).
+# The standard run: publishes the current tree (latte int), then all libraries, 2 forks × 3×5s measurement
+# (~1h20m plus the cooldown before each library).
 # Use it for results you publish or compare; see "Running on EC2" for the same run there.
 ./run-benchmarks.sh --cooldown
 
@@ -23,15 +24,15 @@ The latest committed results are in [`BENCHMARKS.md`](BENCHMARKS.md).
 # Even faster smoke (~1-2 min, single library)
 ./run-benchmarks.sh --libraries baseline --quick --duration 2s
 
-# Regenerate BENCHMARKS.md and the README's RS256 leaderboard from the latest result
-./update-benchmarks.sh
+# Regenerate BENCHMARKS.md and the README's RS256 leaderboard from a results file
+./update-benchmarks.sh results/<...>.json
 
 # Compare two result files
 ./compare-results.sh results/A.json results/B.json --threshold 5
 ```
 
-Each run writes `results/<YYYY-MM-DDTHH-MM-SSZ>[-label].json` and its `.conditions.json` sidecar, then copies
-them to `results/latest.json` and `results/latest.conditions.json`, the only results files that are committed.
+Each run writes `results/<YYYY-MM-DDTHH-MM-SSZ>[-label].json` and its `.conditions.json` sidecar. Commit both
+files of a run you publish.
 
 ## Workflow for a performance change
 
@@ -41,7 +42,7 @@ them to `results/latest.json` and `results/latest.conditions.json`, the only res
 4. Compare: `./compare-results.sh results/<...>-before.json results/<...>-after.json`. Rows that moved by 5 %
    or more are flagged (`--threshold` changes that) and the script exits 1 if any got worse.
 5. When the change ships, publish with `./update-benchmarks.sh results/<...>-after.json` and commit
-   `results/latest.json`, `results/latest.conditions.json`, `BENCHMARKS.md` and `README.md`.
+   that results file, its `.conditions.json` file, `BENCHMARKS.md` and `README.md`.
 
 ## Publishing
 
@@ -52,12 +53,11 @@ change all three together. A run from before the command was recorded shows a su
 Run `bash test-update-benchmarks.sh` after changing the generator.
 
 After `./ec2/bench.sh all` or `./ec2/bench.sh fetch`, use the publish command printed for the selected full run.
-Publish a labelled run with its matching `.conditions.json` file. The generator copies both files to
-`results/latest.json` and `results/latest.conditions.json`. From the repository root, stage
-the source and both reports together and commit them on the same branch.
+Publish a labelled run with its matching `.conditions.json` file. From the repository root, stage
+the run's two files and both reports together and commit them on the same branch.
 
 ```bash
-git add README.md benchmarks/BENCHMARKS.md benchmarks/results/latest.json benchmarks/results/latest.conditions.json
+git add README.md benchmarks/BENCHMARKS.md benchmarks/results/<...>.json benchmarks/results/<...>.conditions.json
 ```
 
 Use `--cooldown` for runs you publish. On a fanless laptop heat builds up over a long run and later libraries
@@ -121,7 +121,8 @@ pushed. Results files are labelled `ec2-<instance-type>`. If a step fails, the i
 `./ec2/bench.sh ssh`, and it terminates itself 8 hours after boot. The region, instance type and lifetime limit are at
 the top of `ec2/main.tf`. To publish the results, see [Publishing](#publishing).
 
-As in a local run, the `latte-jwt` it measures is the release `vendors/latte-jwt/project.latte` names.
+As in a local run, the `latte-jwt` it measures is that commit: `run-benchmarks.sh` runs `latte int` at the
+repository root, and the adapter depends on that integration build.
 
 ## Cooldown
 
@@ -215,7 +216,7 @@ relative to wall-clock time so the token is fresh at trial start.
 ## Files in this directory
 
 - `run-benchmarks.sh` — orchestrator (sanity → build → parity → measurement → merge → conditions sidecar)
-- `update-benchmarks.sh` — regenerates `BENCHMARKS.md` and the README's RS256 leaderboard from the latest result
+- `update-benchmarks.sh` — regenerates `BENCHMARKS.md` and the README's RS256 leaderboard from the results file it is given
 - `run-conditions.jq` — renders the run conditions and command for both reports
 - `compare-results.sh` — diffs two merged result files
 - `ec2/` — OpenTofu definition and scripts that run the suite on an EC2 instance
@@ -226,4 +227,4 @@ relative to wall-clock time so the token is fresh at trial start.
 - `vendors/<library-name>/` — per-library Latte project + adapter implementation. Every
   library being measured (including the JCA baseline and our own latte-jwt projects)
   lives here so the suite gives no preferential treatment to any vendor.
-- `results/` — JSON outputs (only `latest.json` and `latest.conditions.json` are committed)
+- `results/` — JSON outputs; the files of a published run are committed

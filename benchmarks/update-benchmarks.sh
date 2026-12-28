@@ -3,7 +3,16 @@
 set -euo pipefail
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-RESULTS_FILE="${1:-${SCRIPT_DIR}/results/latest.json}"
+if [[ $# -lt 1 ]]; then
+  echo "Usage: $0 <results-file>" >&2
+  exit 1
+fi
+
+RESULTS_FILE="$1"
+if [[ ! -f "${RESULTS_FILE}" ]]; then
+  echo "Missing results file [${RESULTS_FILE}]" >&2
+  exit 1
+fi
 CONDITIONS_FILE="${RESULTS_FILE%.json}.conditions.json"
 if [[ ! -f "${CONDITIONS_FILE}" ]]; then
   echo "Missing run conditions [${CONDITIONS_FILE}]" >&2
@@ -265,13 +274,5 @@ if [[ -f "${README}" ]] && grep -q 'README:PERFORMANCE:START' "${README}"; then
   echo "wrote ${README}"
 fi
 
-# Keep the original run, including every trial, so the published tables can be regenerated.
-mkdir -p "${SCRIPT_DIR}/results"
-if [[ ! "${RESULTS_FILE}" -ef "${SCRIPT_DIR}/results/latest.json" ]]; then
-  cp "${RESULTS_FILE}" "${SCRIPT_DIR}/results/latest.json"
-fi
-if [[ ! "${CONDITIONS_FILE}" -ef "${SCRIPT_DIR}/results/latest.conditions.json" ]]; then
-  cp "${CONDITIONS_FILE}" "${SCRIPT_DIR}/results/latest.conditions.json"
-fi
-echo "Stage the report and its source from the repository root"
-echo "git add README.md benchmarks/BENCHMARKS.md benchmarks/results/latest.json benchmarks/results/latest.conditions.json"
+echo "Stage both reports from the repository root"
+echo "git add README.md benchmarks/BENCHMARKS.md"

@@ -33,8 +33,8 @@
 #
 # How the code gets there: `start` packs the HEAD commit into a git bundle and copies it over SSH, so the commit does
 # not have to be pushed and the instance holds no GitHub credentials. The run benchmarks that commit and records its
-# hash in the results; uncommitted changes to tracked files stop `start`. The latte-jwt it measures is the release that
-# vendors/latte-jwt/project.latte names, as in a local run, not the library source in that commit.
+# hash in the results; uncommitted changes to tracked files stop `start`. The latte-jwt it measures is the library
+# source in that commit: run-benchmarks.sh publishes it with `latte int` before it builds the adapters.
 #
 # The run is detached from the SSH session, so it keeps going if this machine sleeps or loses its connection.
 #

@@ -34,7 +34,7 @@ Usage: run-benchmarks.sh [options]
   --label      <name>   Appended to results filename
   --duration   <time>   Shortcut: sets warmup-time AND measurement-time (e.g. 5s)
   --quick               Preset: 5s warmup, 5s measurement, 1 fork
-  --no-build            Skip latte build, reuse existing JARs
+  --no-build            Skip 'latte int' and the adapter builds, reuse existing JARs
   --cooldown            Before each library, wait until the CPU is back within 2°C of its
                         temperature before the build, so run order gives no library an edge.
                         On Linux it pauses 60s before each one instead.
@@ -51,7 +51,8 @@ Usage: run-benchmarks.sh [options]
 EOF
 }
 
-# Prints the version a library's project.latte pins. Args: $1=library
+# Prints the version a library's project.latte pins. For latte-jwt that is the version of the current tree, from the
+# root project.latte. Args: $1=library
 library_version() {
   local file="${BENCH_DIR}/vendors/$1/project.latte" variable
   case "$1" in
@@ -61,7 +62,7 @@ library_version() {
     jose4j)          variable=jose4jVersion ;;
     nimbus-jose-jwt) variable=nimbusVersion ;;
     vertx-auth-jwt)  variable=vertxVersion ;;
-    latte-jwt)       sed -n 's/.*"org.lattejava:jwt:\([^"]*\)".*/\1/p' "${file}"; return ;;
+    latte-jwt)       sed -n 's/.*name: "jwt", version: "\([^"]*\)".*/\1/p' "${REPO_ROOT}/project.latte"; return ;;
     *)               return ;;
   esac
   sed -n "s/^${variable} *= *\"\([^\"]*\)\".*/\1/p" "${file}"
@@ -262,6 +263,16 @@ fi
 # ── build
 if (( NO_BUILD == 0 )); then
   echo "→ build"
+  # The latte-jwt adapter depends on the integration build of the current tree, so publish that first.
+  for lib in "${LIBS_ARRAY[@]}"; do
+    if [[ "${lib}" == "latte-jwt" ]]; then
+      echo "  publishing the current library tree (latte int at repo root)…"
+      ( cd "${REPO_ROOT}" && latte int ) >"${RESULTS_DIR}/jwt.build.log" 2>&1 || {
+        echo "latte int failed at the repo root — see ${RESULTS_DIR}/jwt.build.log" >&2
+        exit 1
+      }
+    fi
+  done
   echo "  building harness…"
   ( cd "${BENCH_DIR}/harness" && latte clean int ) >"${RESULTS_DIR}/harness.build.log" 2>&1 || {
     echo "build failed for the harness — see ${RESULTS_DIR}/harness.build.log" >&2
@@ -414,16 +425,13 @@ result_files=("${TMP_DIR}"/*.json)
 shopt -u nullglob
 if [[ ${#result_files[@]} -gt 0 ]]; then
   jq -s 'add' "${result_files[@]}" > "${MERGED}"
-  cp "${MERGED}" "${RESULTS_DIR}/latest.json"
   capture_run_conditions "${MERGED%.json}.conditions.json"
-  cp "${MERGED%.json}.conditions.json" "${RESULTS_DIR}/latest.conditions.json"
 else
   echo "  no result files produced — skipping merge" >&2
 fi
 
 echo
 echo "  results: ${MERGED}"
-echo "  latest:  ${RESULTS_DIR}/latest.json"
 echo "  succeeded: ${SUCCESS[*]:-(none)}"
 [[ ${#FAILED[@]} -gt 0 ]] && echo "  failed:    ${FAILED[*]}"
 

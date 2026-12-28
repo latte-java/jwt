@@ -3,6 +3,9 @@
 Each adapter pins its library in its own `project.latte`. To benchmark a new release, change the version
 there and in this table. Last checked against Maven Central on 2026-12-18.
 
+`latte-jwt` is the exception: its adapter depends on the integration build of the current tree, which
+`run-benchmarks.sh` publishes with `latte int` at the repository root.
+
 | Library         | Group : Artifact                              | Version |
 |-----------------|-----------------------------------------------|---------|
 | JMH             | org.openjdk.jmh:jmh-core                      | 1.37    |

@@ -6,7 +6,7 @@
 | **Version / Scope** | Tooling (not part of any release) |
 | **Owner** | Daniel DeGroff |
 | **Created** | 2026-04-25 |
-| **Last updated** | 2026-04-26 |
+| **Last updated** | 2026-12-27 |
 
 ## Change log
 
@@ -16,6 +16,8 @@
 - **2026-04-26** — Status: Approved → Implemented. Framework shipped: 7 competitor adapters (auth0-java-jwt, jose4j, nimbus-jose-jwt, jjwt, fusionauth-jwt, vertx-auth-jwt) plus baseline + latte-jwt. inverno-security-jose dropped — no public synchronous non-CDI API. Initial smoke-grade snapshot committed (`--quick` config); canonical 3-fork run is left for the operator to produce on a quiet machine.
 - **2026-12-18** — Drop `Mode.AverageTime`: on one thread it is the reciprocal of throughput, and the report never showed it, yet it took 30 % of the run. Measurement iterations shortened from 10s to 5s: iterations within a fork varied by 0.3 % (median), forks by 0.5 %. Forks cut from 3 to 2: a 2-fork, 5s run matched the 3-fork, 10s run within 2.5 % on every baseline and latte-jwt op except baseline `unsafe_decode_full` (+6.6 %). A full run drops from about 2h45m to about 1h.
 - **2026-12-18** — Add PS256 and Ed25519. Ed25519 meets the six-of-eight bar set below: every library but auth0-java-jwt supports it, and auth0's Ed25519 rows are N/A. PS256 reuses the RSA-2048 pair; nimbus-jose-jwt gains a Tink dependency, which it needs for Ed25519. Neither algorithm enters the aggregate leaderboard. A full run grows to about 1h20m.
+- **2026-12-27** — Drop `results/latest.json` and `results/latest.conditions.json`. A run writes only its timestamped files, `update-benchmarks.sh` takes the results file as a required argument, and the files of a published run are committed under their own names. This matches the json project.
+- **2026-12-27** — The latte-jwt adapter measures the current tree, as the json and http benchmarks do. It reads the version from the root `project.latte` and depends on `org.lattejava:jwt:<version>-{integration}`; `run-benchmarks.sh` runs `latte int` at the repository root before the adapter builds when latte-jwt is among the selected libraries. It no longer names a release.
 
 ## Problem statement
 
@@ -31,7 +33,7 @@
 - **Real-world bias.** Benchmarks measure full encode and decode-verify-validate paths, not just sign/verify primitives. The `unsafe_decode` benchmark exposes the cost of "give me the claims, I'll verify later" — a real OAuth/OIDC pattern (read `kid`/`iss` to choose a key, verify in a second pass) — for libraries that offer it.
 - **Fair across libraries.** Identical key material, identical claims payload, identical JMH parameters. The only variable is the library's code path.
 - **Classpath-isolated per library.** Each library runs in its own JVM with only its declared dependencies on the runtime classpath, so transitive Jackson/BouncyCastle versions never collide.
-- **Reproducible.** Checked-in fixtures + checked-in latest-snapshot JSON + a single `run-benchmarks.sh` invocation reproduces the report.
+- **Reproducible.** Checked-in fixtures + the checked-in results of the published run + a single `run-benchmarks.sh` invocation reproduces the report.
 - **Low ceremony to extend.** Add a library = new `benchmarks/<lib>/` directory + new adapter. Add an algorithm = new entries in `algorithms` array + adapter method. Adding a benchmark *method* requires touching the shared harness only.
 
 ## Non-goals
@@ -68,9 +70,9 @@ benchmarks/
 ├── BENCHMARKS.md                 # generated report (committed snapshot)
 ├── benchmarks.yaml               # runner config
 ├── run-benchmarks.sh             # orchestrator
-├── update-benchmarks.sh          # regenerates BENCHMARKS.md from latest JSON
+├── update-benchmarks.sh          # regenerates BENCHMARKS.md from a results file
 ├── compare-results.sh            # diffs two JSON result files
-├── results/                      # JSON outputs (committed: latest only; older gitignored)
+├── results/                      # JSON outputs (the files of a published run are committed)
 ├── fixtures/                     # shared keys + canonical claims payload
 │   ├── README.md                 # "FIXTURES — DO NOT USE IN PRODUCTION"
 │   ├── hmac-256.key              # 32 random bytes (raw)
@@ -93,14 +95,9 @@ benchmarks/
 
 All new files under `benchmarks/` use the MIT 7.0 header (`Copyright (c) 2026, The Latte Project`) per the project's licensing convention; the framework is brand-new code with no inherited Apache-2.0 fileset.
 
-The `.gitignore` rule for `benchmarks/results/` is:
+`benchmarks/.gitignore` ignores the logs in `benchmarks/results/`, not the JSON files.
 
-```
-benchmarks/results/*.json
-!benchmarks/results/latest.json
-```
-
-The orchestrator writes timestamped files (`results/<timestamp>[-<label>].json`) and updates `results/latest.json` (a copy, not a symlink — git handles copies portably across platforms) pointing at the most recent run; only `latest.json` is checked in.
+The orchestrator writes timestamped files (`results/<timestamp>[-<label>].json` and the matching `.conditions.json`). There is no `latest` copy: `update-benchmarks.sh` takes the results file as an argument, and the two files of a published run are checked in under their own names.
 
 Each per-library directory contains:
 
@@ -302,7 +299,7 @@ The YAML is **runner config only** — it selects what to run and how, but does 
 --label      <name>      Appended to results filename
 --duration   <time>      Shortcut: sets warmup-time AND measurement-time
 --quick                  Preset: 5s warmup, 5s measurement, 1 fork
---no-build               Skip `latte build`, reuse existing JARs
+--no-build               Skip `latte int` and `latte build`, reuse existing JARs
 --cooldown               Let the CPU cool before each library; use it for any run you compare or publish
 --cooldown-pause <s>     Seconds --cooldown pauses on Linux (default: 60)
 --update                 Also regenerate BENCHMARKS.md after run completes
@@ -315,7 +312,7 @@ CLI flags override YAML for the duration of the invocation; they do not rewrite 
 
 1. **Parse** — load YAML, apply CLI overrides, validate.
 2. **Sanity check** — `latte` on PATH, `java -version` ≥ 21, `fixtures/` populated, every selected `benchmarks/<lib>/` directory exists.
-3. **Build** — for each selected library, `cd benchmarks/<lib> && latte build` (skipped under `--no-build`).
+3. **Build** — when latte-jwt is selected, `latte int` at the repository root publishes the current tree as an integration build. Then for each selected library, `cd benchmarks/<lib> && latte build`. Both are skipped under `--no-build`.
 4. **Parity check** — for each selected library, `java -jar build/jars/<lib>-bench-*.jar --parity-check`. The adapter encodes a canonical token per algorithm, decodes its own output, and asserts the round-tripped claims equal the canonical payload. For `unsafe_decode`-capable adapters, the same check verifies the unsafe-decode path returns the canonical claims. Any non-zero exit aborts the run before timing begins — a misconfigured adapter must not silently produce nonsense numbers.
 5. **Per library, in YAML order:**
    - `java -jar build/jars/<lib>-bench-*.jar <jmh-args> -rf json -rff results/<lib>-<ts>.json` — invoked from the repo root with full classpath isolation (each invocation = its own JVM).

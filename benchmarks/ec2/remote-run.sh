@@ -5,8 +5,8 @@
 # SPDX-License-Identifier: MIT
 #
 # Runs on the EC2 instance, started by bench.sh. Unpacks the commit bench.sh sent as a git bundle, installs Latte and
-# JDKs 21 and 25, runs run-benchmarks.sh (which builds the harness and each adapter), and leaves the results in
-# ~/bench/export. Exits non-zero if a library failed.
+# JDKs 21 and 25, runs run-benchmarks.sh (which publishes the library and builds the harness and each adapter), and
+# leaves the results in ~/bench/export. Exits non-zero if a library failed.
 #
 # Usage: remote-run.sh <commit> [run-benchmarks.sh options]
 #
@@ -92,7 +92,8 @@ CONFIG
 fi
 
 # --- Benchmarks ---
-# run-benchmarks.sh builds the harness and the adapters before it runs them.
+# run-benchmarks.sh publishes the library locally (latte int) and builds the harness and the adapters before it runs
+# them.
 
 step "Running the benchmarks: run-benchmarks.sh $*"
 cd "${REPO}/benchmarks"
@@ -103,8 +104,7 @@ cd "${REPO}/benchmarks"
 step "Collecting the results"
 FOUND=0
 for file in results/*.json; do
-  # The latest files are copies of the run's own files.
-  if [[ -e "${file}" && "$(basename "${file}")" != latest.* ]]; then
+  if [[ -e "${file}" ]]; then
     cp "${file}" "${EXPORT}/"
     echo "  ${file}"
     FOUND=1

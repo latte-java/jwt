@@ -4,13 +4,22 @@
  */
 jmhVersion = "1.37"
 
+// Read the version from the root project.latte so it is stated in one place. {integration} resolves to whatever was
+// last published locally by `latte int` at the repo root, which run-benchmarks.sh runs before it builds this adapter.
+def rootLatteText = new File("../../../project.latte").text
+def versionMatcher = rootLatteText =~ /name:\s*"jwt"[^)]*version:\s*"([^"]+)"/
+if (!versionMatcher.find()) {
+  fail("Could not extract the jwt version from ../../../project.latte")
+}
+def jwtVersion = versionMatcher.group(1)
+
 project(group: "org.lattejava.jwt.benchmarks", name: "latte-jwt-bench", version: "0.1.0", licenses: ["MIT"]) {
   workflow { standard() }
 
   dependencies {
     group(name: "compile") {
       dependency(id: "org.lattejava.jwt.benchmarks:harness:0.1.0-{integration}")
-      dependency(id: "org.lattejava:jwt:0.3.0")
+      dependency(id: "org.lattejava:jwt:${jwtVersion}-{integration}")
       dependency(id: "org.openjdk.jmh:jmh-core:${jmhVersion}")
       dependency(id: "org.openjdk.jmh:jmh-generator-annprocess:${jmhVersion}")
     }

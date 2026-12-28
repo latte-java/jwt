@@ -587,26 +587,24 @@ This table shows throughput on `RS256` decode + verify + validate (ops/sec, high
 
 | # | Library | ops/sec | vs leader | vs latte-jwt |
 |--:|---------|--------:|----------:|-------------:|
-| 1 | latte-jwt | 42,053 | 100.0 % | 100.0 % |
-| 2 | fusionauth-jwt | 41,158 | 97.9 % | 97.9 % |
-| 3 | auth0-java-jwt | 41,010 | 97.5 % | 97.5 % |
-| 4 | vertx-auth-jwt | 40,149 | 95.5 % | 95.5 % |
-| 5 | nimbus-jose-jwt | 35,573 | 84.6 % | 84.6 % |
-| 6 | jose4j | 33,451 | 79.5 % | 79.5 % |
-| 7 | jjwt | 33,073 | 78.6 % | 78.6 % |
-| | _baseline (JCA)_ | _42,023_ | _99.9 %_ | _99.9 %_ |
+| 1 | latte-jwt | 7,452 | 100.0 % | 100.0 % |
+| 2 | vertx-auth-jwt | 7,360 | 98.8 % | 98.8 % |
+| 3 | fusionauth-jwt | 7,343 | 98.5 % | 98.5 % |
+| 4 | auth0-java-jwt | 7,335 | 98.4 % | 98.4 % |
+| 5 | jose4j | 6,812 | 91.4 % | 91.4 % |
+| 6 | nimbus-jose-jwt | 6,709 | 90.0 % | 90.0 % |
+| 7 | jjwt | 6,512 | 87.4 % | 87.4 % |
+| | _baseline (JCA)_ | _7,510_ | _100.8 %_ | _100.8 %_ |
 
-_Benchmark performed 2026-12-18 on MacBook Air, Apple M4, 10 cores, 24 GB RAM._
-_OS: macOS 27.2.1 (arm64)._
-_Java: openjdk version "25.0.4" 2026-07-21 LTS._
-_Versions: latte-jwt 0.3.0, auth0-java-jwt 4.6.2, jose4j 0.9.7, nimbus-jose-jwt 10.11.1, jjwt 0.13.0, fusionauth-jwt 7.0.0, vertx-auth-jwt 5.2.5, JMH 1.37._
-_Cooldown: waited for 57.6 °C or below before each library._
-
-The original command was not recorded. This example uses the available run settings.
+_Benchmark performed 2026-12-28 on c6g.metal, Neoverse-N1, 64 cores, 125 GB RAM._
+_OS: Ubuntu 24.04.5 LTS (aarch64)._
+_Java: openjdk version "25.0.5.1" 2026-11-17 LTS._
+_Versions: latte-jwt 0.3.1, auth0-java-jwt 4.6.2, jose4j 0.9.7, nimbus-jose-jwt 10.11.1, jjwt 0.13.0, fusionauth-jwt 7.0.0, vertx-auth-jwt 5.2.5, JMH 1.37._
+_Cooldown: 60 s pause before each library._
 
 ```bash
 cd benchmarks
-./run-benchmarks.sh --cooldown
+./run-benchmarks.sh --label ec2-c6g-metal --cooldown
 ./update-benchmarks.sh
 ```
 <!-- README:PERFORMANCE:END -->
